@@ -429,7 +429,7 @@ struct AST_INTERNAL::ProcessGenerator
 				RTLIL::SigSpec lhs = init_lvalue_c;
 				RTLIL::SigSpec rhs = init_rvalue.extract(offset, init_lvalue_c.width);
 				remove_unwanted_lvalue_bits(lhs, rhs);
-				sync->actions.push_back({lhs, rhs});
+				sync->actions.push_back({lhs, rhs, Const("")});
 				offset += lhs.size();
 			}
 		}
@@ -593,7 +593,7 @@ struct AST_INTERNAL::ProcessGenerator
 			if (inSyncRule && lvalue_c.wire && lvalue_c.wire->get_bool_attribute(ID::nosync))
 				rhs = RTLIL::SigSpec(RTLIL::State::Sx, rhs.size());
 			remove_unwanted_lvalue_bits(lhs, rhs);
-			actions.push_back({lhs, rhs});
+			actions.push_back({lhs, rhs, ast->loc_string()});
 			offset += lhs.size();
 		}
 	}
@@ -652,7 +652,7 @@ struct AST_INTERNAL::ProcessGenerator
 						current_case_assigned_bits.insert(bit);
 
 				remove_unwanted_lvalue_bits(lvalue, rvalue);
-				current_case->actions.push_back({lvalue, rvalue});
+				current_case->actions.push_back({lvalue, rvalue, ast->loc_string()});
 			}
 			break;
 
@@ -793,8 +793,8 @@ struct AST_INTERNAL::ProcessGenerator
 
 				Wire *en = current_module->addWire(TwineSpec::Suffix{name, "_EN"}, 1);
 				set_src_attr(en, ast);
-				proc->root_case.actions.push_back({en, SigSpec(false)});
-				current_case->actions.push_back({en, SigSpec(true)});
+				proc->root_case.actions.push_back({en, SigSpec(false), ast->loc_string()});
+				current_case->actions.push_back({en, SigSpec(true), ast->loc_string()});
 
 				RTLIL::SigSpec triggers;
 				RTLIL::Const::Builder polarity_builder;
@@ -891,8 +891,8 @@ struct AST_INTERNAL::ProcessGenerator
 
 				Wire *en = current_module->addWire(TwineSpec::Suffix{cellname, "_EN"}, 1);
 				set_src_attr(en, ast);
-				proc->root_case.actions.push_back({en, SigSpec(false)});
-				current_case->actions.push_back({en, SigSpec(true)});
+				proc->root_case.actions.push_back({en, SigSpec(false), ast->loc_string()});
+				current_case->actions.push_back({en, SigSpec(true), ast->loc_string()});
 
 				RTLIL::SigSpec triggers;
 				RTLIL::Const::Builder polarity_builder;
