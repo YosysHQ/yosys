@@ -787,12 +787,13 @@ statdata_t hierarchy_builder(RTLIL::Design *design, const RTLIL::Module *top_mod
 				} else {
 					// deal with blackbox cells
 					if (design->module(cell->type)->attributes.has(ID::area) &&
-					    design->module(cell->type)->attributes.at(ID::area).size() == 0) {
+					    design->module(cell->type)->attributes.at(ID::area).size() != 0) {
+						double blackbox_area = atof(design->module(cell->type)->attributes.at(ID::area).decode_string().c_str());
 						mod_data.num_submodules_by_type[cell->type]++;
 						mod_data.num_submodules++;
-						mod_data.submodules_area_by_type[cell->type] +=
-						  double(design->module(cell->type)->attributes.at(ID::area).as_int());
-						mod_data.area += double(design->module(cell->type)->attributes.at(ID::area).as_int());
+						mod_data.submodules_area_by_type[cell->type] += blackbox_area;
+						mod_data.submodule_area += blackbox_area;
+						mod_data.area += blackbox_area;
 						mod_data.unknown_cell_area.erase(cell->type);
 						mod_data.num_cells -=
 						  (mod_data.num_cells_by_type.count(cell->type) != 0) ? mod_data.num_cells_by_type.at(cell->type) : 0;
