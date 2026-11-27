@@ -406,8 +406,12 @@ extern Tcl_Interp *yosys_get_tcl_interp()
 
 // Also see SdcPass
 struct TclPass : public Pass {
+	std::optional<LogSourceLocation> src;
+
 	TclPass() : Pass("tcl", "execute a TCL script file") { }
 	bool allow_garbage_collection_during_pass() const override { return true; }
+	std::optional<LogSourceLocation> get_source_location() const override { return src; }
+
 	void help() override {
 		//   |---v---|---v---|---v---|---v---|---v---|---v---|---v---|---v---|---v---|---v---|
 		log("\n");
@@ -443,8 +447,12 @@ struct TclPass : public Pass {
 		Tcl_ObjSetVar2(interp, Tcl_NewStringObj("argc", 4), NULL, Tcl_NewIntObj(script_args.size()), 0);
 		Tcl_ObjSetVar2(interp, Tcl_NewStringObj("argv", 4), NULL, Tcl_NewListObj(script_args.size(), script_args.data()), 0);
 		Tcl_ObjSetVar2(interp, Tcl_NewStringObj("argv0", 5), NULL, Tcl_NewStringObj(args[1].c_str(), args[1].size()), 0);
-		if (Tcl_EvalFile(interp, args[1].c_str()) != TCL_OK)
-			log_cmd_error("TCL interpreter returned an error: %s\n", Tcl_GetStringResult(interp));
+		if (Tcl_EvalFile(interp, args[1].c_str()) != TCL_OK) {
+			std::string error = Tcl_GetStringResult(interp);
+			if (!logger().get_cmd_error_throw())
+				src = LogSourceLocation(args[1], Tcl_GetErrorLine(interp));
+			log_cmd_error("TCL interpreter returned an error: %s\n", error);
+		}
 		Tcl_Release(interp);
 	}
 } TclPass;
@@ -1024,6 +1032,14 @@ struct HistoryPass : public Pass {
 struct ScriptCmdPass : public Pass {
 	ScriptCmdPass() : Pass("script", "execute commands from file or wire") { }
 	bool allow_garbage_collection_during_pass() const override { return true; }
+
+	std::optional<LogSourceLocation> get_source_location() const override
+	{
+		if (Frontend::current_script_filename.empty())
+			return std::nullopt;
+		return LogSourceLocation(Frontend::current_script_filename, Frontend::current_script_lineno);
+	}
+
 	static void handle_label(std::string &command, bool &from_to_active, const std::string &run_from, const std::string &run_to)
 	{
 		int pos = 0;
