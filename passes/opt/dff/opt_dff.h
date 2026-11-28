@@ -55,6 +55,12 @@ struct OptDffWorker
 
 	OptDffWorker(const OptDffOptions &opt, Module *mod);
 
+	bool can_optimize_ff(const Cell *cell) const
+	{
+		return cell->is_builtin_ff() && !(cell->has_keep_attr() &&
+				cell->get_string_attribute(module->design->twines().find("\\ASYNC_REG")) == "TRUE");
+	}
+
 	ModWalker &get_modwalker()
 	{
 		if (!modwalker_ptr)

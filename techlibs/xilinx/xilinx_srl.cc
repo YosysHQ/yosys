@@ -21,6 +21,8 @@
 #include "kernel/yosys.h"
 #include "kernel/sigtools.h"
 
+#include "techlibs/xilinx/async_reg.h"
+
 USING_YOSYS_NAMESPACE
 PRIVATE_NAMESPACE_BEGIN
 
@@ -241,7 +243,21 @@ struct XilinxSrlPass : public Pass {
 			log_cmd_error("'-fixed' and/or '-variable' must be specified.\n");
 
 		for (auto module : design->selected_modules()) {
-			auto pm = xilinx_srl_pm(module, module->selected_cells());
+			auto pm = xilinx_srl_pm(module);
+			auto async_outputs = xilinx_async_reg_bits(module, pm.sigmap);
+
+			vector<Cell *> candidates;
+			for (auto cell : module->selected_cells()) {
+				if (cell->hasPort(ID::Q)) {
+					if (has_xilinx_async_reg(*cell, module))
+						continue;
+					auto outputs = pm.sigmap(cell->getPort(ID::Q));
+					if (std::any_of(outputs.begin(), outputs.end(), [&](SigBit bit) { return async_outputs.count(bit); }))
+						continue;
+				}
+				candidates.push_back(cell);
+			}
+			pm.setup(candidates);
 			pm.ud_fixed.minlen = minlen;
 			pm.ud_variable.minlen = minlen;
 
