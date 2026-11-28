@@ -1029,6 +1029,19 @@ inout IO;
 input  I, MODESEL;
 endmodule
 
+module DLL(CLKIN, STOP, UPDNCNTL, RESET, STEP, LOCK);
+input CLKIN;
+input STOP;
+input UPDNCNTL;
+input RESET;
+output [7:0]STEP;
+output LOCK;
+parameter DLL_FORCE = 0;
+parameter CODESCAL = "000";
+parameter SCAL_EN = "true";
+parameter DIV_SEL = 1'b0;
+endmodule
+
 module CLKDIV(HCLKIN, RESETN, CALIB, CLKOUT);
 input HCLKIN;
 input RESETN;
