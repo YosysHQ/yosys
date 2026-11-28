@@ -3331,17 +3331,26 @@ skip_dynamic_range_lvalue_expansion:;
 	// assignment with nontrivial member in left-hand concat expression -> split assignment
 	if ((type == AST_ASSIGN_EQ || type == AST_ASSIGN_LE) && children[0]->type == AST_CONCAT && width_hint > 0)
 	{
-		bool found_nontrivial_member = false;
+		std::vector<AstNode *> members;
+		pool<const AstNode *> targets;
+		auto collect_members = [&](auto &self, AstNode *node) -> bool {
+			if (node->type == AST_CONCAT) {
+				auto first = members.size();
+				bool split = false;
+				for (auto &child : node->children)
+					split |= self(self, child.get());
+				if (split)
+					return true;
+				members.resize(first);
+			}
+			members.push_back(node);
+			if (node->type == AST_IDENTIFIER && node->id2ast)
+				targets.insert(node->id2ast);
+			return node->type == AST_IDENTIFIER &&
+			       ((node->id2ast && node->id2ast->type == AST_MEMORY) || (!node->children.empty() && !node->children[0]->range_valid));
+		};
 
-		for (auto& child : children[0]->children) {
-			if (child->type == AST_IDENTIFIER && child->id2ast != nullptr && child->id2ast->type == AST_MEMORY)
-				found_nontrivial_member = true;
-			if (child->type == AST_IDENTIFIER && child->children.size() != 0 && !child->children[0]->range_valid)
-				found_nontrivial_member = true;
-		}
-
-		if (found_nontrivial_member)
-		{
+		if (collect_members(collect_members, children[0].get())) {
 			newNode = std::make_unique<AstNode>(location, AST_BLOCK);
 
 			auto wire_tmp_owned = std::make_unique<AstNode>(location, AST_WIRE, std::make_unique<AstNode>(location, AST_RANGE, mkconst_int(location, width_hint-1, true), mkconst_int(location, 0, true)));
@@ -3360,19 +3369,56 @@ skip_dynamic_range_lvalue_expansion:;
 			newNode->children.push_back(std::make_unique<AstNode>(location, AST_ASSIGN_EQ, std::move(wire_tmp_id_owned), children[1]->clone()));
 			newNode->children.back()->was_checked = true;
 
+			auto save_index_reads = [&](auto &self, std::unique_ptr<AstNode> &expr) -> bool {
+				if ((expr->type == AST_IDENTIFIER || expr->type == AST_MEMRD) && targets.count(expr->id2ast)) {
+					int index_width;
+					bool index_signed;
+					expr->detectSignWidth(index_width, index_signed);
+					auto saved =
+					  mktemp_logic(location, "$splitcmplxassign$index$", current_ast_mod, true, index_width - 1, 0, index_signed);
+					newNode->children.push_back(
+					  std::make_unique<AstNode>(location, AST_ASSIGN_EQ, saved->clone(), std::move(expr)));
+					expr = std::move(saved);
+					return true;
+				}
+				bool saved = false;
+				for (auto &child : expr->children)
+					saved |= self(self, child);
+				return saved;
+			};
+
+			std::vector<std::unique_ptr<AstNode>> writes;
 			int cursor = 0;
-			for (auto& child : children[0]->children)
-			{
+			for (auto *member : members) {
 				int child_width_hint = -1;
 				bool child_sign_hint = true;
-				child->detectSignWidth(child_width_hint, child_sign_hint);
+				member->detectSignWidth(child_width_hint, child_sign_hint);
+
+				auto lvalue = member->clone();
+				if (type == AST_ASSIGN_EQ && lvalue->type == AST_IDENTIFIER) {
+					for (auto &range : lvalue->children) {
+						if (range->type != AST_RANGE || range->range_valid)
+							continue;
+
+						int range_width;
+						if (!try_determine_range_width(range.get(), range_width))
+							input_error("Unsupported expression on dynamic range select on signal `%s'!\n", lvalue->str);
+
+						auto &index = range->children.back();
+						if (save_index_reads(save_index_reads, index) && range->children.size() == 2)
+							range->children[0] = std::make_unique<AstNode>(location, AST_ADD, index->clone(),
+												       mkconst_int(location, range_width - 1, true));
+					}
+				}
 
 				auto rhs = wire_tmp_id->clone();
 				rhs->children.push_back(std::make_unique<AstNode>(location, AST_RANGE, AstNode::mkconst_int(location, cursor+child_width_hint-1, true), AstNode::mkconst_int(location, cursor, true)));
-				newNode->children.push_back(std::make_unique<AstNode>(location, type, child->clone(), std::move(rhs)));
+				writes.push_back(std::make_unique<AstNode>(location, type, std::move(lvalue), std::move(rhs)));
 
 				cursor += child_width_hint;
 			}
+			for (auto &write : writes)
+				newNode->children.push_back(std::move(write));
 
 			goto apply_newNode;
 		}
