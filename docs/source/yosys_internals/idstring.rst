@@ -9,7 +9,7 @@ An integer then exactly represents a unique string. This also allows string
 comparison to be replaced with integer comparison, which is faster.
 
 For performance, memory efficiency, and future parallelism,
-``IdString`` is an index into a per-``Design`` ``TwinePool``, which
+``IdString`` is an index into a per-\ ``Design`` ``TwinePool``, which
 deduplicates prefixes.
 
 The killer feature is that it allows you to construct a new ``IdString`` by
@@ -21,32 +21,27 @@ appending a suffix to an existing ``IdString`` without copying its contents:
 
    Wire *enable = module->addWire(TwineSpec::Suffix{cell->name, "_EN"}, 1);
 
-A ``TwinePool`` holds a slab of ``TwineNode``\ s with free-list
-bump allocation by inheriting from ``HashConsPool`` backed by
-an ``std::deque``.
+A ``TwinePool`` holds a slab of ``TwineNode``\ s with free-list bump allocation
+by inheriting from ``HashConsPool`` backed by an ``std::deque``.
 ``HashConsPool`` provides deduplicating storage indexed by content hash.
 ``IdString``, being an interned string, is hashed as the underlying string.
 
-``TwineSpec`` models an uninterned temporary twine node,
-``TwineNode`` models an interned one.
-``IdString`` then is an index into the vector
-of ``TwineNode``\ s inside a ``TwinePool``.
-More concretely, it is 32-bit, offset, and publicity-tagged.
-The offset allows it to represent compilation-time allocated identifiers
-in ``kernel/constids.inc``. Tagging implements "publicity", which historically
-was determined by the first character being ``$`` or ``\``,
-by stealing the top bit of the integer.
-User-specified names coming in from design sources are public,
-while Yosys-created names are private.
+``TwineSpec`` models an uninterned temporary twine node, ``TwineNode`` models an
+interned one. ``IdString`` then is an index into the vector of ``TwineNode``\ s
+inside a ``TwinePool``. More concretely, it is 32-bit, offset, and
+publicity-tagged. The offset allows it to represent compilation-time allocated
+identifiers in ``kernel/constids.inc``. Tagging implements "publicity", which
+historically was determined by the first character being ``$`` or ``\``, by
+stealing the top bit of the integer. User-specified names coming in from design
+sources are public, while Yosys-created names are private.
 
-``TwineNode`` uses ``SmallString`` to store small strings inline and larger
-ones behind a pointer. This keeps its own size at 24 bytes.
-``AutoSuffix`` is a ``TwineSpec`` variant produced by ``NEW_ID``
-and ``NEW_ID_SUFFIX`` macros. These are ``TwineSpec``s which skip string hashing
-on the constant per-callsite prefix when repeatedly interned.
-The ``TwinePool`` appends its own autoidx counter value when interning them,
-so each ``Design`` numbers its generated names independently.
-The integer suffix fits the ``SmallString`` inline storage.
+``TwineNode`` uses ``SmallString`` to store small strings inline and larger ones
+behind a pointer. This keeps its own size at 24 bytes. ``AutoSuffix`` is a
+``TwineSpec`` variant produced by ``NEW_ID`` and ``NEW_ID_SUFFIX`` macros. These
+are ``TwineSpec``\ s which skip string hashing on the constant per-callsite
+prefix when repeatedly interned. The ``TwinePool`` appends its own autoidx
+counter value when interning them, so each ``Design`` numbers its generated
+names independently. The integer suffix fits the ``SmallString`` inline storage.
 
 Garbage collection traces a ``Design`` in parallel.
 
@@ -160,11 +155,11 @@ But as long as you use them in the construction of RTLIL objects, magic happens:
 ``RTLIL::unescape_id(IdString)`` and ``log_id`` have been removed, together with
 other things that have relied on the old design.
 
-If you are experiencing bugs while working multiple ``Design``s,
+If you are experiencing bugs while working multiple ``Design``\ s,
 enable extra checks with the ``YOSYS_ENABLE_TWINE_PROVENANCE`` CMake variable.
 
 Attribute and parameter dictionaries copied between objects of different
-``Design``s need to be done via ``copy_attr_dict`` to safetly re-intern twines.
+``Design``\ s need to be done via ``copy_attr_dict`` to safetly re-intern twines.
 
 Python helpers
 ^^^^^^^^^^^^^^
@@ -218,6 +213,6 @@ There is a new ``metadata`` section in the RTLIL textual format, holding a
 versions won't be able to read this format.
 
 To write out RTLIL in a format compatible with older
-Yosys versions, use ``write_rtlil -readable``. This will discards only
+Yosys versions, use `write_rtlil -readable`. This will discards only
 prefix node structure, not string content. To remove human-readable comments
-to save file size, use ``write_rtlil -small``.
+to save file size, use `write_rtlil -small`.
