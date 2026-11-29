@@ -54,9 +54,9 @@ Conditional techmap
   then the module is disabled for this set of parameters.
 - Example use-cases:
 
-    - coarse-grain cell types that only operate on certain bit widths
-    - memory resources for different memory geometries (width, depth, ports,
-      etc.)
+  - coarse-grain cell types that only operate on certain bit widths
+  - memory resources for different memory geometries (width, depth, ports,
+    etc.)
 
 Example:
 
@@ -87,20 +87,20 @@ Scripting in map modules
 - You can even call techmap recursively!
 - Example use-cases:
 
-    - Using always blocks in map module: call `proc`
-    - Perform expensive optimizations (such as `freduce`) on cells
-      where this is known to work well.
-    - Interacting with custom commands.
+  - Using always blocks in map module: call `proc`
+  - Perform expensive optimizations (such as `freduce`) on cells
+    where this is known to work well.
+  - Interacting with custom commands.
 
 .. note:: PROTIP:
 
-    Commands such as `shell`, ``show -pause``, and `dump` can be used in the
-    ``_TECHMAP_DO_*`` scripts for debugging map modules.
+   Commands such as `shell`, ``show -pause``, and `dump` can be used in the
+   ``_TECHMAP_DO_*`` scripts for debugging map modules.
 
 Example:
 
 .. figure:: /_images/code_examples/techmap/mymul.*
-    :class: width-helper invert-helper
+   :class: width-helper invert-helper
 
 .. literalinclude:: /code_examples/techmap/mymul_map.v
    :language: verilog
@@ -124,13 +124,13 @@ Handling constant inputs
 - The latter contains the constant bits or undef (x) for non-constant bits.
 - Example use-cases:
 
-    - Converting arithmetic (for example multiply to shift).
-    - Identify constant addresses or enable bits in memory interfaces.
+  - Converting arithmetic (for example multiply to shift).
+  - Identify constant addresses or enable bits in memory interfaces.
 
 Example:
 
 .. figure:: /_images/code_examples/techmap/mulshift.*
-    :class: width-helper invert-helper
+   :class: width-helper invert-helper
 
 .. literalinclude:: /code_examples/techmap/mulshift_map.v
    :language: verilog
@@ -156,8 +156,8 @@ Handling shorted inputs
 - The numbers 0-3 are reserved for ``0``, ``1``, ``x``, and ``z`` respectively.
 - Example use-cases:
 
-    - Detecting shared clock or control signals in memory interfaces.
-    - In some cases this can be used for for optimization.
+  - Detecting shared clock or control signals in memory interfaces.
+  - In some cases this can be used for for optimization.
 
 Example:
 
@@ -185,7 +185,7 @@ Notes on using techmap
   consistency checker will trigger on these cells.
 - Techmap has two major use cases:
 
-    - Creating good logic-level representation of arithmetic functions. This
-      also means using dedicated hardware resources such as half- and full-adder
-      cells in ASICS or dedicated carry logic in FPGAs.
-    - Mapping of coarse-grain resources such as block memory or DSP cells.
+  - Creating good logic-level representation of arithmetic functions. This
+    also means using dedicated hardware resources such as half- and full-adder
+    cells in ASICS or dedicated carry logic in FPGAs.
+  - Mapping of coarse-grain resources such as block memory or DSP cells.
