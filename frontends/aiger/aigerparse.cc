@@ -123,7 +123,10 @@ struct ConstEvalAig
 
 		log("looking for driver of %s\n", output.wire->name);
 		log_flush();
-		RTLIL::Cell *cell = sig2driver.at(output);
+		auto driver = sig2driver.find(output);
+		if (inputs.count(output) || driver == sig2driver.end())
+			return;
+		RTLIL::Cell *cell = driver->second;
 		RTLIL::SigBit sig_a = cell->getPort(ID::A);
 
 		bool contains_a = std::all_of(sig2deps[output].begin(), sig2deps[output].end(), [&](SigBit bit) {
@@ -598,6 +601,7 @@ void AigerReader::parse_xaiger()
 				for (unsigned j = 0; j < mapping_cell.ins.size(); ++j) {
 					cell->setPort(mapping_cell.ins.at(j), mapped_cell.input_sigs.at(j));
 					input_sig.append(mapped_cell.input_sigs.at(j));
+					input_sig.append(aiger_wires.at(wire_to_variable.at(mapped_cell.input_sigs.at(j)) << 1));
 				}
 				ce.clear();
 				ce.compute_deps(mapped_cell.output_sig, input_sig.to_sigbit_pool());
