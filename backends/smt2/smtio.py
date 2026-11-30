@@ -1090,9 +1090,9 @@ class SmtIo:
         return "((_ extract %d %d) %s)" % (witness["smtoffset"] + witness["width"] - 1, witness["smtoffset"], net)
 
     def witness_is_bool(self, mod, witness):
-        is_smt_bool = witness.get("smtbool", False)
-        is_one = self.net_width(mod, witness["smtpath"]) == 1
-        return is_smt_bool or is_one
+        if self.net_width(mod, witness["smtpath"]) == 1:
+            return True
+        return witness["smtbool"]
 
     def net_width(self, mod, net_path):
         for i in range(len(net_path)-1):
