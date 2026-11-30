@@ -71,6 +71,9 @@ const char *create_prompt(RTLIL::Design *design, int recursion_counter, bool new
 std::vector<std::string> glob_filename(const std::string &filename_pattern);
 void rewrite_filename(std::string &filename);
 
+// Command line value, "..." is a string, else a constant like 42 or 8'hff
+RTLIL::Const parse_const_arg(const std::string &arg);
+
 void run_pass(std::string command, RTLIL::Design *design = nullptr);
 bool run_frontend(std::string filename, std::string command, RTLIL::Design *design = nullptr, std::string *from_to_label = nullptr);
 void run_backend(std::string filename, std::string command, RTLIL::Design *design = nullptr);
