@@ -1,0 +1,15 @@
+# https://github.com/YosysHQ/yosys/issues/2741
+read_verilog -defer <<EOT
+(* top *)
+module example #(parameter TEST = "PASS") (input a, output b);
+assign b = TEST == "INV" ? ~a : a;
+endmodule
+EOT
+design -save read
+
+hierarchy -top example -chparam TEST "INV"
+select -assert-count 1 t:$not
+
+design -load read
+hierarchy -chparam TEST "INV"
+select -assert-count 1 t:$not

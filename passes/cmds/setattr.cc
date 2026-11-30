@@ -32,18 +32,7 @@ struct setunset_t
 
 	setunset_t(std::string unset_name) : name(RTLIL::escape_id(unset_name)), value(), unset(true) { }
 
-	setunset_t(std::string set_name, std::string set_value) : name(RTLIL::escape_id(set_name)), value(), unset(false)
-	{
-		if (set_value.compare(0, 1, "\"") == 0 && set_value.compare(GetSize(set_value)-1, std::string::npos, "\"") == 0) {
-			value = RTLIL::Const(set_value.substr(1, GetSize(set_value)-2));
-		} else {
-			RTLIL::SigSpec sig_value;
-			if (!RTLIL::SigSpec::parse(sig_value, nullptr, set_value))
-				log_cmd_error("Can't decode value '%s'!\n", set_value);
-			value = sig_value.as_const();
-			value.tag_bare_integer_const(set_value);
-		}
-	}
+	setunset_t(std::string set_name, std::string set_value) : name(RTLIL::escape_id(set_name)), value(parse_const_arg(set_value)), unset(false) { }
 };
 
 static void do_setunset(RTLIL::Design *design, dict<IdString, RTLIL::Const> &attrs, const std::vector<setunset_t> &list)

@@ -63,6 +63,19 @@ void try_collect_garbage()
 		yosys_design->gc_twines();
 }
 
+RTLIL::Const parse_const_arg(const std::string &arg)
+{
+	if (GetSize(arg) >= 2 && arg.front() == '"' && arg.back() == '"')
+		return RTLIL::Const(arg.substr(1, GetSize(arg)-2));
+
+	RTLIL::SigSpec sig_value;
+	if (!RTLIL::SigSpec::parse(sig_value, nullptr, arg))
+		log_cmd_error("Can't decode value '%s'!\n", arg);
+	RTLIL::Const value = sig_value.as_const();
+	value.tag_bare_integer_const(arg);
+	return value;
+}
+
 Pass::Pass(std::string name, std::string short_help, source_location location) :
 	pass_name(name), short_help(short_help), location(location)
 {

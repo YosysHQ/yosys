@@ -808,6 +808,14 @@ RTLIL::Wire *find_implicit_port_wire(Module *module, Cell *cell, const std::stri
 	return nullptr;
 }
 
+dict<RTLIL::IdString, RTLIL::Const> parse_chparams(RTLIL::Design *design, const std::map<std::string, std::string> &parameters)
+{
+	dict<RTLIL::IdString, RTLIL::Const> top_parameters;
+	for (auto &[name, value_str] : parameters)
+		top_parameters[design->twines().add(RTLIL::escape_id(name))] = parse_const_arg(value_str);
+	return top_parameters;
+}
+
 struct HierarchyPass : public Pass {
 	HierarchyPass() : Pass("hierarchy", "check, expand and clean up design hierarchy") { }
 	void help() override
@@ -1037,16 +1045,8 @@ struct HierarchyPass : public Pass {
 			RTLIL::Module *abstract_mod = design->module(abstract_id);
 
 			dict<RTLIL::IdString, RTLIL::Const> top_parameters;
-			if ((top_mod == nullptr && abstract_mod) || top_mod != nullptr) {
-				for (auto &para : parameters) {
-					SigSpec sig_value;
-					if (!RTLIL::SigSpec::parse(sig_value, NULL, para.second))
-						log_cmd_error("Can't decode value '%s'!\n", para.second);
-					RTLIL::Const c = sig_value.as_const();
-					c.tag_bare_integer_const(para.second);
-					top_parameters[design->twines().add(RTLIL::escape_id(para.first))] = c;
-				}
-			}
+			if ((top_mod == nullptr && abstract_mod) || top_mod != nullptr)
+				top_parameters = parse_chparams(design, parameters);
 
 			if (top_mod == nullptr && abstract_mod)
 				top_mod = design->module(abstract_mod->derive(design, top_parameters));
@@ -1125,16 +1125,7 @@ struct HierarchyPass : public Pass {
 		if (top_mod != nullptr && top_mod->name.begins_with("$abstract")) {
 			IdString top_name = design->twines().add(top_mod->name.str().substr(strlen("$abstract")));
 
-			dict<RTLIL::IdString, RTLIL::Const> top_parameters;
-			for (auto &para : parameters) {
-				SigSpec sig_value;
-				if (!RTLIL::SigSpec::parse(sig_value, NULL, para.second))
-					log_cmd_error("Can't decode value '%s'!\n", para.second);
-				RTLIL::Const c = sig_value.as_const();
-				c.tag_bare_integer_const(para.second);
-				top_parameters[design->twines().add(RTLIL::escape_id(para.first))] = c;
-			}
-
+			dict<RTLIL::IdString, RTLIL::Const> top_parameters = parse_chparams(design, parameters);
 			top_mod = design->module(top_mod->derive(design, top_parameters));
 
 			IdString top_name_ref = top_name;
