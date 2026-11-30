@@ -30,7 +30,7 @@ PRIVATE_NAMESPACE_BEGIN
 
 static void protect_async_regs(Design *design)
 {
-	const auto async_reg = design->twines().add("\\ASYNC_REG");
+	auto protected_cells = RTLIL::Selection::EmptySelection(design);
 	for (auto module : design->selected_modules()) {
 		SigMap sigmap(module);
 		FfInitVals initvals(&sigmap, module);
@@ -59,10 +59,11 @@ static void protect_async_regs(Design *design)
 					cell = protected_ff.emit();
 				}
 			}
-			cell->set_string_attribute(async_reg, "TRUE");
-			cell->set_bool_attribute(ID::keep);
+			protected_cells.select(module, cell);
 		}
 	}
+	if (!protected_cells.empty())
+		Pass::call_on_selection(design, protected_cells, "setattr -set ASYNC_REG \"TRUE\" -set keep 1");
 }
 
 struct SynthXilinxPass : public ScriptPass
