@@ -794,8 +794,10 @@ public:
 	{
 		Hasher::hash_t hash = do_hash(key);
 		int i = do_lookup(key, hash);
-		if (i < 0)
+		if (i < 0) {
+			asm("int3");
 			throw std::out_of_range("dict::at()");
+		}
 		return entries[i].udata.second;
 	}
 

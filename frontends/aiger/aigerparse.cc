@@ -121,6 +121,8 @@ struct ConstEvalAig
 		sig2deps[output].insert(output);
 		deps.insert(output);
 
+		log("looking for driver of %s\n", output.wire->name);
+		log_flush();
 		RTLIL::Cell *cell = sig2driver.at(output);
 		RTLIL::SigBit sig_a = cell->getPort(ID::A);
 
@@ -549,6 +551,14 @@ void AigerReader::parse_xaiger()
 				mapping_cells.push_back(std::move(mapping_cell));
 			}
 
+			struct MappedCell {
+				uint32_t cellID;
+				uint32_t rootNodeID;
+				RTLIL::Wire* output_sig;
+				std::vector<RTLIL::Wire*> input_sigs;
+			};
+			std::vector<MappedCell> mapped_cells;
+
 			for (unsigned i = 0; i < instanceNum; ++i) {
 				uint32_t cellID = parse_xaiger_literal(f);
 				uint32_t rootNodeID = parse_xaiger_literal(f);
@@ -561,28 +571,62 @@ void AigerReader::parse_xaiger()
 				RTLIL::Wire *output_sig = createWireIfNotExists(module, rootNodeID);
 				log_assert(output_sig);
 
-				{
-					std::string output_cell_name;
-					if ((rootNodeID & 1) == 0) { // uninverted
-						output_cell_name = stringf("$and$aiger%d$%d", aiger_autoidx, rootNodeID >> 1);
-					} else { // inverted
-						output_cell_name = stringf("$not$aiger%d$%d", aiger_autoidx, rootNodeID >> 1);
-					}
-					RTLIL::Cell *output_cell = module->cell(output_cell_name);
-					log_assert(output_cell);
-					module->remove(output_cell);
-				}
-
-				RTLIL::Cell *cell = module->addCell(stringf("$sc$aiger%d$%d", aiger_autoidx, rootNodeID), mapping_cell.type);
-				cell->set_bool_attribute(ID::abc9_cell);
-				cell->setPort(mapping_cell.out, output_sig);
+				MappedCell mapped_cell{};
+				mapped_cell.cellID = cellID;
+				mapped_cell.rootNodeID = rootNodeID;
+				mapped_cell.output_sig = output_sig;
 
 				for (unsigned j = 0; j < mapping_cell.ins.size(); ++j) {
 					auto nodeID = parse_xaiger_literal(f);
 					log_debug("M:    inPort=%s nodeID=%u\n", design->twines().unescaped_str(mapping_cell.ins.at(j)), nodeID);
 					RTLIL::Wire *input_sig = createWireIfNotExists(module, nodeID);
-					cell->setPort(mapping_cell.ins.at(j), input_sig);
+					mapped_cell.input_sigs.push_back(input_sig);
 				}
+				mapped_cells.push_back(mapped_cell);
+			}
+
+			// The above loop creates wires for literals if they did not exist in the input AIG, so it isn't safe to use ConstEvalAig there.
+			ConstEvalAig ce(module);
+			for (auto& mapped_cell : mapped_cells) {
+				MappingCell &mapping_cell = mapping_cells.at(mapped_cell.cellID);
+
+				RTLIL::Cell *cell = module->addCell(stringf("$sc$aiger%d$%d", aiger_autoidx, mapped_cell.rootNodeID), mapping_cell.type);
+				cell->set_bool_attribute(ID::abc9_cell);
+				cell->setPort(mapping_cell.out, mapped_cell.output_sig);
+
+				RTLIL::SigSpec input_sig;
+				for (unsigned j = 0; j < mapping_cell.ins.size(); ++j) {
+					cell->setPort(mapping_cell.ins.at(j), mapped_cell.input_sigs.at(j));
+					input_sig.append(mapped_cell.input_sigs.at(j));
+				}
+				ce.clear();
+				ce.compute_deps(mapped_cell.output_sig, input_sig.to_sigbit_pool());
+
+				auto sources_pool = pool<int>{};
+				for (auto literal : ce.deps) {
+					if (literal.is_wire()) {
+						log_assert(wire_to_variable.find(literal) != wire_to_variable.end());
+						sources_pool.insert(wire_to_variable.at(literal));
+					}
+				}
+
+				auto sources = std::vector<int>{};
+				for (auto source : sources_pool)
+					sources.push_back(source);
+
+				lut_sources[cell] = sources;
+			}
+
+			for (auto& mapped_cell : mapped_cells) {
+				std::string output_cell_name;
+				if ((mapped_cell.rootNodeID & 1) == 0) { // uninverted
+					output_cell_name = stringf("$and$aiger%d$%d", aiger_autoidx, mapped_cell.rootNodeID >> 1);
+				} else { // inverted
+					output_cell_name = stringf("$not$aiger%d$%d", aiger_autoidx, mapped_cell.rootNodeID >> 1);
+				}
+				RTLIL::Cell *output_cell = module->cell(output_cell_name);
+				log_assert(output_cell);
+				module->remove(output_cell);
 			}
 		}
 		else if (c == 'r') { // 'r'egister classes
