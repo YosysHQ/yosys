@@ -387,6 +387,19 @@ void rewrite_filename(std::string &filename)
 #endif
 }
 
+RTLIL::Const parse_const_arg(const std::string &arg)
+{
+	if (GetSize(arg) >= 2 && arg.front() == '"' && arg.back() == '"')
+		return RTLIL::Const(arg.substr(1, GetSize(arg)-2));
+
+	RTLIL::SigSpec sig_value;
+	if (!RTLIL::SigSpec::parse(sig_value, nullptr, arg))
+		log_cmd_error("Can't decode value '%s'!\n", arg);
+	RTLIL::Const value = sig_value.as_const();
+	value.tag_bare_integer_const(arg);
+	return value;
+}
+
 #ifdef YOSYS_ENABLE_TCL
 
 // defined in tclapi.cc

@@ -49,9 +49,6 @@ void request_garbage_collection();
 // GC the active design if GarbageCollectionGuard::is_enabled() and GC was requested.
 void try_collect_garbage();
 
-// Command line value, "..." is a string, else a constant like 42 or 8'hff
-RTLIL::Const parse_const_arg(const std::string &arg);
-
 struct Pass
 {
 	std::string pass_name, short_help;
