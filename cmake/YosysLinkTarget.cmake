@@ -74,8 +74,12 @@ endfunction()
 #
 function(yosys_python_executable basename source)
 	cmake_parse_arguments(PARSE_ARGV 2 arg "" "INSTALL_IF" "")
-
-	if (CMAKE_SYSTEM_NAME STREQUAL MSYS)
+	# if (MSYS) is only valid for a subset of the MSYS2 environments:
+	# https://cmake.org/cmake/help/latest/variable/CMAKE_SYSTEM_NAME.html#windows-platforms
+	# Query MSYSTEM_PREFIX, instead for better coverage.
+	# https://cmake.org/cmake/help/latest/command/cmake_host_system_information.html#command:cmake_host_system_information
+	cmake_host_system_information(RESULT USING_MSYS2 QUERY MSYSTEM_PREFIX)
+	if (USING_MSYS2)
 		execute_process(
 			COMMAND cygpath -w -m ${CMAKE_INSTALL_BINDIR}/python3
 			OUTPUT_VARIABLE PYTHON_SHEBANG
@@ -83,14 +87,20 @@ function(yosys_python_executable basename source)
 		)
 
 		add_executable(${basename} ${YOSYS_CMAKE_SOURCE_DIR}/misc/launcher.c)
-		target_compile_definitions(${basename} GUI=0)
+		target_compile_definitions(${basename} PRIVATE GUI=0)
 		set(scriptname ${YOSYS_CMAKE_BINARY_DIR}/${YOSYS_PROGRAM_PREFIX}${basename}-script.py)
 		configure_file(${CMAKE_CURRENT_SOURCE_DIR}/${source} ${scriptname} @ONLY)
 		if (${arg_INSTALL_IF})
 			install(TARGETS ${basename} DESTINATION ${YOSYS_INSTALL_BINDIR})
 			install(FILES ${scriptname} DESTINATION ${YOSYS_INSTALL_BINDIR})
 		endif()
-	else()
+	elseif ((CMAKE_SYSTEM_NAME STREQUAL Windows) AND CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+		message(WARNING
+			"GCC/Clang detected on Windows but MSYSTEM ENV var was not set. "
+			"Skipping yosys Python executable ${basename}.")
+	elseif (MSVC)
+		message(WARNING "Building yosys Python executable ${basename} is not yet supported on MSVC.")
+	else()  # Probably a *nix system.
 		set(PYTHON_SHEBANG "/usr/bin/env python3")
 		set(scriptname ${YOSYS_CMAKE_BINARY_DIR}/${YOSYS_PROGRAM_PREFIX}${basename})
 		configure_file(${CMAKE_CURRENT_SOURCE_DIR}/${source} ${scriptname} USE_SOURCE_PERMISSIONS @ONLY)
