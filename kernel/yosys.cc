@@ -407,6 +407,7 @@ extern Tcl_Interp *yosys_get_tcl_interp()
 // Also see SdcPass
 struct TclPass : public Pass {
 	TclPass() : Pass("tcl", "execute a TCL script file") { }
+	bool allow_garbage_collection_during_pass() const override { return true; }
 	void help() override {
 		//   |---v---|---v---|---v---|---v---|---v---|---v---|---v---|---v---|---v---|---v---|
 		log("\n");
@@ -1022,7 +1023,7 @@ struct HistoryPass : public Pass {
 
 struct ScriptCmdPass : public Pass {
 	ScriptCmdPass() : Pass("script", "execute commands from file or wire") { }
-
+	bool allow_garbage_collection_during_pass() const override { return true; }
 	static void handle_label(std::string &command, bool &from_to_active, const std::string &run_from, const std::string &run_to)
 	{
 		int pos = 0;
