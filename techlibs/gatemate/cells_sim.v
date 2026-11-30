@@ -352,6 +352,7 @@ module CC_LUT4 (
 endmodule
 
 
+(* abc9_box, lib_whitebox *)
 module CC_MX2 (
 	input  D0, D1,
 	input  S0,
@@ -359,9 +360,18 @@ module CC_MX2 (
 );
 	assign Y = S0 ? D1 : D0;
 
+// Delays are notional and designed to match the genlib
+specify
+       (D0 => Y) = (10, 10);
+       (D1 => Y) = (10, 10);
+       (S0 => Y) = (10, 10);
+endspecify
+
+
 endmodule
 
 
+(* abc9_box, lib_whitebox *)
 module CC_MX4 (
 	input  D0, D1, D2, D3,
 	input  S0, S1,
@@ -369,6 +379,16 @@ module CC_MX4 (
 );
 	assign Y = S1 ? (S0 ? D3 : D2) :
 					(S0 ? D1 : D0);
+
+// Delays are notional and designed to match the genlib
+specify
+       (D0 => Y) = (10, 10);
+       (D1 => Y) = (10, 10);
+       (D2 => Y) = (10, 10);
+       (D3 => Y) = (10, 10);
+       (S0 => Y) = (10, 10);
+       (S1 => Y) = (10, 10);
+endspecify
 
 endmodule
 
@@ -387,11 +407,21 @@ module CC_MX8 (
 endmodule
 
 
+(* abc9_box, lib_whitebox *)
 module CC_ADDF (
 	input  A, B, CI,
 	output CO, S
 );
 	assign {CO, S} = A + B + CI;
+
+specify
+       (A => S) = (10, 10);
+       (B => S) = (10, 10);
+       (CI => S) = (10, 10);
+       (A => CO) = (10, 10);
+       (B  => CO) = (10, 10);
+       (CI  => CO) = (2, 2);
+endspecify
 
 endmodule
 
