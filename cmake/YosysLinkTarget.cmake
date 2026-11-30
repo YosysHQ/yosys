@@ -75,7 +75,7 @@ endfunction()
 function(yosys_python_executable basename source)
 	cmake_parse_arguments(PARSE_ARGV 2 arg "" "INSTALL_IF" "")
 
-	if (CMAKE_SYSTEM_NAME STREQUAL MSYS)
+	if (CMAKE_SYSTEM_NAME STREQUAL Windows AND DEFINED ENV{MSYSTEM})
 		execute_process(
 			COMMAND cygpath -w -m ${CMAKE_INSTALL_BINDIR}/python3
 			OUTPUT_VARIABLE PYTHON_SHEBANG
@@ -83,7 +83,7 @@ function(yosys_python_executable basename source)
 		)
 
 		add_executable(${basename} ${YOSYS_CMAKE_SOURCE_DIR}/misc/launcher.c)
-		target_compile_definitions(${basename} GUI=0)
+		target_compile_definitions(${basename} PRIVATE GUI=0)
 		set(scriptname ${YOSYS_CMAKE_BINARY_DIR}/${YOSYS_PROGRAM_PREFIX}${basename}-script.py)
 		configure_file(${CMAKE_CURRENT_SOURCE_DIR}/${source} ${scriptname} @ONLY)
 		if (${arg_INSTALL_IF})
@@ -92,7 +92,20 @@ function(yosys_python_executable basename source)
 		endif()
 	else()
 		set(PYTHON_SHEBANG "/usr/bin/env python3")
-		set(scriptname ${YOSYS_CMAKE_BINARY_DIR}/${YOSYS_PROGRAM_PREFIX}${basename})
+		if (CMAKE_SYSTEM_NAME STREQUAL Windows AND CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+			set(scriptname ${YOSYS_CMAKE_BINARY_DIR}/${YOSYS_PROGRAM_PREFIX}${basename}.py)
+			message(WARNING
+				"GCC/Clang detected on Windows but MSYSTEM ENV var was not set. "
+				"Skipping yosys Python wrapper executable ${basename}${CMAKE_EXECUTABLE_SUFFIX}. "
+				"Shebang for ${scriptname} probably needs adjustments.")
+		elseif (MSVC)
+			set(scriptname ${YOSYS_CMAKE_BINARY_DIR}/${YOSYS_PROGRAM_PREFIX}${basename}.py)
+			message(WARNING "Building yosys Python wrapper executable ${basename}${CMAKE_EXECUTABLE_SUFFIX} "
+				"is not yet supported on MSVC. Shebang for ${scriptname} probably needs adjustments.")
+		else()	# Probably a *nix system.
+			set(scriptname ${YOSYS_CMAKE_BINARY_DIR}/${YOSYS_PROGRAM_PREFIX}${basename})
+		endif()
+
 		configure_file(${CMAKE_CURRENT_SOURCE_DIR}/${source} ${scriptname} USE_SOURCE_PERMISSIONS @ONLY)
 		if (${arg_INSTALL_IF})
 			install(PROGRAMS ${scriptname} DESTINATION ${YOSYS_INSTALL_BINDIR})

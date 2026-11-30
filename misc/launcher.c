@@ -193,6 +193,7 @@ char **parse_argv(char *cmdline, int *argc)
 }
 
 void pass_control_to_child(DWORD control_type) {
+    (void) control_type;
     /*
      * distribute-issue207
      * passes the control event to child process (Python)
@@ -282,6 +283,8 @@ int run(int argc, char **argv, int is_gui) {
     char *cmdline;
     int i, parsedargc;              /* loop counter */
 
+    (void) pyopt;
+
     /* compute script name from our .exe name*/
     GetModuleFileNameA(NULL, script, sizeof(script));
     end = script + strlen(script);
@@ -351,6 +354,10 @@ int run(int argc, char **argv, int is_gui) {
 }
 
 int WINAPI WinMain(HINSTANCE hI, HINSTANCE hP, LPSTR lpCmd, int nShow) {
+    (void) hI;
+    (void) hP;
+    (void) lpCmd;
+    (void) nShow;
     return run(__argc, __argv, GUI);
 }
 
