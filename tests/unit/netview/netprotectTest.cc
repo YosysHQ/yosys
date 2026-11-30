@@ -500,41 +500,33 @@ TEST_F(NetProtectTest, flattenNamedTwinOfAScopeGetsItsCellName)
 	EXPECT_EQ(twin->get_string_attribute(ID::hdlname), "$flatten\\u_sub.$x");
 }
 
-// the barrier of a hierarchical pin is in the parent, flatten leaves it and the pin is the leaf pins behind it
-TEST_F(NetProtectTest, flattenMovesAHierPinToTheLeafPins)
+// flatten keeps the scope of a hierarchical pin ref, the pin stays
+TEST_F(NetProtectTest, flattenKeepsTheScopeOfAHierPin)
 {
 	ensurePasses();
 	TrackedView t(d);
 	TrackedRef ref = pinRef({t.child(u_sub)->findPin("a", 0)});
 	t.checkpoint({&ref});
-	ASSERT_EQ(barriersOf(top).size(), 1u);
-	EXPECT_TRUE(barriersOf(sub).empty());
+	Pass::call(d, "flatten -noscopeinfo");
+	ASSERT_NE(top->cell("\\u_sub"), nullptr);
 	t.next({&ref});
 	EXPECT_EQ(ref.pins, Pins{t.child(u_sub)->findPin("a", 0)});
-	Pass::call(d, "flatten -noscopeinfo");
-	t.next({&ref});
-	Pins leaf_pins = {t.child(top->cell("\\u_sub.i1"))->pins[0], t.child(top->cell("\\u_sub.i2"))->pins[0]};
-	EXPECT_EQ(sortedPins(ref.pins), sortedPins(leaf_pins));
 }
 
-// flatten joins a net on a port of its scope with the net above, the ref is the old pins of the net
-TEST_F(NetProtectTest, mergedNetGivesItsOldPins)
+// flatten keeps a scope that a net ref touches, the net stays one segment
+TEST_F(NetProtectTest, flattenKeepsTheScopeOnANet)
 {
 	ensurePasses();
 	TrackedView t(d);
-	TrackedRef net{.kind = TrackedRef::Kind::Net, .nets = {t.child(u_sub)->findPin("a", 0)->inner}};
+	TrackedRef net{.kind = TrackedRef::Kind::Net, .nets = {t.child(u_inv2)->pins[0]->net}};
 	t.checkpoint({&net});
 	Pass::call(d, "flatten -noscopeinfo");
-	for (int run = 0; run < 2; run++) { // a rerun gives the same
-		t.next({&net});
-		EXPECT_TRUE(net.nets.empty());
-		EXPECT_EQ(net.kind, TrackedRef::Kind::Pin);
-		Pins leaf_pins = {t.child(top->cell("\\u_sub.i1"))->pins[0], t.child(top->cell("\\u_sub.i2"))->pins[0]};
-		EXPECT_EQ(sortedPins(net.pins), sortedPins(leaf_pins));
-	}
+	t.next({&net});
+	ASSERT_NE(top->cell("\\u_sub"), nullptr);
+	EXPECT_EQ(net.nets, Netlist::NetList{t.child(u_inv2)->pins[0]->net});
 }
 
-// an output on a constant has no loads, the loads of the tie net do not stand in for it
+// an output on a constant has no loads, the ref is lost with its scope
 TEST_F(NetProtectTest, scopeOutputOnAConstantIsLostWithItsScope)
 {
 	sub->addCell("\\i3", ID(INV))->setPort(ID(A), SigBit(y, 0));
@@ -546,22 +538,6 @@ TEST_F(NetProtectTest, scopeOutputOnAConstantIsLostWithItsScope)
 	top->remove(u_sub);
 	t.next({&ref});
 	EXPECT_TRUE(ref.gone);
-}
-
-// a ref on a load below the hierarchical pin has its own barrier, the pin still is each load behind it
-TEST_F(NetProtectTest, hierPinPassesTheBarrierOfALoadRef)
-{
-	ensurePasses();
-	TrackedView t(d);
-	TrackedRef ref = pinRef({t.child(u_sub)->findPin("a", 0)});
-	TrackedRef load = pinRef({t.view->instance(i1, t.child(u_sub))->pins[0]});
-	t.checkpoint({&ref, &load});
-	Pass::call(d, "flatten -noscopeinfo");
-	ASSERT_EQ(top->cell("\\u_sub"), nullptr);
-	t.next({&ref, &load});
-	Pins leaf_pins = {t.child(top->cell("\\u_sub.i1"))->pins[0], t.child(top->cell("\\u_sub.i2"))->pins[0]};
-	EXPECT_EQ(sortedPins(ref.pins), sortedPins(leaf_pins));
-	EXPECT_EQ(load.pins, Pins{leaf_pins[0]});
 }
 
 // splitnets drops the port wire anchors, the port name finds the pin

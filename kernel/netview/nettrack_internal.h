@@ -43,7 +43,6 @@ struct Anchor {
 	enum class Role : uint8_t {
 		Pin,     // leaf or scope pin, no barrier
 		CutPin,  // leaf pin with barrier, for when the barrier is gone
-		StandIn, // leaf pin below a hierarchical pin or net, for a dissolved scope
 		Cell,    // cell of an instance ref
 		Barrier, // barrier at a ref pin or at a pin of a ref cell
 		Port,    // wire of a top port
@@ -102,7 +101,6 @@ struct CheckpointWriter {
 private:
 	void addAnchor(RTLIL::AttrObject *object, const Anchor &anchor);
 	void anchorPin(const Netlist::Pin *pin, uint32_t ref_index);
-	void anchorInnerPins(const Netlist::Net *net, RTLIL::PortDir dir, uint32_t ref_index);
 	void anchorNet(const Netlist::Net *net, uint32_t ref_index);
 	void anchorIn(const Netlist::Instance *inst, RTLIL::Cell *cell, Anchor anchor);
 	void countCutUsers(RTLIL::Module *module);
@@ -225,13 +223,6 @@ std::optional<int> refIdOf(RTLIL::Design *design, const RTLIL::AttrObject *objec
 int keySeed(RTLIL::Design *design);
 Anchor pinAnchor(const Netlist::Pin *pin, uint32_t ref_index, Anchor::Role role = Anchor::Role::Pin);
 bool isAtOrBelow(const Netlist::Instance *inst, const Netlist::Instance *scope);
-// leaf pins on a net and its connected nets, in a scope and below
-struct LeafPinsOnNet {
-	PinList inside; // of the wanted direction
-	bool has_load_inside = false;
-};
-void addLeafPins(const Netlist::Net *net, RTLIL::PortDir dir, LeafPinsOnNet &found);
-PinList standInPins(const Netlist::Net *net, RTLIL::PortDir dir);
 void ensureHdlname(RTLIL::Cell *cell);
 bool isLeafDriver(const Netlist::Pin *pin);
 bool isTieCell(const Netlist::Instance *inst);

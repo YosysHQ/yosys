@@ -22,7 +22,7 @@ struct TrackedRef {
 		Netlist::PinList pins; // now at its cut side, the loads behind an output with no new driver
 	};
 
-	Kind kind;                            // a gone Net becomes a Pin of its old leaf pins
+	Kind kind;
 	Netlist::PinList pins = {};           // a leaf pin is on its cut side
 	Netlist::InstanceList instances = {}; // the cells between its barriers when gone
 	bool gone = false;                    // not found, an Instance also when new cells bypass it
@@ -40,7 +40,8 @@ struct NetTracker final {
 	~NetTracker();
 
 	// drops the old anchors, the view must be up to date
-	// puts a $barrier at each ref pin and a keep on each ref cell, without them a pass can remove the object
+	// puts a $barrier at each ref pin, a keep on each ref cell and a keep_hierarchy on each scope a ref needs
+// without them a pass can remove the object
 	void checkpoint(NetView &view, const std::vector<TrackedRef *> &refs);
 	// refs of the checkpoint in the same order, can rerun
 	// two moved cells that fit one ref lose it, a copy can get the ref of a deleted cell

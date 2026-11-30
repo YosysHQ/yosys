@@ -129,9 +129,16 @@ void detail::CheckpointWriter::protectCell(const Netlist::Instance *inst, uint32
 		cutPin(pin, ref_index);
 }
 
-// anchors the leaf and top port drivers of the net, below the top also the pins that stand in after flatten
+// anchors the leaf and top port drivers of the net
+// flatten keeps the scopes of the net, so it stays one segment with its paths
 void detail::CheckpointWriter::protectNet(const Netlist::Net *net, uint32_t ref_index)
 {
+	if (!net->scope->isTop())
+		keepCell(net->scope);
+	for (const Netlist::Pin *pin : net->pins) {
+		if (!pin->inst->isLeaf())
+			keepCell(pin->inst);
+	}
 	for (const Netlist::Net *connected : detail::connectedNets(net)) {
 		for (const Netlist::Pin *pin : connected->pins) {
 			if (pin->inst->isLeaf() && pin->isDriver())
@@ -142,8 +149,6 @@ void detail::CheckpointWriter::protectNet(const Netlist::Net *net, uint32_t ref_
 				anchorPin(pin, ref_index);
 		}
 	}
-	if (!net->scope->isTop())
-		anchorInnerPins(net, RTLIL::PD_INOUT, ref_index);
 }
 
 // none for a constant, an unconnected pin and an inout pin, notes the wire bit at an inout pin

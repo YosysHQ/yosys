@@ -184,7 +184,7 @@ detail::Anchor detail::pinAnchor(const Netlist::Pin *pin, uint32_t ref_index, An
 }
 
 // a top port is found by its wire or name, a hierarchical pin by its barrier
-// with no barrier by its instance and port name, else by the leaf pins below
+// with no barrier by its instance and port name
 void detail::CheckpointWriter::anchorPin(const Netlist::Pin *pin, uint32_t ref_index)
 {
 	const Netlist::Instance *inst = pin->inst;
@@ -200,24 +200,16 @@ void detail::CheckpointWriter::anchorPin(const Netlist::Pin *pin, uint32_t ref_i
 		addAnchor(wire, anchor);
 		return;
 	}
+	if (!inst->isLeaf())
+		keepCell(inst);
 	bool cut = cutPin(pin, ref_index);
 	if (cut && !inst->isLeaf())
 		return;
 	if (cut && pin->isDriver())
 		protectDriver(pin, ref_index);
-	if (!inst->isLeaf())
-		anchorInnerPins(pin->inner, pin->dir(), ref_index);
 	if (cut)
 		anchor.role = Anchor::Role::CutPin;
 	anchorIn(inst, inst->cell, anchor);
-}
-
-void detail::CheckpointWriter::anchorInnerPins(const Netlist::Net *net, RTLIL::PortDir dir, uint32_t ref_index)
-{
-	if (net == nullptr)
-		return; // a port with nothing inside
-	for (const Netlist::Pin *pin : detail::standInPins(net, dir))
-		anchorIn(pin->inst, pin->inst->cell, detail::pinAnchor(pin, ref_index, Anchor::Role::StandIn));
 }
 
 bool detail::isAtOrBelow(const Netlist::Instance *inst, const Netlist::Instance *scope)
@@ -225,40 +217,6 @@ bool detail::isAtOrBelow(const Netlist::Instance *inst, const Netlist::Instance 
 	while (inst != nullptr && inst != scope)
 		inst = inst->parent;
 	return inst != nullptr;
-}
-
-// leaf pins on the net in its scope and below, they stand in when flatten dissolves the scope
-// PD_INPUT takes loads, PD_OUTPUT drivers, PD_INOUT both
-detail::PinList detail::standInPins(const Netlist::Net *net, RTLIL::PortDir dir)
-{
-	LeafPinsOnNet found;
-	size_t scope_ports = 0;
-	for (const Netlist::Net *connected : detail::connectedNets(net)) {
-		if (detail::isAtOrBelow(connected->scope, net->scope))
-			detail::addLeafPins(connected, dir, found);
-		if (connected->scope == net->scope)
-			scope_ports += connected->boundary.size();
-	}
-	// a driver with a load inside would widen the ref to that load
-	if (dir == RTLIL::PD_OUTPUT && found.has_load_inside)
-		found.inside.clear();
-	// leaf pins have the paths of a second port of the scope too, the ref is then lost with the scope
-	if (dir != RTLIL::PD_INOUT && scope_ports > 1)
-		found.inside.clear();
-	return found.inside;
-}
-
-void detail::addLeafPins(const Netlist::Net *net, RTLIL::PortDir dir, LeafPinsOnNet &found)
-{
-	for (const Netlist::Pin *pin : net->pins) {
-		if (!pin->inst->isLeaf())
-			continue;
-		bool wanted = dir == RTLIL::PD_INOUT || pin->isDriver() == (dir == RTLIL::PD_OUTPUT);
-		if (wanted)
-			found.inside.push_back(pin);
-		if (!pin->isDriver())
-			found.has_load_inside = true;
-	}
 }
 
 // cell is of the instance or a barrier at it, both are in the parent scope

@@ -73,9 +73,6 @@ pass.
 After ``resolve()``, a ref holds what its objects turned into:
 
 - A pin with a barrier becomes the pins now on its side of the barrier.
-- A pin of a scope that `flatten` removed becomes the leaf pins below it, the
-  loads of an input or the drivers of an output. An output that also drove
-  loads inside the scope is gone, and ``loads`` holds the loads outside.
 - A cell that a pass split or replaced becomes the cells now between its old
   barriers. ``port_cuts`` lists the pins on each old port. A cell that kept
   its id stays the ref, unless a new cell that other logic feeds drives one of
@@ -84,8 +81,6 @@ After ``resolve()``, a ref holds what its objects turned into:
   cell is between. When cells remain, ``partial`` is set when a wire or a cell
   beside them drives an old output. A cell that only they feed, like an inverter
   after QN, and a tie cell do not count.
-- A net below the top that is gone becomes the leaf pins of that net, so the
-  ref turns into a pin ref.
 - If nothing is left between the barriers of a gone pin or cell, for example
   because a pass turned a cell into a wire, ``loads`` holds the pins behind
   them. A cell with an inout pin gets none. The next ``checkpoint()`` anchors
@@ -100,8 +95,10 @@ Ids alone do not stop a pass from merging or removing an object. So
 every pin of a leaf ref cell and at the leaf drivers of a ref net. Leaf ref
 cells get ``keep`` and scope ref cells get ``keep_hierarchy``. So does a
 scope with a private name above a ref, because `flatten` only keeps scope
-names below public ones. Inout, constant and unconnected pins and top ports
-get no barrier.
+names below public ones, and the scope of a hierarchical pin ref and each scope
+a net ref is in or touches, so `flatten` dissolves no ref. A ref on a wide net,
+like a clock or a reset, so keeps every scope the net reaches. Inout, constant
+and unconnected pins and top ports get no barrier.
 
 The view unfolds the hierarchy, so a ref names one instance, and only that
 instance comes back from ``resolve()``. The barriers and keep attributes go
@@ -112,7 +109,8 @@ matters.
 ``unprotect()`` removes only the barriers, keep attributes and cut marks that
 the tracker added. The ids and ``hdlname`` stay, so ``resolve()`` still finds
 cells, leaf pins and nets. A scope pin with a barrier is anchored only by it
-and gets lost. Call it before you write the design out.
+and gets lost, and so does a net on a port of a scope that `flatten` dissolves
+later. Call it before you write the design out.
 
 Limits
 ~~~~~~

@@ -257,8 +257,6 @@ const detail::NetsByName &detail::Resolver::netsByName(const Netlist::Instance *
 void detail::Resolver::resolve(uint32_t ref_index, TrackedRef &ref)
 {
 	ref.loads.clear();
-	if (!data_.net_places_by_ref.get(ref_index).empty())
-		ref.kind = TrackedRef::Kind::Net; // again for a rerun, see below
 	switch (ref.kind) {
 	case TrackedRef::Kind::Pin:
 		ref.pins = resolvePin(ref_index);
@@ -273,13 +271,7 @@ void detail::Resolver::resolve(uint32_t ref_index, TrackedRef &ref)
 		break;
 	case TrackedRef::Kind::Net:
 		ref.nets = resolveNet(ref_index);
-		ref.pins.clear();
-		// a net that is not found is its old pins from now on
-		if (ref.nets.empty())
-			ref.pins = detail::uniqueSorted(hitPins(ref_index, Anchor::Role::StandIn));
-		ref.gone = ref.nets.empty() && ref.pins.empty();
-		if (!ref.pins.empty())
-			ref.kind = TrackedRef::Kind::Pin;
+		ref.gone = ref.nets.empty();
 		break;
 	}
 	ref.loads = detail::uniqueSorted(ref.loads);
@@ -432,9 +424,6 @@ detail::PinList detail::Resolver::resolvePin(uint32_t ref_index)
 	PinList pins = hitPins(ref_index, Anchor::Role::Pin);
 	if (barrier_hits.empty())
 		std::ranges::copy(hitPins(ref_index, Anchor::Role::CutPin), std::back_inserter(pins));
-	// pin of a live scope wins, else the leaf pins below stand in
-	if (std::ranges::all_of(pins, &Netlist::Instance::isLeaf, &Netlist::Pin::inst))
-		std::ranges::copy(hitPins(ref_index, Anchor::Role::StandIn), std::back_inserter(pins));
 	for (const AnchorHit &hit : barrier_hits)
 		std::ranges::copy(cutPins(hit), std::back_inserter(pins));
 	for (const Anchor &named : data_.top_ports_by_ref.get(ref_index)) {
@@ -555,16 +544,12 @@ bool detail::Resolver::addUserPins(const Netlist::Instance *scope, const PortBit
 
 bool detail::Resolver::passBarrier(const Netlist::Instance *scope, const PortBit &at, WalkTarget target, CutWalk &walk)
 {
-	// driver below a dissolved scope can have its own barrier, else a pass joined the cut wire with another signal
-	if (target == WalkTarget::Drivers) {
-		if (!walk.stop_at_scope || at.port != ID::Y)
-			return false;
-		return passCell(scope, at, target, walk);
-	}
+	if (target == WalkTarget::Drivers)
+		return false; // a pass joined the cut wire with another signal
 	if (at.port != ID::A)
 		return true; // on its Y the barrier is behind the walk
-	// a barrier with anchors hides the loads behind it, their refs find them, a hierarchical pin is each load
-	bool stops_at_anchors = walk.reach == WalkReach::CutSide && !walk.stop_at_scope;
+	// a barrier with anchors hides the loads behind it, their refs find them
+	bool stops_at_anchors = walk.reach == WalkReach::CutSide;
 	if (stops_at_anchors && !data_.anchorsOf(view_.design(), at.cell).empty())
 		return true;
 	return passCell(scope, at, target, walk);
@@ -750,7 +735,7 @@ void detail::Resolver::addNetsAt(const NetPlace &place, const PinList &drivers, 
 	size_t found = nets.size();
 	for (const Netlist::Pin *pin : drivers) {
 		if (!pin->isDriver())
-			continue; // a stand-in load can be on another net now
+			continue; // only a driver tells the net
 		const Netlist::Net *pin_net = pin->inst->isTop() ? pin->inner : pin->net;
 		const Netlist::Net *net = netInScope(pin_net, place);
 		bool is_own_driver = !has_load || net == named_net;
