@@ -1,0 +1,34 @@
+read_verilog << EOT
+module top (
+	input  wire       clkin,
+	input  wire       reset,
+	input  wire       stop,
+	input  wire       updncntl,
+	output wire [7:0] step,
+	output wire       lock
+);
+	DLL #(
+		.CODESCAL("101"),
+		.SCAL_EN("true")
+	) dll_i (
+		.CLKIN(clkin),
+		.RESET(reset),
+		.STOP(stop),
+		.UPDNCNTL(updncntl),
+		.STEP(step),
+		.LOCK(lock)
+	);
+endmodule
+EOT
+
+design -save read
+
+synth_gowin -top top -family gw1n
+cd top
+select -assert-count 1 t:DLL
+
+design -load read
+
+synth_gowin -top top -family gw2a
+cd top
+select -assert-count 1 t:DLL
