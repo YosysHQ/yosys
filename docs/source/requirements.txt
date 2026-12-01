@@ -3,3 +3,4 @@ sphinxcontrib-bibtex
 rtds-action
 sphinx-inline-tabs
 click
+pygments

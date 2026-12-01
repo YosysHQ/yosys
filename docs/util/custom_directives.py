@@ -21,6 +21,14 @@ from sphinx.util.nodes import make_refnode
 from sphinx.util.docfields import Field, GroupedField
 from sphinx import addnodes
 
+import pygments
+from pygments.formatters.html import _get_ttype_class
+from pygments.token import Token
+try:
+    from furo_ys.lexers.YoscryptLexer import YoscryptLexer
+except ModuleNotFoundError:
+    from pygments.lexers.special import TextLexer as YoscryptLexer
+
 class TocNode(ObjectDescription):
     def add_target_and_index(
         self,
@@ -593,6 +601,71 @@ class TitleRefRole(XRefRole):
     """XRefRole used which has the cmd title as the displayed text."""
     pass
 
+class FormattedRefRole(XRefRole):
+    """Syntax highlighted cmd invocation which links to the cmd."""
+
+    _target: str
+    _inline_node: nodes.inline
+
+    def run(self) -> tuple[list[Node], list]:
+        """Hijack to inline the ref inside the syntax highlighed literal."""
+        # effectively recreating code_role but with the yoscrypt lexer, since
+        # sphinx doesn't get add it to get_lexer_by_name
+        lexer = YoscryptLexer()
+        lexer.add_filter('tokenmerge')
+        tokens = pygments.lex(nodes.unescape(self.text, True), lexer)
+
+        classes = ['code', 'highlight', 'yoscrypt']
+        classes.extend(opt for opt in self.options.get('classes', []) if opt not in classes)
+        node = nodes.literal(self.rawtext, '', classes=classes)
+        msgs = []
+
+        done_first = False
+        empty_last = False
+        for ttype, value in tokens:
+            # check for (and skip) bad cmd references
+            if not done_first:
+                if ttype != Token.Keyword:
+                    msgs += self.inliner.reporter.warning(f"{self.name} expected keyword got {ttype}")
+                    done_first = True
+                if not value or value.isspace():
+                    msgs += self.inliner.reporter.warning(f"{self.name} expected non empty target got {value}")
+                    done_first = True
+
+            empty_last = value.isspace()
+            if ttype:
+                tclass = _get_ttype_class(ttype)
+                inline_node = nodes.inline(value, value, classes=[tclass])
+                if done_first:
+                    node += inline_node
+                else:
+                    # inject cmd reference
+                    self._target = value
+                    self._inline_node = inline_node
+                    refnodes, refmsgs = super().run()
+                    node += refnodes
+                    msgs += refmsgs
+                    done_first = True
+            else:
+                # insert as Text to decrease the verbosity of the output
+                node += nodes.Text(value)
+
+        # drop a trailing whitespace node
+        if empty_last:
+            node.pop()
+
+        return [node], msgs
+
+    def process_link(self, env: BuildEnvironment, refnode: Element, has_explicit_title: bool, title: str, target: str) -> tuple[str, str]:
+        """Replace the full target with just the cmd."""
+        return super().process_link(env, refnode, has_explicit_title, title, self._target)
+
+    def result_nodes(self, document: nodes.document, env: BuildEnvironment, node: Element, is_ref: bool) -> tuple[list[Node], list[nodes.system_message]]:
+        """Replace plain literal with inlined cmd node."""
+        node.pop()
+        node += self._inline_node
+        return super().result_nodes(document, env, node, is_ref)
+
 class OptionRole(SphinxRole):
     def run(self) -> tuple[list[Node], list]:
         return self.inliner.interpreted(self.rawtext, self.text, 'yoscrypt', self.lineno)
@@ -604,6 +677,7 @@ class CommandDomain(Domain):
     roles = {
         'ref': XRefRole(),
         'title': TitleRefRole(),
+        'fmt': FormattedRefRole(),
         'option': OptionRole(),
     }
 
@@ -693,7 +767,7 @@ class CellDomain(CommandDomain):
 
 def autoref(name, rawtext: str, text: str, lineno, inliner: Inliner,
             options=None, content=None):
-    words = text.split(' ')
+    words = text.split()
     if len(words) == 2 and words[0] == "help":
         IsLinkable = True
         thing = words[1]
