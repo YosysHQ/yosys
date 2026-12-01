@@ -19,7 +19,6 @@
  */
 
 #include "kernel/yosys.h"
-#include "kernel/log_help.h"
 #include "kernel/ff.h"
 #include "passes/opt/dff/opt_dff.h"
 
@@ -54,12 +53,6 @@ PRIVATE_NAMESPACE_BEGIN
 
 struct OptDffPass : public Pass {
 	OptDffPass() : Pass("opt_dff", "perform DFF optimizations") { }
-
-	bool formatted_help() override {
-		auto *help = PrettyHelp::get_current();
-		help->set_group("passes/opt");
-		return false;
-	}
 
 	void help() override
 	{
