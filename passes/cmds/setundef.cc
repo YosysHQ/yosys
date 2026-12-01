@@ -175,6 +175,11 @@ struct SetundefPass : public Pass {
 		log("        replace undef in cell parameters\n");
 		log("\n");
 	}
+
+	bool should_rewrite_cell(Cell* cell) {
+		return !cell->get_bool_attribute(ID::xprop_decoder) && !cell->type.in(ID($meminit), ID($meminit_v2));
+	}
+
 	void execute(std::vector<std::string> args, RTLIL::Design *design) override
 	{
 		int got_value = 0;
@@ -550,7 +555,7 @@ struct SetundefPass : public Pass {
 			}
 
 			for (auto cell : module->selected_cells())
-				if (!cell->get_bool_attribute(ID::xprop_decoder))
+				if (should_rewrite_cell(cell))
 					cell->rewrite_sigspecs(worker);
 			for (auto proc : module->selected_processes())
 				proc->rewrite_sigspecs(worker);
