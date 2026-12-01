@@ -1036,6 +1036,7 @@ void RTLIL::Design::reset()
 
 	twines_.reset();
 	hashidx_counter_ = HASHIDX_SEED;
+	wire_hashidx_counter_ = 0;
 	reset_verilog_state();
 	push_full_selection();
 }
@@ -3069,8 +3070,7 @@ RTLIL::Wire *RTLIL::Module::addWire(RTLIL::IdString name, int width)
 {
 	log_assert(design);
 	log_assert(width >= 0 && width < RTLIL::WIDTH_LIMIT);
-	RTLIL::Wire *wire = new RTLIL::Wire(this);
-	wire->width = width;
+	RTLIL::Wire *wire = new RTLIL::Wire(this, width);
 	wire->name = name;
 	add(wire);
 	return wire;
@@ -3078,8 +3078,7 @@ RTLIL::Wire *RTLIL::Module::addWire(RTLIL::IdString name, int width)
 
 RTLIL::Wire *RTLIL::Module::addWire(IdString name, const RTLIL::Wire *other)
 {
-	RTLIL::Wire *wire = addWire(name);
-	wire->width = other->width;
+	RTLIL::Wire *wire = addWire(name, other->width);
 	wire->start_offset = other->start_offset;
 	wire->port_id = other->port_id;
 	wire->port_input = other->port_input;
@@ -4164,11 +4163,10 @@ std::string RTLIL::Module::to_rtlil_str() const
 	return f.str();
 }
 
-RTLIL::Wire::Wire(RTLIL::Module *module) : module(module)
+RTLIL::Wire::Wire(RTLIL::Module *module, int width) : module(module), width(width)
 {
-	hashidx_ = module->design->next_hashidx();
+	hashidx_ = module->design->next_wire_hashidx(width);
 
-	width = 1;
 	start_offset = 0;
 	port_id = 0;
 	port_input = false;

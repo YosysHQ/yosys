@@ -86,11 +86,11 @@ structures composed of incrementing integer IDs, Yosys abuses the predictability
 of DJB2 to get lower hash collisions, with regular nature of the hashes
 surviving through the interaction with the "modulo prime" operations in the
 associative data structures. For example, some most common objects in Yosys are
-interned ``IdString``\ s of incrementing indices or ``SigBit``\ s with bit
-offsets into wire (represented by its unique ``IdString`` name) as the typical
-case. This is what makes DJB2 a local optimum. Additionally, the ADD version of
-DJB2 (like above but with addition instead of XOR) is used to this end for some
-types, abandoning the general pattern of folding values into a state value.
+interned ``IdString``\ s of incrementing indices. This is what makes DJB2 a
+local optimum. Similarly, ``SigBit``\ s are often keys in a hash map and represent
+a bit of a wire at an offset, and are hashed as incrementing indices by having
+each wire "reserve" a range of consecutive indices of a size corresponding
+to the wire width when it is created.
 
 Making a type hashable
 ~~~~~~~~~~~~~~~~~~~~~~

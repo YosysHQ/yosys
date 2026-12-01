@@ -693,7 +693,7 @@ struct RTLILFrontendWorker {
 					} else
 						error("RTLIL error: redefinition of wire %s.", design->twines().str(wire_name).c_str());
 				}
-				wire = current_module->addWire(wire_name);
+				wire = current_module->addWire(wire_name, width);
 				break;
 			}
 			if (try_parse_keyword("width")){
@@ -729,7 +729,6 @@ struct RTLILFrontendWorker {
 		}
 
 		wire->attributes = std::move(attrbuf);
-		wire->width = width;
 		wire->upto = upto;
 		wire->start_offset = start_offset;
 		wire->is_signed = is_signed;
