@@ -185,6 +185,40 @@ struct SetparamPass : public Pass {
 	}
 } SetparamPass;
 
+struct SetPortPass : public Pass {
+	SetPortPass() : Pass("setport", "set/unset ports of cells") { }
+	void help() override
+	{
+		//   |---v---|---v---|---v---|---v---|---v---|---v---|---v---|---v---|---v---|---v---|
+		log("\n");
+		log("    setport name wire [selection]\n");
+		// TODO
+	}
+	void execute(std::vector<std::string> args, RTLIL::Design *design) override
+	{
+		vector<setunset_t> setunset_list;
+		string new_cell_type;
+
+		size_t argidx = 1;
+		std::string portname = args[argidx++];
+		std::string wirename = args[argidx++];
+		extra_args(args, argidx, design);
+
+		for (auto module : design->selected_modules())
+		{
+			for (auto cell : module->selected_cells()) {
+
+				auto wire_id = module->twines().find(wirename);
+				auto port_id = module->twines().find(portname);
+				auto wire = module->wire(wire_id);
+				if (wire == nullptr)
+				  log_cmd_error("Module %s does not have a wire %s!\n", module->name, wirename);
+				cell->setPort(port_id, wire);
+			}
+		}
+	}
+} SetPortPass;
+
 struct ChparamPass : public Pass {
 	ChparamPass() : Pass("chparam", "re-evaluate modules with new parameters") { }
 	void help() override
