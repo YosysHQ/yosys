@@ -1,0 +1,20 @@
+yosys_pass(chformal
+	chformal.cc
+)
+yosys_pass(dft_tag
+	dft_tag.cc
+)
+yosys_pass(future
+	future.cc
+)
+yosys_pass(symfpu
+	symfpu.cc
+	LIBRARIES
+		symfpu
+)
+yosys_pass(xprop
+	xprop.cc
+	REQUIRES
+		bmuxmap
+		demuxmap
+)

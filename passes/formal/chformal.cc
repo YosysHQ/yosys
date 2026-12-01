@@ -75,8 +75,6 @@ struct ChformalPass : public Pass {
 
 	bool formatted_help() override {
 		auto *help = PrettyHelp::get_current();
-		help->set_group("formal");
-
 		auto content_root = help->get_root();
 
 		content_root->usage("chformal [types] [mode] [options] [selection]");

@@ -20,7 +20,6 @@
  */
 
 #include "kernel/yosys.h"
-#include "kernel/log_help.h"
 
 YOSYS_NAMESPACE_BEGIN
 
@@ -180,12 +179,6 @@ void SynthPropWorker::run()
 
 struct SyntProperties : public Pass {
 	SyntProperties() : Pass("synthprop", "synthesize SVA properties") { }
-
-	bool formatted_help() override {
-		auto *help = PrettyHelp::get_current();
-		help->set_group("formal");
-		return false;
-	}
 
 	void help() override
 	{

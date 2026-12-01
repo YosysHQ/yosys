@@ -21,7 +21,6 @@ Command reference
    /cmd/index_frontends
    /cmd/index_backends
    /cmd/index_kernel
-   /cmd/index_formal
 
 .. toctree::
    :maxdepth: 3

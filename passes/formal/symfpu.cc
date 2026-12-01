@@ -415,8 +415,6 @@ struct SymFpuPass : public Pass {
 	bool formatted_help() override
 	{
 		auto *help = PrettyHelp::get_current();
-		help->set_group("formal");
-
 		auto content_root = help->get_root();
 
 		content_root->usage("symfpu [size] [-op <OP>] [-rm <RM>]");
@@ -672,8 +670,6 @@ struct SymFpuConvertPass : public Pass {
 	bool formatted_help() override
 	{
 		auto *help = PrettyHelp::get_current();
-		help->set_group("formal");
-
 		auto content_root = help->get_root();
 
 		content_root->usage("symfpu_convert <insize> <outsize> [-rm <RM>]");

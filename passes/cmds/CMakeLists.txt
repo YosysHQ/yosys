@@ -133,9 +133,6 @@ yosys_pass(edgetypes
 yosys_pass(portlist
 	portlist.cc
 )
-yosys_pass(chformal
-	chformal.cc
-)
 yosys_pass(chtype
 	chtype.cc
 )
@@ -172,18 +169,6 @@ yosys_pass(sta
 yosys_pass(clean_zerowidth
 	clean_zerowidth.cc
 )
-yosys_pass(xprop
-	xprop.cc
-	REQUIRES
-		bmuxmap
-		demuxmap
-)
-yosys_pass(dft_tag
-	dft_tag.cc
-)
-yosys_pass(future
-	future.cc
-)
 yosys_pass(box_derive
 	box_derive.cc
 )
@@ -216,9 +201,4 @@ yosys_pass(sort
 )
 yosys_pass(icell_liberty
 	icell_liberty.cc
-)
-yosys_pass(symfpu
-	symfpu.cc
-	LIBRARIES
-		symfpu
 )

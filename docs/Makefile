@@ -260,7 +260,7 @@ extract:
 	@$(YOSYS) -q -p 'help -dump-cmds-json source/generated/cmds.json'
 	@$(YOSYS) -q -p 'help -dump-cells-json source/generated/cells.json'
 
-	@cp ../passes/cmds/chformal.cc source/generated/
+	@cp ../passes/formal/chformal.cc source/generated/
 	@$(YOSYS) -qQT -h 'chformal' -l source/generated/chformal.log
 
 	@mkdir -p source/generated/functional

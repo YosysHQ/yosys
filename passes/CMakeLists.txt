@@ -1,5 +1,6 @@
 add_subdirectory(cmds)
 add_subdirectory(equiv)
+add_subdirectory(formal)
 add_subdirectory(fsm)
 add_subdirectory(hierarchy)
 add_subdirectory(memory)

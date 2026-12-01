@@ -427,7 +427,7 @@ struct GliftPass : public Pass {
 
 	bool formatted_help() override {
 		auto *help = PrettyHelp::get_current();
-		help->set_group("formal");
+		help->set_group("passes/formal");
 		return false;
 	}
 
