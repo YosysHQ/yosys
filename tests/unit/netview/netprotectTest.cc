@@ -513,6 +513,27 @@ TEST_F(NetProtectTest, flattenKeepsTheScopeOfAHierPin)
 	EXPECT_EQ(ref.pins, Pins{t.child(u_sub)->findPin("a", 0)});
 }
 
+// a private scope above a ref keeps its public parent too
+TEST_F(NetProtectTest, flattenKeepsTheParentOfAPrivateScope)
+{
+	ensurePasses();
+	Module *wrap = d->addModule("\\wrap");
+	Wire *wrap_a = wrap->addWire(ID(a));
+	wrap_a->port_input = true;
+	wrap->fixup_ports();
+	Cell *inner = wrap->addCell("$inner", "\\sub");
+	inner->setPort(ID(a), wrap_a);
+	Cell *u_wrap = top->addCell("\\u_wrap", "\\wrap");
+	u_wrap->setPort(ID(a), d0);
+	TrackedView t(d);
+	TrackedRef ref = pinRef({t.view->instance(i1, t.view->instance(inner, t.child(u_wrap)))->pins[0]});
+	t.checkpoint({&ref});
+	Pass::call(d, "flatten -noscopeinfo");
+	ASSERT_NE(top->cell("\\u_wrap"), nullptr);
+	t.tracker.unprotect(d);
+	EXPECT_FALSE(u_wrap->has_attribute(ID::keep_hierarchy));
+}
+
 // flatten keeps a scope that a net ref touches, the net stays one segment
 TEST_F(NetProtectTest, flattenKeepsTheScopeOnANet)
 {

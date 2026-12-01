@@ -99,6 +99,7 @@ names below public ones, and the scope of a hierarchical pin ref and each scope
 a net ref is in or touches, so `flatten` dissolves no ref. A ref on a wide net,
 like a clock or a reset, so keeps every scope the net reaches. Inout, constant
 and unconnected pins and top ports get no barrier.
+A kept scope keeps its parents.
 
 The view unfolds the hierarchy, so a ref names one instance, and only that
 instance comes back from ``resolve()``. The barriers and keep attributes go

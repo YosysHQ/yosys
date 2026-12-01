@@ -227,7 +227,7 @@ void detail::CheckpointWriter::anchorIn(const Netlist::Instance *inst, RTLIL::Ce
 	// so a scope with a private name above the instance stays
 	for (const Netlist::Instance *above = inst->parent; !above->isTop(); above = above->parent) {
 		if (!above->cell->name.isPublic())
-			detail::setOwnedAttribute(view_.design(), above->cell, ID::keep_hierarchy);
+			keepCell(above);
 	}
 	std::string hdl_name = detail::hdlName(cell);
 	anchor.scope = detail::scopeNames(inst->parent, hdl_name);

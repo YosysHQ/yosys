@@ -118,6 +118,9 @@ void detail::CheckpointWriter::keepCell(const Netlist::Instance *inst)
 {
 	RTLIL::IdString keep_attr = inst->isLeaf() ? ID::keep : ID::keep_hierarchy;
 	detail::setOwnedAttribute(view_.design(), inst->cell, keep_attr);
+	// and the scopes above, so its path stays
+	for (const Netlist::Instance *above = inst->parent; !inst->isLeaf() && !above->isTop(); above = above->parent)
+		detail::setOwnedAttribute(view_.design(), above->cell, ID::keep_hierarchy);
 }
 
 void detail::CheckpointWriter::protectCell(const Netlist::Instance *inst, uint32_t ref_index)
