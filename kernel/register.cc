@@ -940,8 +940,20 @@ struct HelpPass : public Pass {
 				else if (source_file.find("frontends/") == 0 || (!has_source && name.find("write_") == 0))
 					cmd_help.group = "frontends";
 				else if (has_source) {
-					if (source_path.has_parent_path() && !skip_source_group)
-						cmd_help.group = source_path.parent_path().string();
+					if (source_path.has_parent_path() && !skip_source_group) {
+						// limited to two levels of auto path grouping
+						// e.g. passes/opt/dff/opt_dff.cc -> passes/opt
+						std::filesystem::path parent_path;
+						for (auto path : source_path.parent_path()) {
+							if (parent_path.empty()) {
+								parent_path = path;
+							} else {
+								parent_path /= path;
+								break;
+							}
+						}
+						cmd_help.group = parent_path.string();
+					}
 				}
 				// implicit !has_source
 				else if (name.find("equiv") == 0)

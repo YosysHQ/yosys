@@ -18,12 +18,9 @@
  *
  */
 
-#include "kernel/log.h"
-#include "kernel/register.h"
+#include "kernel/yosys.h"
 #include "kernel/ff.h"
 #include "passes/opt/dff/opt_dff.h"
-#include <stdio.h>
-#include <stdlib.h>
 
 USING_YOSYS_NAMESPACE
 
