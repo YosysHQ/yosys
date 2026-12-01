@@ -23,6 +23,7 @@
 #include "kernel/yosys_common.h"
 #include "kernel/yosys.h"
 
+#include <mutex>
 #include <thread>
 
 YOSYS_NAMESPACE_BEGIN
@@ -191,6 +192,7 @@ private:
 	void pop();
 	std::vector<Pass*>& stack();
 
+	std::mutex mutex;
 	std::map<std::thread::id, std::vector<Pass*>> thread_stack;
 };
 
