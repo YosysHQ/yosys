@@ -2,4 +2,4 @@ read_verilog -sv lhs_concat_dynamic.sv
 proc
 opt_clean
 check -assert
-sat -verify -prove old_index_ok 1 -prove nested_ok 1 -prove part_select_ok 1 -prove static_subconcat_ok 1
+sat -verify -prove old_index_ok 1 -prove nested_ok 1 -prove part_select_ok 1 -prove static_subconcat_ok 1 -prove nested_index_ok 1
