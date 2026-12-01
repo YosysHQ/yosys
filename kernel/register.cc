@@ -51,18 +51,25 @@ static bool garbage_collection_requested = false;
 
 Pass *PassCallStack::top()
 {
-	return stack.empty() ? nullptr : stack.back();
+	return stack().empty() ? nullptr : stack().back();
 }
 
 void PassCallStack::push(Pass *pass)
 {
-	stack.push_back(pass);
+	stack().push_back(pass);
 }
 
 void PassCallStack::pop()
 {
-	log_assert(!stack.empty());
-	stack.pop_back();
+	log_assert(!stack().empty());
+	stack().pop_back();
+}
+
+std::vector<Pass*>& PassCallStack::stack()
+{
+	if (thread_stack.count(std::this_thread::get_id()) == 0)
+		thread_stack[std::this_thread::get_id()] = std::vector<Pass*>();
+	return thread_stack[std::this_thread::get_id()];
 }
 
 void request_garbage_collection()

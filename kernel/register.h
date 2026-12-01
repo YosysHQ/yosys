@@ -23,6 +23,8 @@
 #include "kernel/yosys_common.h"
 #include "kernel/yosys.h"
 
+#include <thread>
+
 YOSYS_NAMESPACE_BEGIN
 
 // Track whether garbage collection is enabled. Garbage collection must be disabled
@@ -179,16 +181,17 @@ struct Backend : Pass
 class PassCallStack {
 public:
 
-	auto begin() const { return stack.crbegin(); }
-	auto end() const { return stack.crend(); }
+	auto begin() { return stack().crbegin(); }
+	auto end() { return stack().crend(); }
 private:
 	friend struct Pass;
 
 	Pass *top();
 	void push(Pass *pass);
 	void pop();
+	std::vector<Pass*>& stack();
 
-	std::vector<Pass*> stack;
+	std::map<std::thread::id, std::vector<Pass*>> thread_stack;
 };
 
 extern std::shared_ptr<PassCallStack> yosys_pass_call_stack;
