@@ -196,7 +196,8 @@ struct SigSet
 				bits[bit].erase(data.begin(), data.end());
 	}
 
-	void find(const RTLIL::SigSpec &sig, std::set<T> &result)
+	template <class C>
+	void find(const RTLIL::SigSpec &sig, std::set<T, C> &result)
 	{
 		for (const auto &bit : sig)
 			if (bit.wire != NULL) {
