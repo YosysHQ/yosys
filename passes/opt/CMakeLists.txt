@@ -86,6 +86,7 @@ yosys_pass(peepopt
 	peepopt_shiftmul_left.h
 	peepopt_shiftadd.h
 	peepopt_shiftpow2.h
+	peepopt_bmux.h
 	peepopt_muldiv.h
 	peepopt_muldiv_c.h
 	peepopt_formal_clockgateff.h

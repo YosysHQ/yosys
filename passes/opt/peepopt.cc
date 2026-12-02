@@ -25,6 +25,7 @@
 #include "passes/opt/peepopt_shiftpow2.h"
 #include "passes/opt/peepopt_muldiv.h"
 #include "passes/opt/peepopt_muldiv_c.h"
+#include "passes/opt/peepopt_bmux.h"
 #include "passes/opt/peepopt_formal_clockgateff.h"
 
 USING_YOSYS_NAMESPACE
@@ -64,6 +65,9 @@ struct PeepoptPass : public Pass {
 		log("                power-of-two aligned word selects.\n");
 		log("                Scratchpad: 'peepopt.shiftpow2.max_data_multiple' (default: 2)\n");
 		log("                limits padding for out-of-range select values.\n");
+		log("\n");
+		log("   * bmuxarith - Absorb an $add, $sub or $mul with one constant operand on a\n");
+		log("                 $bmux S port into its data.\n");
 		log("\n");
 		log("If -formalclk is specified it instead employs the following rules:\n");
 		log("\n");
@@ -112,6 +116,7 @@ struct PeepoptPass : public Pass {
 					PeepoptShiftmulRight shiftmul_right(ctx, cells);
 					PeepoptShiftmulLeft shiftmul_left(ctx, cells);
 					PeepoptShiftpow2 shiftpow2(ctx, cells);
+					PeepoptBmuxArith bmux(ctx, cells);
 					PeepoptMuldiv muldiv(ctx, cells);
 					PeepoptMuldivC muldiv_c(ctx, cells);
 					shiftadd.shiftadd_max_ratio = shiftadd_max_ratio;
@@ -120,11 +125,10 @@ struct PeepoptPass : public Pass {
 					shiftmul_right.run();
 					shiftmul_left.run();
 					shiftpow2.run();
+					bmux.run();
 					muldiv.run();
 					muldiv_c.run();
-					did_something = shiftadd.did_something || shiftmul_right.did_something ||
-							shiftmul_left.did_something || shiftpow2.did_something || muldiv.did_something ||
-							muldiv_c.did_something;
+					did_something = shiftadd.did_something || shiftmul_right.did_something || shiftmul_left.did_something || shiftpow2.did_something || bmux.did_something || muldiv.did_something || muldiv_c.did_something;
 				}
 			}
 		}
