@@ -28,6 +28,7 @@ runs:
       run: |
         git clone https://github.com/steveicarus/iverilog.git
         cd iverilog
+        git checkout 8b25229ed021c6c33a5ea7c050a42f799b95763a
         echo "IVERILOG_GIT=$(git rev-parse HEAD)" >> $GITHUB_OUTPUT
 
     - name: Get vcd2fst
