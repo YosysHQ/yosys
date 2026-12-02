@@ -28,10 +28,7 @@ PRIVATE_NAMESPACE_BEGIN
 
 struct SynthXilinxPass : public ScriptPass
 {
-	SynthXilinxPass() : ScriptPass("synth_xilinx", "synthesis for Xilinx FPGAs")
-	{
-		uses_experimental("optbarriers");
-	}
+	SynthXilinxPass() : ScriptPass("synth_xilinx", "synthesis for Xilinx FPGAs") { }
 
 	void on_register() override
 	{
@@ -339,6 +336,7 @@ struct SynthXilinxPass : public ScriptPass
 
 	void script() override
 	{
+		ExperimentalIgnoreGuard optbarriers_ignore("optbarriers");
 		std::string lut_size_s = std::to_string(lut_size);
 		if (help_mode)
 			lut_size_s = "[46]";

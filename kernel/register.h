@@ -69,16 +69,11 @@ struct Pass
 	int64_t runtime_ns;
 	bool experimental_flag = false;
 	bool internal_flag = false;
-	pool<std::string> experimental_deps;
 
 	static void subtract_from_current_runtime_ns(int64_t time_ns);
 
 	void experimental() {
 		experimental_flag = true;
-	}
-
-	void uses_experimental(const std::string &pass_name) {
-		experimental_deps.insert(pass_name);
 	}
 
 	void internal() {
