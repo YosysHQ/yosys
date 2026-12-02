@@ -7,6 +7,9 @@ yosys_pass(dft_tag
 yosys_pass(future
 	future.cc
 )
+yosys_pass(property_ir
+	property_ir.cc
+)
 yosys_pass(symfpu
 	symfpu.cc
 	LIBRARIES
