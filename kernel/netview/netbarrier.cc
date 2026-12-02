@@ -1,4 +1,5 @@
 // barriers of NetTracker, see CheckpointWriter
+#include "kernel/ffinit.h"
 #include "kernel/netview/nettrack_internal.h"
 #include "kernel/register.h"
 
@@ -6,12 +7,13 @@ YOSYS_NAMESPACE_BEGIN
 
 void NetTracker::unprotect(RTLIL::Design *design)
 {
-	RTLIL::Selection barriers = RTLIL::Selection::EmptySelection(design);
-	for (RTLIL::Cell *cell : detail::trackedCells(design)) {
-		if (cell->type == ID($barrier))
-			barriers.select(cell->module, cell);
+	RTLIL::Selection selected = RTLIL::Selection::EmptySelection(design);
+	for (const auto &[module, barriers] : detail::barriersByModule(design)) {
+		for (RTLIL::Cell *barrier : barriers)
+			selected.select(module, barrier);
+		detail::moveInitsBack(module, barriers);
 	}
-	Pass::call_on_selection(design, barriers, "optbarriers -remove");
+	Pass::call_on_selection(design, selected, "optbarriers -remove");
 	detail::removeOwnedKeeps(design);
 	RTLIL::IdString cut = design->twines().find(detail::cut_attr);
 	for (RTLIL::Module *module : design->modules()) {
@@ -190,6 +192,39 @@ void detail::CheckpointWriter::setCutPorts()
 		const auto &[cell, port] = cell_port;
 		cell->setPort(port, sig);
 	}
+	for (RTLIL::Module *module : new_barrier_modules_) {
+		SigMap sigmap(module);
+		FfInitVals initvals(&sigmap, module);
+		initvals.move_barrier_inits(module);
+	}
+}
+
+dict<RTLIL::Module *, std::vector<RTLIL::Cell *>> detail::barriersByModule(RTLIL::Design *design)
+{
+	dict<RTLIL::Module *, std::vector<RTLIL::Cell *>> barriers_by_module;
+	for (RTLIL::Cell *cell : detail::trackedCells(design)) {
+		if (cell->type == ID($barrier))
+			barriers_by_module[cell->module].push_back(cell);
+	}
+	return barriers_by_module;
+}
+
+
+// the init of a driver cut goes back to the wire after the cut, see setCutPorts
+void detail::moveInitsBack(RTLIL::Module *module, const std::vector<RTLIL::Cell *> &barriers)
+{
+	SigMap sigmap(module);
+	FfInitVals initvals(&sigmap, module);
+	for (RTLIL::Cell *barrier : barriers) {
+		if (!detail::cutOnA(barrier))
+			continue;
+		RTLIL::SigBit cut = detail::cutBit(barrier);
+		RTLIL::State init = initvals(cut);
+		if (init == RTLIL::State::Sx)
+			continue;
+		initvals.remove_init(cut);
+		initvals.set_init(barrier->getPort(ID::Y)[0], init);
+	}
 }
 
 RTLIL::Cell *detail::CheckpointWriter::createBarrierCell(RTLIL::Module *module, RTLIL::SigBit bit, bool cut_on_a)
@@ -209,6 +244,7 @@ RTLIL::Cell *detail::CheckpointWriter::createBarrierCell(RTLIL::Module *module, 
 	RTLIL::IdString cut_side = design->twines().add(detail::cut_on_a_attr);
 	barrier->set_bool_attribute(cut_side, cut_on_a);
 	barrier_by_cut_bit_[cut] = barrier;
+	new_barrier_modules_.insert(module);
 	return barrier;
 }
 

@@ -738,4 +738,20 @@ TEST_F(NetProtectTest, driverPinOfACellThatBecameAWireIsLost)
 	EXPECT_TRUE(ref.loads.empty());
 }
 
+TEST_F(NetProtectTest, initOfACutDriverMovesToTheCutWire)
+{
+	ensurePasses();
+	d0->attributes[ID::init] = State::S1;
+	TrackedView t(d);
+	TrackedRef ref = pinRef({t.child(u_inv0)->pins[1]});
+	t.checkpoint({&ref});
+	Wire *cut = u_inv0->getPort(ID(Y))[0].wire;
+	EXPECT_NE(cut, d0);
+	EXPECT_EQ(cut->attributes[ID::init], Const(State::S1));
+	EXPECT_FALSE(d0->has_attribute(ID::init));
+	t.tracker.unprotect(d);
+	EXPECT_EQ(d0->attributes[ID::init], Const(State::S1));
+	EXPECT_FALSE(cut->has_attribute(ID::init));
+}
+
 YOSYS_NAMESPACE_END

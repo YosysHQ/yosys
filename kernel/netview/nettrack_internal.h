@@ -117,6 +117,7 @@ private:
 	dict<CellPort, RTLIL::SigSpec> cut_ports_; // new signal of each port with a cut bit
 	dict<RTLIL::SigBit, int> cut_users_;       // cell pins on each cut bit
 	std::vector<RTLIL::Cell *> tracked_cells_; // had an id before the checkpoint
+	pool<RTLIL::Module *> new_barrier_modules_;
 	pool<const RTLIL::AttrObject *> anchored_;
 	dict<const RTLIL::Module *, ScopeNameSet> gone_scopes_by_module_; // from the hdlname of each anchored cell
 };
@@ -234,6 +235,8 @@ void setOwnedAttribute(RTLIL::Design *design, RTLIL::AttrObject *object, RTLIL::
 void removeOwnedKeeps(RTLIL::Design *design);
 bool cutOnA(const RTLIL::Cell *barrier);
 RTLIL::SigBit cutBit(const RTLIL::Cell *barrier);
+dict<RTLIL::Module *, std::vector<RTLIL::Cell *>> barriersByModule(RTLIL::Design *design);
+void moveInitsBack(RTLIL::Module *module, const std::vector<RTLIL::Cell *> &barriers);
 std::vector<RTLIL::Cell *> trackedCells(RTLIL::Design *design);
 const Netlist::Pin *findPortPin(const Netlist::Instance *inst, const Anchor &anchor);
 
