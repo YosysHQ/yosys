@@ -403,7 +403,7 @@ struct ConstEval
 			busy.insert(busy_cell);
 		}
 
-		std::set<RTLIL::Cell*> driver_cells;
+		std::set<RTLIL::Cell*, RTLIL::sort_by_name_id<RTLIL::Cell>> driver_cells;
 		sig2driver.find(sig, driver_cells);
 		for (auto cell : driver_cells) {
 			if (!eval(cell, undef)) {

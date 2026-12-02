@@ -1,0 +1,34 @@
+# https://github.com/YosysHQ/yosys/issues/6574
+read_rtlil <<EOT
+module \fwd
+  wire input 1 \a
+  wire input 2 \b
+  wire width 2 output 3 \y
+  cell $_NOT_ \d0
+    connect \A \a
+    connect \Y \y [0]
+  end
+  cell $_NOT_ \d1
+    connect \A \b
+    connect \Y \y [1]
+  end
+end
+module \rev
+  wire input 1 \a
+  wire input 2 \b
+  wire width 2 output 3 \y
+  cell $_NOT_ \d1
+    connect \A \b
+    connect \Y \y [1]
+  end
+  cell $_NOT_ \d0
+    connect \A \a
+    connect \Y \y [0]
+  end
+end
+EOT
+
+logger -expect log "Missing value for \\a\." 2
+eval -show y fwd
+eval -show y rev
+logger -check-expected
