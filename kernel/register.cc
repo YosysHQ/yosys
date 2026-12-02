@@ -296,7 +296,7 @@ void Pass::call(RTLIL::Design *design, std::vector<std::string> args)
 	try_collect_garbage();
 	GarbageCollectionGuard gc_guard(pass->allow_garbage_collection_during_pass());
 
-	if (pass->experimental_flag)
+	if (pass->experimental_flag && !(current_pass && current_pass->experimental_deps.count(args[0])))
 		log_experimental(args[0]);
 
 	size_t orig_sel_stack_pos = design->selection_stack.size();
