@@ -69,6 +69,9 @@ yosys_pass(opt_ffinv
 yosys_pass(pmux2shiftx
 	pmux2shiftx.cc
 )
+yosys_pass(pmux2bmux
+	pmux2bmux.cc
+)
 yosys_pass(muxpack
 	muxpack.cc
 )
