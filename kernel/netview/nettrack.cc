@@ -13,6 +13,8 @@ void NetTracker::checkpoint(NetView &view, const std::vector<TrackedRef *> &refs
 	// a cell keeps its id, design -load can bring back a cell of an older checkpoint
 	*data_ = {};
 	detail::removeOwnedKeeps(view.design());
+	for (const auto &[module, barriers] : detail::barriersByModule(view.design()))
+		detail::passConstants(module, barriers);
 	detail::CheckpointWriter writer(view, *data_);
 	detail::makeScopeNamesUnique(view);
 	for (uint32_t ref_index = 0; ref_index < refs.size(); ref_index++)

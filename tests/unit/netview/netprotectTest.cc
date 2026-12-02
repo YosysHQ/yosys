@@ -754,4 +754,19 @@ TEST_F(NetProtectTest, initOfACutDriverMovesToTheCutWire)
 	EXPECT_FALSE(cut->has_attribute(ID::init));
 }
 
+TEST_F(NetProtectTest, constantPassesAChainOfBarriers)
+{
+	Cell *load = top->addCell("\\load", ID(INV));
+	load->setPort(ID(A), d0);
+	TrackedView t(d);
+	TrackedRef driver = pinRef({t.child(u_inv0)->pins[1]});
+	TrackedRef input = pinRef({t.child(load)->pins[0]});
+	t.checkpoint({&driver, &input});
+	top->connect(detachPort(u_inv0, ID(Y), "\\dangling"), State::S0);
+	t.next({&driver, &input});
+	t.checkpoint({&driver, &input});
+	EXPECT_EQ(barriersOf(top).size(), 1u); // at the driver input, see protectDriver
+	EXPECT_EQ(load->getPort(ID(A)), SigSpec(State::S0));
+}
+
 YOSYS_NAMESPACE_END

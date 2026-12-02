@@ -236,6 +236,8 @@ void removeOwnedKeeps(RTLIL::Design *design);
 bool cutOnA(const RTLIL::Cell *barrier);
 RTLIL::SigBit cutBit(const RTLIL::Cell *barrier);
 dict<RTLIL::Module *, std::vector<RTLIL::Cell *>> barriersByModule(RTLIL::Design *design);
+void passConstants(RTLIL::Module *module, std::vector<RTLIL::Cell *> barriers);
+void setConstantLoads(RTLIL::Module *module, const SigMap &sigmap, const dict<RTLIL::SigBit, RTLIL::SigBit> &constant_by_root);
 void moveInitsBack(RTLIL::Module *module, const std::vector<RTLIL::Cell *> &barriers);
 std::vector<RTLIL::Cell *> trackedCells(RTLIL::Design *design);
 const Netlist::Pin *findPortPin(const Netlist::Instance *inst, const Anchor &anchor);

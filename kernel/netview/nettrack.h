@@ -41,7 +41,7 @@ struct NetTracker final {
 
 	// drops the old anchors, the view must be up to date
 	// puts a $barrier at each ref pin, a keep on each ref cell and a keep_hierarchy on each scope a ref needs
-// without them a pass can remove the object
+	// without them a pass can remove the object
 	void checkpoint(NetView &view, const std::vector<TrackedRef *> &refs);
 	// refs of the checkpoint in the same order, can rerun
 	// two moved cells that fit one ref lose it, a copy can get the ref of a deleted cell

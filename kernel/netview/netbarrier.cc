@@ -209,6 +209,52 @@ dict<RTLIL::Module *, std::vector<RTLIL::Cell *>> detail::barriersByModule(RTLIL
 	return barriers_by_module;
 }
 
+void detail::passConstants(RTLIL::Module *module, std::vector<RTLIL::Cell *> barriers)
+{
+	SigMap sigmap(module);
+	dict<RTLIL::SigBit, RTLIL::SigBit> constant_by_root;
+	// until no barrier passes, a barrier after a passed one sees its constant
+	for (bool passed = true; passed;) {
+		passed = false;
+		std::vector<RTLIL::Cell *> left;
+		for (RTLIL::Cell *barrier : barriers) {
+			RTLIL::SigBit input = sigmap(barrier->getPort(ID::A)[0]);
+			input = constant_by_root.at(input, input);
+			if (input != RTLIL::State::S0 && input != RTLIL::State::S1) {
+				left.push_back(barrier);
+				continue;
+			}
+			RTLIL::SigBit output = barrier->getPort(ID::Y)[0];
+			// an output root that is a constant already would rewrite every port on that constant
+			if (sigmap(output).wire != nullptr)
+				constant_by_root[sigmap(output)] = input;
+			module->connect(output, input);
+			module->remove(barrier);
+			passed = true;
+		}
+		barriers = left;
+	}
+	detail::setConstantLoads(module, sigmap, constant_by_root);
+}
+
+// sigmap is of the module before the barriers passed
+void detail::setConstantLoads(RTLIL::Module *module, const SigMap &sigmap, const dict<RTLIL::SigBit, RTLIL::SigBit> &constant_by_root)
+{
+	if (constant_by_root.empty())
+		return;
+	std::vector<std::tuple<RTLIL::Cell *, RTLIL::IdString, RTLIL::SigSpec>> new_ports;
+	for (RTLIL::Cell *cell : module->cells()) {
+		for (const auto &[port, sig] : cell->connections()) {
+			RTLIL::SigSpec new_sig = sig;
+			for (RTLIL::SigBit &bit : new_sig)
+				bit = constant_by_root.at(sigmap(bit), bit);
+			if (new_sig != sig)
+				new_ports.emplace_back(cell, port, new_sig);
+		}
+	}
+	for (const auto &[cell, port, sig] : new_ports)
+		cell->setPort(port, sig);
+}
 
 // the init of a driver cut goes back to the wire after the cut, see setCutPorts
 void detail::moveInitsBack(RTLIL::Module *module, const std::vector<RTLIL::Cell *> &barriers)
