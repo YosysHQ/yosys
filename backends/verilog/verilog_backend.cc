@@ -99,7 +99,7 @@ struct VerilogConfig
 {
 	bool verbose = false, norename = false, noattr = false, attr2comment = false, noexpr = false, nodec = false, nohex = false, nostr = false,
 	  extmem = false, defparam = false, nodec_attr = false, dec_param = false, siminit = false, systemverilog = false, simple_lhs = false,
-	  noparallelcase = false, default_params = false, blackboxes = false, selected = false;
+	  noparallelcase = false, default_params = false, blackboxes = false, selected = false, nosort = false;
 	std::string auto_prefix;
 };
 
@@ -2594,7 +2594,8 @@ struct VerilogWriter
 				continue;
 			}
 			log("Dumping module `%s'.\n", module->name);
-			module->sort();
+			if (!config.nosort)
+				module->sort();
 			dump_module(f, "", module);
 		}
 	}
@@ -2675,6 +2676,10 @@ struct VerilogBackend : public Backend {
 		log("    -simple-lhs\n");
 		log("        Connection assignments with simple left hand side without\n");
 		log("        concatenations.\n");
+		log("\n");
+		log("    -nosort\n");
+		log("        write wires, cells, memories and processes in the order they are\n");
+		log("        stored in the design instead of sorting them by name.\n");
 		log("\n");
 		log("    -extmem\n");
 		log("        instead of initializing memories using assignments to individual\n");
@@ -2794,6 +2799,10 @@ struct VerilogBackend : public Backend {
 			}
 			if (arg == "-simple-lhs") {
 				config.simple_lhs = true;
+				continue;
+			}
+			if (arg == "-nosort") {
+				config.nosort = true;
 				continue;
 			}
 			if (arg == "-v") {
