@@ -4751,8 +4751,7 @@ Hasher::hash_t RTLIL::SigSpec::updhash() const
 			for (auto &v : c.data)
 				h.eat(v);
 		} else {
-			h.eat(c.wire->name.ref());
-			h.eat(c.offset);
+			h = RTLIL::SigBit(c.wire, c.offset).hash_into(h);
 			h.eat(c.width);
 		}
 	Hasher::hash_t result = h.yield();

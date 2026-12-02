@@ -1261,9 +1261,7 @@ private:
 
 inline Hasher DriveBitWire::hash_into(Hasher h) const
 {
-	h.eat(wire->name);
-	h.eat(offset);
-	return h;
+	return SigBit(wire, offset).hash_into(h);
 }
 
 inline Hasher DriveBitPort::hash_into(Hasher h) const
@@ -1315,9 +1313,8 @@ inline Hasher DriveBit::hash_into(Hasher h) const
 
 inline Hasher DriveChunkWire::hash_into(Hasher h) const
 {
-	h.eat(wire->name);
+	h = SigBit(wire, offset).hash_into(h);
 	h.eat(width);
-	h.eat(offset);
 	return h;
 }
 

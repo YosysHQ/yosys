@@ -2196,12 +2196,7 @@ inline bool RTLIL::SigBit::operator!=(const RTLIL::SigBit &other) const {
 }
 
 inline Hasher RTLIL::SigBit::hash_into(Hasher h) const {
-	if (wire) {
-		h.eat(offset);
-		h.eat(wire->name);
-		return h;
-	}
-	h.eat(data);
+	h.eat(hash_top().yield());
 	return h;
 }
 
