@@ -649,6 +649,10 @@ bool check_noverific_env()
 	return true;
 }
 
+LogVerificDesignObj log_verific(Verific::DesignObj const& o, int depth, bool multiline) {
+	return LogVerificDesignObj { .obj = &o, .depth = depth, .multiline = multiline, .indent = 0, };
+}
+
 YOSYS_NAMESPACE_END
 #endif /* YOSYS_ENABLE_VERIFIC */
 
@@ -817,25 +821,21 @@ std::ostream& operator<<(std::ostream& out, _prim_type t) {
 	}
 }
 
-struct LogVerificDesignObj {
-	Verific::DesignObj const* obj;
-	int depth;
-};
-
-std::ostream& operator<<(std::ostream& out, LogVerificDesignObj const& o) {
+std::ostream& operator<<(std::ostream& out, YOSYS_NAMESPACE_PREFIX LogVerificDesignObj const& o) {
 	if (o.obj == nullptr) return out << "<null>";
 	auto& obj = *o.obj;
 	auto depth = o.depth;
 	out << obj.Name();
 	if (depth == 0) return out;
-	auto log_rec = [&](Verific::DesignObj const * obj) { return LogVerificDesignObj { .obj = obj, .depth = depth > 0 ? depth - 1 : -1, }; };
+	out << ":";
+	auto log_rec = [&](Verific::DesignObj const * obj) { return LogVerificDesignObj { .obj = obj, .depth = depth > 0 ? depth - 1 : -1, .multiline = o.multiline, .indent = o.indent + 1,  }; };
 	auto log_port_inner = [](auto port) {
 		return (port->IsInput()) ? "in"
 			: port->IsOutput() ? "out"
 			: port->IsInout() ? "inout"
 			: "???";
 	};
-	auto maybe_comma = [&, first = false]() mutable {
+	auto maybe_comma = [&, first = true]() mutable {
 		if (!first) { out << ", "; };
 		first = false;
 	};
@@ -845,6 +845,12 @@ std::ostream& operator<<(std::ostream& out, LogVerificDesignObj const& o) {
 
 		for (unsigned i = 0; i < inst->NumOfPortRefs(); i++) {
 			maybe_comma();
+			if (o.multiline) {
+				out << std::endl;
+				for (auto i = 0; i < o.indent + 1; i++) {
+					out << "  ";
+				}
+			}
 			auto p = inst->GetPortRefAt(i);
 			out << i << log_port_inner(p) << "(" << log_rec(p->GetNet()) << ")";
 		}
@@ -854,7 +860,7 @@ std::ostream& operator<<(std::ostream& out, LogVerificDesignObj const& o) {
 		out << "Net(";
 		if (net->Driver()){
 			maybe_comma();
-			out << net->Driver();
+			out << log_rec(net->Driver());
 		}
 		auto ports = net->GetPorts();
 		for (unsigned i = 0; i < net->NumOfPorts(); i++){
@@ -871,7 +877,7 @@ std::ostream& operator<<(std::ostream& out, LogVerificDesignObj const& o) {
 }
 
 std::ostream& operator<<(std::ostream& out, Verific::DesignObj const& o) {
-	return out << LogVerificDesignObj { .obj = &o, .depth = 1, };
+	return out << log_verific(o, 1);
 }
 
 }

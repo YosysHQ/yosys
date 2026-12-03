@@ -34,6 +34,17 @@ YOSYS_NAMESPACE_BEGIN
 
 extern int verific_verbose;
 
+struct LogVerificDesignObj {
+	Verific::DesignObj const* obj;
+	int depth;
+	bool multiline;
+	int indent;
+};
+
+LogVerificDesignObj log_verific(Verific::DesignObj const& o, int depth = 1, bool multiline = false);
+
+
+
 bool check_noverific_env();
 void verific_setup();
 
@@ -73,6 +84,7 @@ YOSYS_NAMESPACE_END
 
 namespace std {
 	std::ostream& operator<<(std::ostream& out, Verific::DesignObj const& inst);
+    std::ostream& operator<<(std::ostream& out, YOSYS_NAMESPACE_PREFIX LogVerificDesignObj const& o);
 }
 
 #endif
