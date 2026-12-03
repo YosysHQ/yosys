@@ -195,6 +195,7 @@ static void check_unique_id(RTLIL::Module *module, const std::string &id,
 struct AST_INTERNAL::LookaheadRewriter
 {
 	dict<std::string, pair<AstNode*, AstNode*>> lookaheadids;
+	pool<RTLIL::Wire *> wires;
 
 	void collect_lookaheadids(AstNode *node)
 	{
@@ -211,6 +212,7 @@ struct AST_INTERNAL::LookaheadRewriter
 				while (wire->simplify(true, 1, -1, false)) { }
 				lookaheadids[node->str] = make_pair(node->id2ast, wire.get());
 				wire->genRTLIL();
+				wires.insert(current_module->wire(intern_hier_name(current_module->design, wire->str)));
 				current_ast_mod->children.push_back(std::move(wire));
 			}
 		}
@@ -219,51 +221,20 @@ struct AST_INTERNAL::LookaheadRewriter
 			collect_lookaheadids(child.get());
 	}
 
-	bool has_lookaheadids(AstNode *node)
-	{
-		if (node->type == AST_IDENTIFIER && lookaheadids.count(node->str) != 0)
-			return true;
-
-		for (auto& child : node->children)
-			if (has_lookaheadids(child.get()))
-				return true;
-
-		return false;
-	}
-
-	bool has_nonlookaheadids(AstNode *node)
-	{
-		if (node->type == AST_IDENTIFIER && lookaheadids.count(node->str) == 0)
-			return true;
-
-		for (auto& child : node->children)
-			if (has_nonlookaheadids(child.get()))
-				return true;
-
-		return false;
-	}
-
 	void rewrite_lookaheadids(AstNode *node, bool lhs = false)
 	{
-		if (node->type == AST_ASSIGN_LE)
-		{
-			if (has_lookaheadids(node->children[0].get()))
-			{
-				if (has_nonlookaheadids(node->children[0].get()))
-					log_error("incompatible mix of lookahead and non-lookahead IDs in LHS expression.\n");
-
-				rewrite_lookaheadids(node->children[0].get(), true);
-				node->type = AST_ASSIGN_EQ;
-			}
-
-			rewrite_lookaheadids(node->children[1].get(), lhs);
+		if (node->type == AST_ASSIGN_LE) {
+			rewrite_lookaheadids(node->children[0].get(), true);
+			rewrite_lookaheadids(node->children[1].get());
 			return;
 		}
 
-		if (node->type == AST_IDENTIFIER && (node->lookahead || lhs)) {
-			AstNode *newwire = lookaheadids.at(node->str).second;
-			node->str = newwire->str;
-			node->id2ast = newwire;
+		if (node->type == AST_IDENTIFIER) {
+			if (node->lookahead || (lhs && lookaheadids.count(node->str))) {
+				AstNode *newwire = lookaheadids.at(node->str).second;
+				node->str = newwire->str;
+				node->id2ast = newwire;
+			}
 			lhs = false;
 		}
 
@@ -287,6 +258,8 @@ struct AST_INTERNAL::LookaheadRewriter
 		log_assert(block != nullptr);
 
 		collect_lookaheadids(block);
+		if (lookaheadids.empty())
+			return;
 		rewrite_lookaheadids(block);
 
 		for (auto it : lookaheadids)
@@ -321,6 +294,7 @@ struct AST_INTERNAL::ProcessGenerator
 	RTLIL::SigSpec initSyncSignals;
 	RTLIL::Process *proc;
 	RTLIL::SigSpec outputSignals;
+	pool<RTLIL::Wire *> lookahead_wires;
 
 	// This always points to the RTLIL::CaseRule being filled at the moment
 	RTLIL::CaseRule *current_case;
@@ -355,6 +329,7 @@ struct AST_INTERNAL::ProcessGenerator
 	{
 		// rewrite lookahead references
 		LookaheadRewriter la_rewriter(always.get());
+		lookahead_wires = std::move(la_rewriter.wires);
 
 		// generate process and simple root case
 		proc = current_module->addProcess(intern_src_name(current_module->design, always->location, "$proc", ast_autoidx()));
@@ -368,7 +343,7 @@ struct AST_INTERNAL::ProcessGenerator
 
 		// create initial temporary signal for all output registers
 		RTLIL::SigSpec subst_lvalue_from, subst_lvalue_to;
-		collect_lvalues(subst_lvalue_from, always.get(), true, true);
+		collect_lvalues(subst_lvalue_from, always.get(), true);
 		subst_lvalue_to = new_temp_signal(subst_lvalue_from);
 		subst_lvalue_map = subst_lvalue_from.to_sigbit_map(subst_lvalue_to);
 
@@ -508,7 +483,7 @@ struct AST_INTERNAL::ProcessGenerator
 	}
 
 	// recursively traverse the AST and collect all assigned signals
-	void collect_lvalues(RTLIL::SigSpec &reg, AstNode *ast, bool type_eq, bool type_le, bool run_sort_and_unify = true)
+	void collect_lvalues(RTLIL::SigSpec &reg, AstNode *ast, bool include_nonblocking, bool run_sort_and_unify = true)
 	{
 		switch (ast->type)
 		{
@@ -516,7 +491,7 @@ struct AST_INTERNAL::ProcessGenerator
 			for (auto& child : ast->children)
 				if (child != ast->children[0]) {
 					log_assert(child->type == AST_COND || child->type == AST_CONDX || child->type == AST_CONDZ);
-					collect_lvalues(reg, child.get(), type_eq, type_le, false);
+					collect_lvalues(reg, child.get(), include_nonblocking, false);
 				}
 			break;
 
@@ -527,17 +502,21 @@ struct AST_INTERNAL::ProcessGenerator
 		case AST_INITIAL:
 			for (auto& child : ast->children)
 				if (child->type == AST_BLOCK)
-					collect_lvalues(reg, child.get(), type_eq, type_le, false);
+					collect_lvalues(reg, child.get(), include_nonblocking, false);
 			break;
 
 		case AST_BLOCK:
 			for (auto& child : ast->children) {
-				if (child->type == AST_ASSIGN_EQ && type_eq)
+				if (child->type == AST_ASSIGN_EQ || (child->type == AST_ASSIGN_LE && include_nonblocking)) {
 					reg.append(child->children[0]->genRTLIL());
-				if (child->type == AST_ASSIGN_LE && type_le)
-					reg.append(child->children[0]->genRTLIL());
-				if (child->type == AST_CASE || child->type == AST_BLOCK)
-					collect_lvalues(reg, child.get(), type_eq, type_le, false);
+				} else if (child->type == AST_ASSIGN_LE && !lookahead_wires.empty()) {
+					auto lhs = child->children[0]->genRTLIL();
+					for (const auto &chunk : lhs.chunks())
+						if (lookahead_wires.count(chunk.wire))
+							reg.append(chunk);
+				} else if (child->type == AST_CASE || child->type == AST_BLOCK) {
+					collect_lvalues(reg, child.get(), include_nonblocking, false);
+				}
 			}
 			break;
 
@@ -647,9 +626,12 @@ struct AST_INTERNAL::ProcessGenerator
 
 				lvalue.replace(subst_lvalue_map.stdmap());
 
-				if (ast->type == AST_ASSIGN_EQ) {
-					for (int i = 0; i < GetSize(unmapped_lvalue); i++)
-						subst_rvalue_map.set(unmapped_lvalue[i], rvalue[i]);
+				if (ast->type == AST_ASSIGN_EQ || !lookahead_wires.empty()) {
+					for (int i = 0; i < GetSize(unmapped_lvalue); i++) {
+						const auto &bit = unmapped_lvalue[i];
+						if (ast->type == AST_ASSIGN_EQ || lookahead_wires.count(bit.wire))
+							subst_rvalue_map.set(bit, rvalue[i]);
+					}
 				}
 
 				// Check if any bits in lvalue have been assigned before in current_case
@@ -692,7 +674,7 @@ struct AST_INTERNAL::ProcessGenerator
 				}
 
 				RTLIL::SigSpec this_case_eq_lvalue;
-				collect_lvalues(this_case_eq_lvalue, ast, true, false);
+				collect_lvalues(this_case_eq_lvalue, ast, false);
 
 				RTLIL::SigSpec this_case_eq_ltemp = new_temp_signal(this_case_eq_lvalue);
 
@@ -1077,8 +1059,8 @@ void AstNode::detectSignWidthWorker(int &width_hint, bool &sign_hint, bool *foun
 			if (range->children.size() == 1)
 				this_width = 1;
 			else if (!range->range_valid) {
-				auto left_at_zero_ast = children[0]->children[0]->clone_at_zero();
-				auto right_at_zero_ast = children[0]->children.size() >= 2 ? children[0]->children[1]->clone_at_zero() : left_at_zero_ast->clone();
+				auto left_at_zero_ast = range->children[0]->clone_at_zero();
+				auto right_at_zero_ast = range->children[1]->clone_at_zero();
 				while (left_at_zero_ast->simplify(true, 1, -1, false)) { }
 				while (right_at_zero_ast->simplify(true, 1, -1, false)) { }
 				if (left_at_zero_ast->type != AST_CONSTANT || right_at_zero_ast->type != AST_CONSTANT)
