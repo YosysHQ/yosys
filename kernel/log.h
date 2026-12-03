@@ -498,6 +498,7 @@ inline void log_formatted_string(LogSeverity severity, LogSourceLocation src, st
 }
 
 #define log_debug(...) do { if (ys_debug(1)) YOSYS_NAMESPACE_PREFIX log_formatted_string(YOSYS_NAMESPACE_PREFIX LogSeverity::Debug, {}, {}, __VA_ARGS__); } while (0)
+#define log_debug_x(x) log_debug("%s@%d: %s = %s\n", __FILE__, __LINE__, #x, x)
 
 template <typename... Args>
 inline void log_header(RTLIL::Design *design, FmtString<TypeIdentity<Args>...> fmt, const Args &... args)
