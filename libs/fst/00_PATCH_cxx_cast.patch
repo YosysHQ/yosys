@@ -1,0 +1,11 @@
+--- fastlz.cc
++++ fastlz.cc
+@@ -173,7 +173,7 @@
+   *q++ = *p++;
+   *q++ = *p++;
+ #else
+-  fastlz_memcpy(dest, src, MAX_COPY);
++  fastlz_memcpy((uint8_t*)dest, (const uint8_t*)src, MAX_COPY); /* Yosys patch: C++ needs explicit casts */
+ #endif
+ }
+ 

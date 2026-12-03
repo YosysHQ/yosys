@@ -1,6 +1,6 @@
 --- fstapi.h
 +++ fstapi.h
-@@ -33,11 +33,12 @@ extern "C" {
+@@ -34,11 +34,12 @@
  #include <stdlib.h>
  #include <string.h>
  #include <ctype.h>

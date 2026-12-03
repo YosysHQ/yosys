@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2009-2018 Tony Bybell.
+ * Copyright (c) 2009-2026 Tony Bybell.
  *
  * Permission is hereby granted, free of charge, to any person obtaining a
  * copy of this software and associated documentation files (the "Software"),
@@ -109,7 +109,8 @@ enum fstScopeType
     FST_ST_VHDL_GENERATE = 20,
     FST_ST_VHDL_PACKAGE = 21,
 
-    FST_ST_MAX = 21,
+    FST_ST_SV_ARRAY = 22,
+    FST_ST_MAX = 22,
 
     FST_ST_GEN_ATTRBEGIN = 252,
     FST_ST_GEN_ATTREND = 253,
@@ -375,6 +376,8 @@ struct fstETab
 typedef struct fstWriterContext fstWriterContext;
 
 void fstWriterClose(fstWriterContext *ctx);
+/* fstWriterClose, answering the errno of the first write that failed, or 0 */
+int fstWriterClose2(fstWriterContext *ctx);
 fstWriterContext *fstWriterCreate(const char *nam, int use_compressed_hier);
 fstEnumHandle fstWriterCreateEnumTable(fstWriterContext *ctx,
                                         const char *name,
@@ -428,6 +431,8 @@ void fstWriterEmitTimeChange(fstWriterContext *ctx, uint64_t tim);
 void fstWriterFlushContext(fstWriterContext *ctx);
 int fstWriterGetDumpSizeLimitReached(fstWriterContext *ctx);
 int fstWriterGetFseekFailed(fstWriterContext *ctx);
+/* the errno of the first write that failed so far, 0 if none has */
+int fstWriterGetWriteError(fstWriterContext *ctx);
 int fstWriterGetFlushContextPending(fstWriterContext *ctx);
 void fstWriterSetAttrBegin(fstWriterContext *ctx,
                             enum fstAttrType attrtype,

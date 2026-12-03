@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2009-2023 Tony Bybell.
+ * Copyright (c) 2009-2026 Tony Bybell.
  *
  * Permission is hereby granted, free of charge, to any person obtaining a
  * copy of this software and associated documentation files (the "Software"),
@@ -214,7 +214,7 @@ static FILE *tmpfile_open(char **nam)
 
         if (fname) {
             *nam = fname;
-            fh = unlink_fopen(fname, "w+b");
+            fh = fopen(fname, "w+b");
         }
     }
 
@@ -617,26 +617,27 @@ static int fstWriterVarint(FILE *handle, uint64_t v)
 static int64_t fstGetSVarint64(unsigned char *mem, int *skiplen)
 {
     unsigned char *mem_orig = mem;
-    int64_t rc = 0;
-    const int64_t one = 1;
+    uint64_t rc = 0;
     const int siz = sizeof(int64_t) * 8;
     int shift = 0;
     unsigned char byt;
 
     do {
         byt = *(mem++);
-        rc |= ((int64_t)(byt & 0x7f)) << shift;
+        if (shift < siz) {
+            rc |= ((uint64_t)(byt & 0x7f)) << shift;
+        }
         shift += 7;
 
     } while (byt & 0x80);
 
     if ((shift < siz) && (byt & 0x40)) {
-        rc |= -(one << shift); /* sign extend */
+        rc |= ~(uint64_t)0 << shift; /* sign extend */
     }
 
     *skiplen = mem - mem_orig;
 
-    return (rc);
+    return ((int64_t)rc);
 }
 
 #ifndef FST_DYNAMIC_ALIAS2_DISABLE
@@ -743,6 +744,13 @@ struct fstWriterContext
     unsigned parallel_enabled : 1;
     unsigned parallel_was_enabled : 1;
 
+    /* set by a parallel flush thread that reached dump_size_limit, under the
+     * mutex, and applied by the writer (fstWriterApplyThreadSizeLimit), so that
+     * the thread writes none of the bit-fields above, which the writer changes */
+    unsigned char size_limit_reached_in_thread;
+    uint64_t flush_dispatch_time; /* the time step at which the flush was started */
+    uint64_t size_limit_curtime; /* that time, for the flush that reached the limit */
+
     /* should really be semaphores, but are bytes to cut down on read-modify-write window size */
     unsigned char already_in_flush; /* in case control-c handlers interrupt */
     unsigned char already_in_close; /* in case control-c handlers interrupt */
@@ -769,6 +777,7 @@ struct fstWriterContext
     uint32_t path_array_count;
 
     unsigned fseek_failed : 1;
+    int write_error; /* errno of the first write that failed, 0 if none has */
 
     char *geom_handle_nam;
     char *valpos_handle_nam;
@@ -791,6 +800,57 @@ static int fstWriterFseeko(struct fstWriterContext *xc, FILE *stream, fst_off_t 
     }
 
     return (rc);
+}
+
+/*
+ * keeps the first write failure of the file and its working files, so a
+ * caller can tell the file it asked for is incomplete
+ */
+static void fstWriterNoteWriteError(struct fstWriterContext *xc, int err)
+{
+    if (!xc->write_error) {
+        xc->write_error = err ? err : EIO;
+    }
+}
+
+/*
+ * stdio leaves a stream's error indicator set once any write to it failed, so
+ * checking it at each flush also catches a failed write since the last one
+ */
+static int fstWriterFflush(struct fstWriterContext *xc, FILE *stream)
+{
+    int rc = fflush(stream);
+
+    if (rc != 0) {
+        fstWriterNoteWriteError(xc, errno);
+    } else if (ferror(stream)) {
+        fstWriterNoteWriteError(xc, EIO);
+    }
+
+    return (rc);
+}
+
+/*
+ * a close writes what the stream still holds, so it can fail as a write does
+ */
+static void fstWriterFclose(struct fstWriterContext *xc, FILE *stream)
+{
+    int had_error = ferror(stream);
+
+    if (fclose(stream) != 0) {
+        fstWriterNoteWriteError(xc, errno);
+    } else if (had_error) {
+        fstWriterNoteWriteError(xc, EIO);
+    }
+}
+
+static void fstWriterGzclose(struct fstWriterContext *xc, gzFile zhandle)
+{
+    int rc = gzclose(zhandle);
+
+    if (rc != Z_OK) {
+        fstWriterNoteWriteError(xc, (rc == Z_ERRNO) ? errno : EIO);
+    }
 }
 
 static uint32_t fstWriterUint32WithVarint32(struct fstWriterContext *xc,
@@ -917,7 +977,7 @@ static void fstWriterEmitHdrBytes(struct fstWriterContext *xc)
 
 #define FST_HDR_LENGTH (FST_HDR_OFFS_TIMEZERO + FST_HDR_TIMEZERO_SIZE)
     /* +330 next section starts here */
-    fflush(xc->handle);
+    fstWriterFflush(xc, xc->handle);
 }
 
 /*
@@ -959,7 +1019,7 @@ static void fstWriterCreateMmaps(struct fstWriterContext *xc)
 {
     fst_off_t curpos = ftello(xc->handle);
 
-    fflush(xc->hier_handle);
+    fstWriterFflush(xc, xc->hier_handle);
 
     /* write out intermediate header */
     fstWriterFseeko(xc, xc->handle, FST_HDR_OFFS_START_TIME, SEEK_SET);
@@ -971,11 +1031,11 @@ static void fstWriterCreateMmaps(struct fstWriterContext *xc)
     fstWriterUint64(xc->handle, xc->maxhandle);
     fstWriterUint64(xc->handle, xc->secnum);
     fstWriterFseeko(xc, xc->handle, curpos, SEEK_SET);
-    fflush(xc->handle);
+    fstWriterFflush(xc, xc->handle);
 
     /* do mappings */
     if (!xc->valpos_mem) {
-        fflush(xc->valpos_handle);
+        fstWriterFflush(xc, xc->valpos_handle);
         errno = 0;
         if (xc->maxhandle) {
             fstWriterMmapSanity(xc->valpos_mem =
@@ -991,7 +1051,7 @@ static void fstWriterCreateMmaps(struct fstWriterContext *xc)
         }
     }
     if (!xc->curval_mem) {
-        fflush(xc->curval_handle);
+        fstWriterFflush(xc, xc->curval_handle);
         errno = 0;
         if (xc->maxvalpos) {
             fstWriterMmapSanity(xc->curval_mem = (unsigned char *)fstMmap(NULL,
@@ -1648,7 +1708,7 @@ static void fstWriterFlushContextPrivate(fstWriterContext *xc)
                     endpos - indxpos); /* write delta index position at very end of block */
 
     /*emit time changes for block */
-    fflush(xc->tchn_handle);
+    fstWriterFflush(xc, xc->tchn_handle);
     tlen = ftello(xc->tchn_handle);
     fstWriterFseeko(xc, xc->tchn_handle, 0, SEEK_SET);
 
@@ -1690,7 +1750,7 @@ static void fstWriterFlushContextPrivate(fstWriterContext *xc)
     fstWriterUint64(xc->handle, xc->curtime); /* write end time for section */
     fstWriterUint64(xc->handle,
                     unc_memreq); /* amount of buffer memory required in reader for full traversal */
-    fflush(xc->handle);
+    fstWriterFflush(xc, xc->handle);
 
     fstWriterFseeko(xc,
                     xc->handle,
@@ -1707,26 +1767,33 @@ static void fstWriterFlushContextPrivate(fstWriterContext *xc)
     fputc(FST_BL_VCDATA, xc->handle);
 #endif
 
-    fflush(xc->handle);
+    fstWriterFflush(xc, xc->handle);
 
     fstWriterFseeko(xc, xc->handle, endpos, SEEK_SET); /* seek to end of file */
 
     xc2->section_header_truncpos = endpos; /* cache in case of need to truncate */
     if (xc->dump_size_limit) {
         if (endpos >= ((fst_off_t)xc->dump_size_limit)) {
-            xc2->skip_writing_section_hdr = 1;
-            xc2->size_limit_locked = 1;
-            xc2->is_initial_time = 1; /* to trick emit value and emit time change */
+            if (xc2 != xc) {
+                /* a parallel flush thread: the writer applies the stop */
+                xc2->size_limit_curtime = xc->flush_dispatch_time;
+                xc2->size_limit_reached_in_thread = 1;
+                xc->skip_writing_section_hdr = 1;
+            } else {
+                xc->skip_writing_section_hdr = 1;
+                xc->size_limit_locked = 1;
+                xc->is_initial_time = 1; /* to trick emit value and emit time change */
+            }
 #ifdef FST_DEBUG
             fprintf(stderr, FST_APIMESS "<< dump file size limit reached, stopping dumping >>\n");
 #endif
         }
     }
 
-    if (!xc2->skip_writing_section_hdr) {
+    if (!xc->skip_writing_section_hdr) {
         fstWriterEmitSectionHeader(xc); /* emit next section header */
     }
-    fflush(xc->handle);
+    fstWriterFflush(xc, xc->handle);
 
     xc->already_in_flush = 0;
 }
@@ -1747,6 +1814,9 @@ static void *fstWriterFlushContextPrivate1(void *ctx)
     free(xc->vchg_mem);
     tmpfile_close(&xc->tchn_handle, &xc->tchn_handle_nam);
     xc_parent = xc->xc_parent;
+    if (xc->write_error) { /* this copy is freed here, its parent read later */
+        fstWriterNoteWriteError(xc_parent, xc->write_error);
+    }
     free(xc);
 
     xc_parent->in_pthread = 0;
@@ -1755,16 +1825,85 @@ static void *fstWriterFlushContextPrivate1(void *ctx)
     return (NULL);
 }
 
-static void fstWriterFlushContextPrivate(fstWriterContext *xc)
+/*
+ * a parallel flush thread reached the dump size limit: stop dumping as the
+ * serial flush does at that flush, dropping what was emitted since; called by
+ * the writer once the thread is done. Returns 1 if it stopped the dump.
+ */
+static int fstWriterApplyThreadSizeLimit(fstWriterContext *xc)
 {
-    if (xc->parallel_enabled) {
-        struct fstWriterContext *xc2 =
-            (struct fstWriterContext *)malloc(sizeof(struct fstWriterContext));
-        unsigned int i;
+    unsigned int i;
+    struct fstBlackoutChain *b;
+
+    if (!xc->size_limit_reached_in_thread) {
+        return (0);
+    }
+    xc->size_limit_reached_in_thread = 0;
+    xc->skip_writing_section_hdr = 1;
+    xc->size_limit_locked = 1;
+    xc->is_initial_time = 1; /* to trick emit value and emit time change */
+    xc->curtime = xc->size_limit_curtime; /* the serial writer's time stops there */
+    for (b = xc->blackout_head; b; b = b->next) {
+        if (b->tim > xc->curtime) { /* the serial writer records them at that time */
+            b->tim = xc->curtime;
+        }
+    }
+
+    xc->vchg_mem[0] = '!';
+    xc->vchg_siz = 1;
+    for (i = 0; i < xc->maxhandle; i++) {
+        uint32_t *vm4ip = &(xc->valpos_mem[4 * i]);
+        vm4ip[2] = 0; /* zero out offset val */
+        vm4ip[3] = 0; /* zero out last time change val */
+    }
+    xc->tchn_cnt = xc->tchn_idx = 0;
+    fstWriterFseeko(xc, xc->tchn_handle, 0, SEEK_SET);
+    fstFtruncate(fileno(xc->tchn_handle), 0);
+    return (1);
+}
+
+/*
+ * wait until the parallel flush thread is done: in_pthread is read under the
+ * mutex, which the thread holds while it flushes and while it clears
+ * in_pthread, so what the thread wrote to this context is visible here. Then
+ * apply the thread's size limit stop; returns 1 if it stopped the dump.
+ */
+static int fstWriterWaitFlushThread(fstWriterContext *xc)
+{
+    for (;;) {
+        int busy;
 
         pthread_mutex_lock(&xc->mutex);
+        busy = xc->in_pthread;
         pthread_mutex_unlock(&xc->mutex);
+        if (!busy) {
+            break;
+        }
+    }
 
+    return (fstWriterApplyThreadSizeLimit(xc));
+}
+
+/*
+ * returns 1 if, instead of flushing, it stopped the dump at the size limit
+ * that an earlier flush thread reached
+ */
+static int fstWriterFlushContextPrivate(fstWriterContext *xc)
+{
+    if (xc->parallel_enabled) {
+        struct fstWriterContext *xc2;
+        unsigned int i;
+
+        /* the previous flush thread writes the section start, the truncation
+         * position and the next section header: the copy is made after it is done */
+        if (fstWriterWaitFlushThread(xc)) {
+            return (1);
+        }
+        if (xc->vchg_siz <= 1) {
+            return (0); /* no value change to flush: the serial flush returns too */
+        }
+
+        xc2 = (struct fstWriterContext *)malloc(sizeof(struct fstWriterContext));
         xc->xc_parent = xc;
         memcpy(xc2, xc, sizeof(struct fstWriterContext));
 
@@ -1801,13 +1940,10 @@ static void fstWriterFlushContextPrivate(fstWriterContext *xc)
         fstWriterFseeko(xc, xc->tchn_handle, 0, SEEK_SET);
         fstFtruncate(fileno(xc->tchn_handle), 0);
 
-        xc->section_header_only = 0;
+        /* the flush thread ends the file with the next section's header, as the
+         * serial flush does, which the close truncates if no value change follows */
+        xc->section_header_only = !xc->skip_writing_section_hdr;
         xc->secnum++;
-
-        while (xc->in_pthread) {
-            pthread_mutex_lock(&xc->mutex);
-            pthread_mutex_unlock(&xc->mutex);
-        };
 
         pthread_mutex_lock(&xc->mutex);
         xc->in_pthread = 1;
@@ -1817,13 +1953,16 @@ static void fstWriterFlushContextPrivate(fstWriterContext *xc)
     } else {
         if (xc->parallel_was_enabled) /* conservatively block */
         {
-            pthread_mutex_lock(&xc->mutex);
-            pthread_mutex_unlock(&xc->mutex);
+            if (fstWriterWaitFlushThread(xc)) {
+                return (1);
+            }
         }
 
         xc->xc_parent = xc;
         fstWriterFlushContextPrivate2(xc);
     }
+
+    return (0);
 }
 #endif
 
@@ -1840,14 +1979,17 @@ void fstWriterFlushContext(fstWriterContext *xc)
 }
 
 /*
- * close out FST file
+ * close out FST file, answering the errno of the first write that failed, the
+ * file's own close included, or 0 if none did
  */
-void fstWriterClose(fstWriterContext *xc)
+int fstWriterClose2(fstWriterContext *xc)
 {
+    int write_error = 0;
+
 #ifdef FST_WRITER_PARALLEL
     if (xc) {
-        pthread_mutex_lock(&xc->mutex);
-        pthread_mutex_unlock(&xc->mutex);
+        /* the flush thread writes the section state read below */
+        fstWriterWaitFlushThread(xc);
     }
 #endif
 
@@ -1879,15 +2021,10 @@ void fstWriterClose(fstWriterContext *xc)
                                                  xc->curval_mem + xc->valpos_mem[4 * dupe_idx]);
                     }
                 }
+                xc->flush_dispatch_time = xc->curtime;
                 fstWriterFlushContextPrivate(xc);
 #ifdef FST_WRITER_PARALLEL
-                pthread_mutex_lock(&xc->mutex);
-                pthread_mutex_unlock(&xc->mutex);
-
-                while (xc->in_pthread) {
-                    pthread_mutex_lock(&xc->mutex);
-                    pthread_mutex_unlock(&xc->mutex);
-                };
+                fstWriterWaitFlushThread(xc);
 #endif
             }
         }
@@ -1899,7 +2036,7 @@ void fstWriterClose(fstWriterContext *xc)
         }
 
         /* write out geom section */
-        fflush(xc->geom_handle);
+        fstWriterFflush(xc, xc->geom_handle);
         tlen = ftello(xc->geom_handle);
         errno = 0;
         if (tlen) {
@@ -1930,7 +2067,7 @@ void fstWriterClose(fstWriterContext *xc)
             /* compressed len is section length - 24 */
             fstWriterUint64(xc->handle, xc->maxhandle); /* maxhandle */
             fstFwrite((((fst_off_t)destlen) != tlen) ? dmem : tmem, destlen, 1, xc->handle);
-            fflush(xc->handle);
+            fstWriterFflush(xc, xc->handle);
 
             fstWriterFseeko(xc, xc->handle, fixup_offs, SEEK_SET);
             fputc(FST_BL_GEOM, xc->handle); /* actual tag */
@@ -1939,7 +2076,7 @@ void fstWriterClose(fstWriterContext *xc)
                             xc->handle,
                             0,
                             SEEK_END); /* move file pointer to end for any section adds */
-            fflush(xc->handle);
+            fstWriterFflush(xc, xc->handle);
 
             free(dmem);
             fstMunmap(tmem, tlen);
@@ -1968,7 +2105,7 @@ void fstWriterClose(fstWriterContext *xc)
             eos = ftello(xc->handle);
             fstWriterFseeko(xc, xc->handle, bpos, SEEK_SET);
             fstWriterUint64(xc->handle, eos - bpos);
-            fflush(xc->handle);
+            fstWriterFflush(xc, xc->handle);
 
             fstWriterFseeko(xc, xc->handle, fixup_offs, SEEK_SET);
             fputc(FST_BL_BLACKOUT, xc->handle); /* actual tag */
@@ -1977,7 +2114,7 @@ void fstWriterClose(fstWriterContext *xc)
                             xc->handle,
                             0,
                             SEEK_END); /* move file pointer to end for any section adds */
-            fflush(xc->handle);
+            fstWriterFflush(xc, xc->handle);
         }
 
         if (xc->compress_hier) {
@@ -1999,7 +2136,7 @@ void fstWriterClose(fstWriterContext *xc)
             if (!xc->fourpack) {
                 unsigned char *mem = (unsigned char *)malloc(FST_GZIO_LEN);
                 zfd = dup(fileno(xc->handle));
-                fflush(xc->handle);
+                fstWriterFflush(xc, xc->handle);
                 zhandle = gzdopen(zfd, "wb4");
                 if (zhandle) {
                     fstWriterFseeko(xc, xc->hier_handle, 0, SEEK_SET);
@@ -2008,11 +2145,14 @@ void fstWriterClose(fstWriterContext *xc)
                                            ? FST_GZIO_LEN
                                            : (xc->hier_file_len - hl);
                         fstFread(mem, len, 1, xc->hier_handle);
-                        gzwrite(zhandle, mem, len);
+                        if (gzwrite(zhandle, mem, len) == 0) {
+                            fstWriterNoteWriteError(xc, EIO);
+                        }
                     }
-                    gzclose(zhandle);
+                    fstWriterGzclose(xc, zhandle);
                 } else {
                     close(zfd);
+                    fstWriterNoteWriteError(xc, EIO);
                 }
                 free(mem);
             } else {
@@ -2021,7 +2161,7 @@ void fstWriterClose(fstWriterContext *xc)
                 unsigned char *hmem = NULL;
                 int packed_len;
 
-                fflush(xc->handle);
+                fstWriterFflush(xc, xc->handle);
 
                 lz4_maxlen = LZ4_compressBound(xc->hier_file_len);
                 mem = (unsigned char *)malloc(lz4_maxlen);
@@ -2073,7 +2213,7 @@ void fstWriterClose(fstWriterContext *xc)
             eos = ftello(xc->handle);
             fstWriterFseeko(xc, xc->handle, hlen, SEEK_SET);
             fstWriterUint64(xc->handle, eos - hlen);
-            fflush(xc->handle);
+            fstWriterFflush(xc, xc->handle);
 
             fstWriterFseeko(xc, xc->handle, fixup_offs, SEEK_SET);
             fputc(xc->fourpack ? (fourpack_duo ? FST_BL_HIER_LZ4DUO : FST_BL_HIER_LZ4)
@@ -2084,7 +2224,7 @@ void fstWriterClose(fstWriterContext *xc)
                             xc->handle,
                             0,
                             SEEK_END); /* move file pointer to end for any section adds */
-            fflush(xc->handle);
+            fstWriterFflush(xc, xc->handle);
 
 #ifndef __MINGW32__
             snprintf(fnam, fnam_len, "%s.hier", xc->filename);
@@ -2102,7 +2242,7 @@ void fstWriterClose(fstWriterContext *xc)
         fstWriterUint64(xc->handle, xc->numsigs);
         fstWriterUint64(xc->handle, xc->maxhandle);
         fstWriterUint64(xc->handle, xc->secnum);
-        fflush(xc->handle);
+        fstWriterFflush(xc, xc->handle);
 
         tmpfile_close(&xc->tchn_handle, &xc->tchn_handle_nam);
         free(xc->vchg_mem);
@@ -2111,7 +2251,7 @@ void fstWriterClose(fstWriterContext *xc)
         tmpfile_close(&xc->valpos_handle, &xc->valpos_handle_nam);
         tmpfile_close(&xc->geom_handle, &xc->geom_handle_nam);
         if (xc->hier_handle) {
-            fclose(xc->hier_handle);
+            fstWriterFclose(xc, xc->hier_handle);
             xc->hier_handle = NULL;
         }
         if (xc->handle) {
@@ -2136,7 +2276,7 @@ void fstWriterClose(fstWriterContext *xc)
                     fputc(FST_BL_ZWRAPPER, fp);
                     fstWriterUint64(fp, 0);
                     fstWriterUint64(fp, uclen);
-                    fflush(fp);
+                    fstWriterFflush(xc, fp);
 
                     fstWriterFseeko(xc, xc->handle, 0, SEEK_SET);
                     zfd = dup(fileno(fp));
@@ -2146,31 +2286,36 @@ void fstWriterClose(fstWriterContext *xc)
                             size_t this_len =
                                 ((uclen - offpnt) > FST_GZIO_LEN) ? FST_GZIO_LEN : (uclen - offpnt);
                             fstFread(gz_membuf, this_len, 1, xc->handle);
-                            gzwrite(dsth, gz_membuf, this_len);
+                            if (gzwrite(dsth, gz_membuf, this_len) == 0) {
+                                fstWriterNoteWriteError(xc, EIO);
+                            }
                         }
-                        gzclose(dsth);
+                        fstWriterGzclose(xc, dsth);
                     } else {
                         close(zfd);
+                        fstWriterNoteWriteError(xc, EIO);
                     }
                     fstWriterFseeko(xc, fp, 0, SEEK_END);
                     offpnt = ftello(fp);
                     fstWriterFseeko(xc, fp, 1, SEEK_SET);
                     fstWriterUint64(fp, offpnt - 1);
-                    fclose(fp);
-                    fclose(xc->handle);
+                    fstWriterFclose(xc, fp);
+                    fstWriterFclose(xc, xc->handle);
                     xc->handle = NULL;
 
                     unlink(xc->filename);
-                    rename(hf, xc->filename);
+                    if (rename(hf, xc->filename) != 0) {
+                        fstWriterNoteWriteError(xc, errno);
+                    }
                 } else {
                     xc->repack_on_close = 0;
-                    fclose(xc->handle);
+                    fstWriterFclose(xc, xc->handle);
                     xc->handle = NULL;
                 }
 
                 free(hf);
             } else {
-                fclose(xc->handle);
+                fstWriterFclose(xc, xc->handle);
                 xc->handle = NULL;
             }
         }
@@ -2202,8 +2347,16 @@ void fstWriterClose(fstWriterContext *xc)
 
         free(xc->filename);
         xc->filename = NULL;
+        write_error = xc->write_error;
         free(xc);
     }
+
+    return (write_error);
+}
+
+void fstWriterClose(fstWriterContext *xc)
+{
+    fstWriterClose2(xc);
 }
 
 /*
@@ -2220,7 +2373,7 @@ void fstWriterSetDate(fstWriterContext *xc, const char *dat)
         memset(s, 0, FST_HDR_DATE_SIZE);
         memcpy(s, dat, (len < FST_HDR_DATE_SIZE) ? len : FST_HDR_DATE_SIZE);
         fstFwrite(s, FST_HDR_DATE_SIZE, 1, xc->handle);
-        fflush(xc->handle);
+        fstWriterFflush(xc, xc->handle);
         fstWriterFseeko(xc, xc->handle, fpos, SEEK_SET);
     }
 }
@@ -2236,7 +2389,7 @@ void fstWriterSetVersion(fstWriterContext *xc, const char *vers)
         memset(s, 0, FST_HDR_SIM_VERSION_SIZE);
         memcpy(s, vers, (len < FST_HDR_SIM_VERSION_SIZE) ? len : FST_HDR_SIM_VERSION_SIZE);
         fstFwrite(s, FST_HDR_SIM_VERSION_SIZE, 1, xc->handle);
-        fflush(xc->handle);
+        fstWriterFflush(xc, xc->handle);
         fstWriterFseeko(xc, xc->handle, fpos, SEEK_SET);
     }
 }
@@ -2251,7 +2404,7 @@ void fstWriterSetFileType(fstWriterContext *xc, enum fstFileType filetype)
 
             fstWriterFseeko(xc, xc->handle, FST_HDR_OFFS_FILETYPE, SEEK_SET);
             fputc(xc->filetype, xc->handle);
-            fflush(xc->handle);
+            fstWriterFflush(xc, xc->handle);
             fstWriterFseeko(xc, xc->handle, fpos, SEEK_SET);
         }
     }
@@ -2365,7 +2518,7 @@ void fstWriterSetTimescale(fstWriterContext *xc, int ts)
         fst_off_t fpos = ftello(xc->handle);
         fstWriterFseeko(xc, xc->handle, FST_HDR_OFFS_TIMESCALE, SEEK_SET);
         fputc(ts & 255, xc->handle);
-        fflush(xc->handle);
+        fstWriterFflush(xc, xc->handle);
         fstWriterFseeko(xc, xc->handle, fpos, SEEK_SET);
     }
 }
@@ -2437,7 +2590,7 @@ void fstWriterSetTimezero(fstWriterContext *xc, int64_t tim)
         fst_off_t fpos = ftello(xc->handle);
         fstWriterFseeko(xc, xc->handle, FST_HDR_OFFS_TIMEZERO, SEEK_SET);
         fstWriterUint64(xc->handle, (xc->timezero = tim));
-        fflush(xc->handle);
+        fstWriterFflush(xc, xc->handle);
         fstWriterFseeko(xc, xc->handle, fpos, SEEK_SET);
     }
 }
@@ -2483,7 +2636,15 @@ void fstWriterSetDumpSizeLimit(fstWriterContext *xc, uint64_t numbytes)
 int fstWriterGetDumpSizeLimitReached(fstWriterContext *xc)
 {
     if (xc) {
-        return (xc->size_limit_locked != 0);
+        int reached = (xc->size_limit_locked != 0);
+#ifdef FST_WRITER_PARALLEL
+        /* a flush thread holds the mutex while it flushes: it is not waited for */
+        if (!reached && (pthread_mutex_trylock(&xc->mutex) == 0)) {
+            reached = (xc->size_limit_reached_in_thread != 0);
+            pthread_mutex_unlock(&xc->mutex);
+        }
+#endif
+        return (reached);
     }
 
     return (0);
@@ -2496,6 +2657,27 @@ int fstWriterGetFseekFailed(fstWriterContext *xc)
     }
 
     return (0);
+}
+
+/*
+ * the errno of the first write that failed so far, 0 if none has; a failure in
+ * the writes that end the file is answered by fstWriterClose2()
+ */
+int fstWriterGetWriteError(fstWriterContext *xc)
+{
+    int write_error = 0;
+
+    if (xc) {
+#ifdef FST_WRITER_PARALLEL
+        pthread_mutex_lock(&xc->mutex);
+#endif
+        write_error = xc->write_error;
+#ifdef FST_WRITER_PARALLEL
+        pthread_mutex_unlock(&xc->mutex);
+#endif
+    }
+
+    return (write_error);
 }
 
 static int fstWriterGetFlushContextPendingInternal(fstWriterContext *xc)
@@ -3132,9 +3314,21 @@ void fstWriterEmitTimeChange(fstWriterContext *xc, uint64_t tim)
         } else {
             if (fstWriterGetFlushContextPendingInternal(xc)) {
                 xc->flush_context_pending = 0;
-                fstWriterFlushContextPrivate(xc);
-                xc->tchn_cnt++;
-                fstWriterVarint(xc->tchn_handle, xc->curtime);
+                /* a block without value changes is not flushed, so its time
+                 * steps stay in the time table, which then goes on */
+                if (xc->vchg_siz > 1) {
+                    xc->flush_dispatch_time = tim;
+#ifdef FST_WRITER_PARALLEL
+                    if (fstWriterFlushContextPrivate(xc)) {
+                        /* an earlier flush thread reached the size limit: time stops there */
+                        return;
+                    }
+#else
+                    fstWriterFlushContextPrivate(xc);
+#endif
+                    xc->tchn_cnt++;
+                    fstWriterVarint(xc->tchn_handle, xc->curtime);
+                }
             }
         }
 
@@ -3203,7 +3397,8 @@ static const char *modtypes[] = {"module",
                                  "vhdl_for_generate",
                                  "vhdl_if_generate",
                                  "vhdl_generate",
-                                 "vhdl_package"};
+                                 "vhdl_package",
+                                 "sv_array"};
 
 static const char *attrtypes[] = {"misc", "array", "enum", "class"};
 
@@ -3222,7 +3417,9 @@ static const char *enumvaluetypes[] = {"integer",
                                        "unsigned_int",
                                        "unsigned_shortint",
                                        "unsigned_longint",
-                                       "unsigned_byte"};
+                                       "unsigned_byte",
+                                       "reg",
+                                       "time"};
 
 static const char *packtypes[] = {"none", "unpacked", "packed", "tagged_packed"};
 
@@ -3283,9 +3480,11 @@ struct fstReaderContext
 
     unsigned rvat_data_valid : 1;
     uint64_t *rvat_time_table;
+    uint64_t rvat_time_table_items; /* entries in rvat_time_table */
     uint64_t rvat_beg_tim, rvat_end_tim;
     unsigned char *rvat_frame_data;
     uint64_t rvat_frame_maxhandle;
+    uint64_t rvat_frame_uclen; /* bytes in rvat_frame_data */
     fst_off_t *rvat_chain_table;
     uint32_t *rvat_chain_table_lengths;
     uint64_t rvat_vc_maxhandle;
@@ -3525,14 +3724,14 @@ void fstReaderClrFacProcessMask(fstReaderContext *xc, fstHandle facidx)
 
 void fstReaderSetFacProcessMaskAll(fstReaderContext *xc)
 {
-    if (xc) {
+    if (xc && xc->process_mask) {
         memset(xc->process_mask, 0xff, (xc->maxhandle + 7) / 8);
     }
 }
 
 void fstReaderClrFacProcessMaskAll(fstReaderContext *xc)
 {
-    if (xc) {
+    if (xc && xc->process_mask) {
         memset(xc->process_mask, 0x00, (xc->maxhandle + 7) / 8);
     }
 }
@@ -3786,7 +3985,8 @@ static int fstReaderRecreateHierFile(struct fstReaderContext *xc)
             }
             gzclose(zhandle);
         } else if (htyp == FST_BL_HIER_LZ4DUO) {
-            unsigned char *lz4_cmem = (unsigned char *)malloc(clen);
+            /* extra null byte to catch any unterminated varint */
+            unsigned char *lz4_cmem = (unsigned char *)calloc(1, (uint64_t)clen + 1);
             unsigned char *lz4_ucmem = (unsigned char *)malloc(uclen);
             unsigned char *lz4_ucmem2;
             uint64_t uclen2;
@@ -3795,8 +3995,10 @@ static int fstReaderRecreateHierFile(struct fstReaderContext *xc)
             fstFread(lz4_cmem, clen, 1, xc->f);
 
             uclen2 = fstGetVarint64(lz4_cmem, &skiplen2);
+
             lz4_ucmem2 = (unsigned char *)malloc(uclen2);
             pass_status =
+                (skiplen2 <= (int)clen) &&
                 (uclen2 == (uint64_t)LZ4_decompress_safe_partial((char *)lz4_cmem + skiplen2,
                                                                  (char *)lz4_ucmem2,
                                                                  clen - skiplen2,
@@ -4606,7 +4808,8 @@ int fstReaderInit(struct fstReaderContext *xc)
                 if (!hdr_incomplete) {
                     uint64_t clen = seclen - 24;
                     uint64_t uclen = fstReaderUint64(xc->f);
-                    unsigned char *ucdata = (unsigned char *)malloc(uclen);
+                    /* extra null byte to catch any unterminated varint */
+                    unsigned char *ucdata = (unsigned char *)calloc(1, uclen + 1);
                     unsigned char *pnt = ucdata;
                     unsigned int i;
 
@@ -4648,7 +4851,14 @@ int fstReaderInit(struct fstReaderContext *xc)
 
                     for (i = 0; i < xc->maxhandle; i++) {
                         int skiplen;
-                        uint64_t val = fstGetVarint32(pnt, &skiplen);
+                        uint64_t val;
+
+                        if (pnt >= (ucdata + uclen)) {
+                            hdr_seen = 0;
+                            break;
+                        }
+
+                        val = fstGetVarint32(pnt, &skiplen);
 
                         pnt += skiplen;
 
@@ -4775,8 +4985,10 @@ static void fstReaderDeallocateRvatData(fstReaderContext *xc)
         xc->rvat_chain_mem = NULL;
         free(xc->rvat_frame_data);
         xc->rvat_frame_data = NULL;
+        xc->rvat_frame_uclen = 0;
         free(xc->rvat_time_table);
         xc->rvat_time_table = NULL;
+        xc->rvat_time_table_items = 0;
         free(xc->rvat_chain_table);
         xc->rvat_chain_table = NULL;
         free(xc->rvat_chain_table_lengths);
@@ -4831,6 +5043,168 @@ void fstReaderClose(fstReaderContext *xc)
  * read processing
  */
 
+/*
+ * Parses the chain table of a value change section: for each handle, where in
+ * the section its value change data starts, and how long it is.  Multiple
+ * handles may share the same value change data.
+ *
+ * chain_cmem is the memory containing the chain table to be parsed. It must
+ * have a null byte at index chain_clen to catch any unterminated varint at the
+ * end of the input data.
+ *
+ * Returns 0 if the table has more entries than vc_maxhandle, or if the table
+ * is corrupt and can't be parsed, otherwise 1.  On success *idx_out is the
+ * number of entries.
+ */
+static int fstReaderParseChainTable(unsigned char *chain_cmem,
+                                    long chain_clen,
+                                    int is_alias2,
+                                    fstHandle vc_maxhandle,
+                                    fst_off_t vc_len,
+                                    fst_off_t *chain_table,
+                                    uint32_t *chain_table_lengths,
+                                    fstHandle *idx_out)
+{
+    unsigned char *pnt = chain_cmem;
+    unsigned char *end = chain_cmem + chain_clen;
+    fstHandle idx = 0;
+    fstHandle pidx = 0;
+    uint64_t pval = 0;
+    uint32_t prev_alias = 0;
+    int have_physical_chain = 0;
+    fstHandle i;
+
+    /* check if there is space for `n` more entries */
+#define FST_CHAIN_ROOM(n) (((uint64_t)idx + (uint64_t)(n)) <= (uint64_t)vc_maxhandle)
+
+    if (is_alias2) {
+        while (pnt < end) {
+            int skiplen;
+
+            if (*pnt & 0x01) {
+                int64_t shval = fstGetSVarint64(pnt, &skiplen) >> 1;
+
+                if (!FST_CHAIN_ROOM(1)) {
+                    return (0);
+                }
+
+                if (shval > 0) {
+                    pval = chain_table[idx] = pval + shval;
+                    if (have_physical_chain) {
+                        chain_table_lengths[pidx] = pval - chain_table[pidx];
+                    }
+                    pidx = idx++;
+                    have_physical_chain = 1;
+                } else if (shval < 0) {
+                    chain_table[idx] =
+                        0; /* need to explicitly zero as calloc above might not run */
+                    chain_table_lengths[idx] = prev_alias =
+                        shval; /* because during this loop iter would give stale data! */
+                    idx++;
+                } else {
+                    chain_table[idx] =
+                        0; /* need to explicitly zero as calloc above might not run */
+                    chain_table_lengths[idx] =
+                        prev_alias; /* because during this loop iter would give stale data! */
+                    idx++;
+                }
+            } else {
+                uint64_t val = fstGetVarint32(pnt, &skiplen);
+                fstHandle loopcnt = val >> 1;
+
+                if (!FST_CHAIN_ROOM(loopcnt)) {
+                    return (0);
+                }
+
+                for (i = 0; i < loopcnt; i++) {
+                    chain_table[idx] = 0;
+                    chain_table_lengths[idx] = 0;
+                    idx++;
+                }
+            }
+
+            pnt += skiplen;
+        }
+    } else {
+        while (pnt < end) {
+            int skiplen;
+            uint64_t val = fstGetVarint32(pnt, &skiplen);
+
+            if (!val) {
+                if (!FST_CHAIN_ROOM(1)) {
+                    return (0);
+                }
+
+                pnt += skiplen;
+
+                if (pnt >= end) {
+                    return (0);
+                }
+
+                val = fstGetVarint32(pnt, &skiplen);
+                chain_table[idx] = 0; /* need to explicitly zero as calloc above might not run */
+                chain_table_lengths[idx] =
+                    -val; /* because during this loop iter would give stale data! */
+                idx++;
+            } else if (val & 1) {
+                if (!FST_CHAIN_ROOM(1)) {
+                    return (0);
+                }
+
+                pval = chain_table[idx] = pval + (val >> 1);
+                if (have_physical_chain) {
+                    chain_table_lengths[pidx] = pval - chain_table[pidx];
+                }
+                pidx = idx++;
+                have_physical_chain = 1;
+            } else {
+                fstHandle loopcnt = val >> 1;
+
+                if (!FST_CHAIN_ROOM(loopcnt)) {
+                    return (0);
+                }
+
+                for (i = 0; i < loopcnt; i++) {
+                    chain_table[idx] = 0;
+                    chain_table_lengths[idx] = 0;
+                    idx++;
+                }
+            }
+
+            pnt += skiplen;
+        }
+    }
+
+#undef FST_CHAIN_ROOM
+
+    /* the entry the room check kept back, so that the last chain a length was
+       written to is as long as the distance from it to the end of the data */
+    chain_table[idx] = vc_len;
+    if (have_physical_chain)
+        chain_table_lengths[pidx] = chain_table[idx] - chain_table[pidx];
+
+    for (i = 0; i < idx; i++) {
+        int32_t v32 = chain_table_lengths[i];
+        if ((v32 < 0) && (!chain_table[i])) {
+            v32 = -v32;
+            v32--;
+            if (((uint32_t)v32) < i) /* sanity check */
+            {
+                chain_table[i] = chain_table[v32];
+                chain_table_lengths[i] = chain_table_lengths[v32];
+            }
+        }
+    }
+
+#ifdef FST_DEBUG
+    fprintf(stderr, FST_APIMESS "decompressed chain idx len: %" PRIu32 "\n", idx);
+#endif
+
+    *idx_out = idx;
+
+    return (1);
+}
+
 /* normal read which re-interleaves the value change data */
 int fstReaderIterBlocks(fstReaderContext *ctx,
                         void (*value_change_callback)(void *user_callback_data_pointer,
@@ -4871,11 +5245,9 @@ int fstReaderIterBlocks2(fstReaderContext *ctx,
     fst_off_t indx_pntr, indx_pos;
     fst_off_t *chain_table = NULL;
     uint32_t *chain_table_lengths = NULL;
-    unsigned char *chain_cmem;
-    unsigned char *pnt;
+    unsigned char *chain_cmem = NULL;
     long chain_clen;
-    fstHandle idx, pidx = 0, i;
-    uint64_t pval;
+    fstHandle idx, i;
     uint64_t vc_maxhandle_largest = 0;
     uint64_t tsec_uclen = 0, tsec_clen = 0;
     int sectype;
@@ -4891,6 +5263,8 @@ int fstReaderIterBlocks2(fstReaderContext *ctx,
 
     if (!xc)
         return (0);
+
+#define FST_IN_TRAVERSAL(offs) (((uint64_t)(offs)) < mem_required_for_traversal)
 
     scatterptr = (uint32_t *)calloc(xc->maxhandle, sizeof(uint32_t));
     headptr = (uint32_t *)calloc(xc->maxhandle, sizeof(uint32_t));
@@ -4949,9 +5323,20 @@ int fstReaderIterBlocks2(fstReaderContext *ctx,
             }
         }
 
-        mem_required_for_traversal =
-            fstReaderUint64(xc->f) + 66; /* add in potential fastlz overhead */
-        mem_for_traversal = (unsigned char *)malloc(mem_required_for_traversal);
+        {
+            uint64_t declared_traversal_len = fstReaderUint64(xc->f);
+
+            /* check for overflow */
+            if (declared_traversal_len >= (UINT64_MAX - 66)) {
+                goto block_err;
+            }
+
+            /* add in potential fastlz overhead */
+            mem_required_for_traversal = declared_traversal_len + 66;
+        }
+
+        /* extra null byte to catch any unterminated varint */
+        mem_for_traversal = (unsigned char *)calloc(1, mem_required_for_traversal + 1);
 #ifdef FST_DEBUG
         fprintf(stderr,
                 FST_APIMESS "sec: %u seclen: %d begtim: %d endtim: %d\n",
@@ -4973,6 +5358,7 @@ int fstReaderIterBlocks2(fstReaderContext *ctx,
             unsigned char *tpnt;
             uint64_t tpval;
             unsigned int ti;
+            int tsec_short = 0;
 
             if (fstReaderFseeko(xc, xc->f, blkpos + seclen - 24, SEEK_SET) != 0)
                 break;
@@ -4989,7 +5375,13 @@ int fstReaderIterBlocks2(fstReaderContext *ctx,
             if (tsec_clen > seclen)
                 break; /* corrupted tsec_clen: by definition it can't be larger than size of section
                         */
-            ucdata = (unsigned char *)malloc(tsec_uclen);
+
+            if (!tsec_nitems) {
+                /* A value change requires at least 1 time change */
+                break;
+            }
+            /* extra null byte to catch any unterminated varint */
+            ucdata = (unsigned char *)calloc(1, tsec_uclen + 1);
             if (!ucdata)
                 break; /* malloc fail as tsec_uclen out of range from corrupted file */
             destlen = tsec_uclen;
@@ -5035,12 +5427,24 @@ int fstReaderIterBlocks2(fstReaderContext *ctx,
             tpval = 0;
             for (ti = 0; ti < tsec_nitems; ti++) {
                 int skiplen;
-                uint64_t val = fstGetVarint64(tpnt, &skiplen);
+                uint64_t val;
+
+                if (tpnt >= (ucdata + tsec_uclen)) {
+                    tsec_short = 1;
+                    break;
+                }
+
+                val = fstGetVarint64(tpnt, &skiplen);
                 tpval = time_table[ti] = tpval + val;
                 tpnt += skiplen;
             }
 
-            tc_head_items = tsec_nitems /* scan-build */ ? tsec_nitems : 1;
+            if (tsec_short) {
+                free(ucdata);
+                break;
+            }
+
+            tc_head_items = tsec_nitems;
             if (sizeof(size_t) < sizeof(uint64_t)) {
                 /* TALOS-2023-1792 for 32b overflow */
                 uint64_t chk_64 = tc_head_items * sizeof(uint32_t);
@@ -5119,9 +5523,21 @@ int fstReaderIterBlocks2(fstReaderContext *ctx,
                     free(mc);
                 }
 
+                if (frame_maxhandle > xc->maxhandle) {
+                    /* frame names more handles than the header announces */
+                    free(mu);
+                    goto block_err;
+                }
+
                 for (idx = 0; idx < frame_maxhandle; idx++) {
                     int process_idx = idx / 8;
                     int process_bit = idx & 7;
+                    int is_real = xc->signal_typs[idx] == FST_VT_VCD_REAL;
+
+                    if (((uint64_t)sig_offs + (is_real ? 8 : xc->signal_lens[idx])) > frame_uclen) {
+                        free(mu);
+                        goto block_err;
+                    }
 
                     if (xc->process_mask[process_idx] & (1 << process_bit)) {
                         if (xc->signal_lens[idx] <= 1) {
@@ -5148,7 +5564,7 @@ int fstReaderIterBlocks2(fstReaderContext *ctx,
                                 /* variable-length ("0" length) records have no initial state */
                             }
                         } else {
-                            if (xc->signal_typs[idx] != FST_VT_VCD_REAL) {
+                            if (!is_real) {
                                 if (value_change_callback) {
                                     if (xc->signal_lens[idx] > xc->longest_signal_value_len) {
                                         chk_report_abort("TALOS-2023-1797");
@@ -5169,9 +5585,6 @@ int fstReaderIterBlocks2(fstReaderContext *ctx,
                                         vcd_id[0] =
                                             (xc->signal_typs[idx] != FST_VT_VCD_PORT) ? 'b' : 'p';
                                         fstWritex(xc, vcd_id, 1);
-                                        if ((sig_offs + xc->signal_lens[idx]) > frame_uclen) {
-                                            chk_report_abort("TALOS-2023-1793");
-                                        }
                                         fstWritex(xc, mu + sig_offs, xc->signal_lens[idx]);
 
                                         vcd_id[0] = ' '; /* collapse 3 writes into one I/O call */
@@ -5279,7 +5692,8 @@ int fstReaderIterBlocks2(fstReaderContext *ctx,
 #ifdef FST_DEBUG
         fprintf(stderr, FST_APIMESS "indx_pos: %d (%d bytes)\n", (int)indx_pos, (int)chain_clen);
 #endif
-        chain_cmem = (unsigned char *)malloc(chain_clen);
+        /* extra null byte to catch any unterminated varint */
+        chain_cmem = (unsigned char *)calloc(1, chain_clen + 1);
         if (!chain_cmem)
             goto block_err;
         fstReaderFseeko(xc, xc->f, indx_pos, SEEK_SET);
@@ -5327,108 +5741,16 @@ int fstReaderIterBlocks2(fstReaderContext *ctx,
         if (!chain_table || !chain_table_lengths)
             goto block_err;
 
-        pnt = chain_cmem;
-        idx = 0;
-        pval = 0;
-
-        if (sectype == FST_BL_VCDATA_DYN_ALIAS2) {
-            uint32_t prev_alias = 0;
-
-            do {
-                int skiplen;
-
-                if (*pnt & 0x01) {
-                    int64_t shval = fstGetSVarint64(pnt, &skiplen) >> 1;
-                    if (shval > 0) {
-                        pval = chain_table[idx] = pval + shval;
-                        if (idx) {
-                            chain_table_lengths[pidx] = pval - chain_table[pidx];
-                        }
-                        pidx = idx++;
-                    } else if (shval < 0) {
-                        chain_table[idx] =
-                            0; /* need to explicitly zero as calloc above might not run */
-                        chain_table_lengths[idx] = prev_alias =
-                            shval; /* because during this loop iter would give stale data! */
-                        idx++;
-                    } else {
-                        chain_table[idx] =
-                            0; /* need to explicitly zero as calloc above might not run */
-                        chain_table_lengths[idx] =
-                            prev_alias; /* because during this loop iter would give stale data! */
-                        idx++;
-                    }
-                } else {
-                    uint64_t val = fstGetVarint32(pnt, &skiplen);
-
-                    fstHandle loopcnt = val >> 1;
-                    if ((idx + loopcnt - 1) > vc_maxhandle) /* TALOS-2023-1789 */
-                    {
-                        chk_report_abort("TALOS-2023-1789");
-                    }
-
-                    for (i = 0; i < loopcnt; i++) {
-                        chain_table[idx++] = 0;
-                    }
-                }
-
-                pnt += skiplen;
-            } while (pnt != (chain_cmem + chain_clen));
-        } else {
-            do {
-                int skiplen;
-                uint64_t val = fstGetVarint32(pnt, &skiplen);
-
-                if (!val) {
-                    pnt += skiplen;
-                    val = fstGetVarint32(pnt, &skiplen);
-                    chain_table[idx] =
-                        0; /* need to explicitly zero as calloc above might not run */
-                    chain_table_lengths[idx] =
-                        -val; /* because during this loop iter would give stale data! */
-                    idx++;
-                } else if (val & 1) {
-                    pval = chain_table[idx] = pval + (val >> 1);
-                    if (idx) {
-                        chain_table_lengths[pidx] = pval - chain_table[pidx];
-                    }
-                    pidx = idx++;
-                } else {
-                    fstHandle loopcnt = val >> 1;
-
-                    if ((idx + loopcnt - 1) > vc_maxhandle) /* TALOS-2023-1789 */
-                    {
-                        chk_report_abort("TALOS-2023-1789");
-                    }
-
-                    for (i = 0; i < loopcnt; i++) {
-                        chain_table[idx++] = 0;
-                    }
-                }
-
-                pnt += skiplen;
-            } while (pnt != (chain_cmem + chain_clen));
+        if (!fstReaderParseChainTable(chain_cmem,
+                                      chain_clen,
+                                      sectype == FST_BL_VCDATA_DYN_ALIAS2,
+                                      vc_maxhandle,
+                                      indx_pos - vc_start,
+                                      chain_table,
+                                      chain_table_lengths,
+                                      &idx)) {
+            goto block_err;
         }
-
-        chain_table[idx] = indx_pos - vc_start;
-        chain_table_lengths[pidx] = chain_table[idx] - chain_table[pidx];
-
-        for (i = 0; i < idx; i++) {
-            int32_t v32 = chain_table_lengths[i];
-            if ((v32 < 0) && (!chain_table[i])) {
-                v32 = -v32;
-                v32--;
-                if (((uint32_t)v32) < i) /* sanity check */
-                {
-                    chain_table[i] = chain_table[v32];
-                    chain_table_lengths[i] = chain_table_lengths[v32];
-                }
-            }
-        }
-
-#ifdef FST_DEBUG
-        fprintf(stderr, FST_APIMESS "decompressed chain idx len: %" PRIu32 "\n", idx);
-#endif
 
         mc_mem_len = 16384;
         mc_mem = (unsigned char *)malloc(mc_mem_len); /* buffer for compressed reads */
@@ -5446,27 +5768,36 @@ int fstReaderIterBlocks2(fstReaderContext *ctx,
                     uint32_t val;
                     uint32_t skiplen;
                     uint32_t tdelta;
+                    unsigned long sourcelen;
 
                     fstReaderFseeko(xc, xc->f, vc_start + chain_table[i], SEEK_SET);
                     val = fstReaderVarint32WithSkip(xc->f, &skiplen);
+
+                    if (chain_table_lengths[i] <= skiplen) {
+                        goto block_err;
+                    }
+
+                    sourcelen = chain_table_lengths[i] - skiplen;
+
                     if (val) {
                         unsigned char *mu =
                             mem_for_traversal + traversal_mem_offs; /* uncomp: dst */
                         unsigned char *mc; /* comp:   src */
                         unsigned long destlen = val;
-                        unsigned long sourcelen = chain_table_lengths[i];
 
-                        if (traversal_mem_offs >= mem_required_for_traversal) {
-                            chk_report_abort("TALOS-2023-1785");
+                        if ((uint64_t)traversal_mem_offs > mem_required_for_traversal ||
+                            (uint64_t)val > mem_required_for_traversal - traversal_mem_offs ||
+                            (uint64_t)val > UINT32_MAX - traversal_mem_offs) {
+                            goto block_err;
                         }
 
-                        if (mc_mem_len < chain_table_lengths[i]) {
+                        if (mc_mem_len < sourcelen) {
                             free(mc_mem);
-                            mc_mem = (unsigned char *)malloc(mc_mem_len = chain_table_lengths[i]);
+                            mc_mem = (unsigned char *)malloc(mc_mem_len = sourcelen);
                         }
                         mc = mc_mem;
 
-                        fstFread(mc, chain_table_lengths[i], 1, xc->f);
+                        fstFread(mc, sourcelen, 1, xc->f);
 
                         switch (packtype) {
                             case '4':
@@ -5495,11 +5826,13 @@ int fstReaderIterBlocks2(fstReaderContext *ctx,
                         length_remaining[i] = val;
                         traversal_mem_offs += val;
                     } else {
-                        int destlen = chain_table_lengths[i] - skiplen;
+                        uint32_t destlen = sourcelen;
                         unsigned char *mu = mem_for_traversal + traversal_mem_offs;
 
-                        if (traversal_mem_offs >= mem_required_for_traversal) {
-                            chk_report_abort("TALOS-2023-1785");
+                        if ((uint64_t)traversal_mem_offs > mem_required_for_traversal ||
+                            (uint64_t)destlen > mem_required_for_traversal - traversal_mem_offs ||
+                            (uint64_t)destlen > UINT32_MAX - traversal_mem_offs) {
+                            goto block_err;
                         }
 
                         fstFread(mu, destlen, 1, xc->f);
@@ -5517,6 +5850,10 @@ int fstReaderIterBlocks2(fstReaderContext *ctx,
                                 (int)val,
                                 rc);
                         exit(255);
+                    }
+
+                    if (!FST_IN_TRAVERSAL(headptr[i])) {
+                        goto block_err;
                     }
 
                     if (xc->signal_lens[i] == 1) {
@@ -5538,8 +5875,9 @@ int fstReaderIterBlocks2(fstReaderContext *ctx,
             }
         }
 
-        free(mc_mem); /* there is no usage below for this, no real need to clear out mc_mem or
-                         mc_mem_len */
+        free(mc_mem);
+        mc_mem = NULL;
+        mc_mem_len = 0;
 
         for (i = 0; i < tsec_nitems; i++) {
             uint32_t tdelta;
@@ -5586,6 +5924,11 @@ int fstReaderIterBlocks2(fstReaderContext *ctx,
 
             while (tc_head[i]) {
                 idx = tc_head[i] - 1;
+
+                if (!FST_IN_TRAVERSAL(headptr[idx])) {
+                    goto block_err;
+                }
+
                 vli = fstGetVarint32(mem_for_traversal + headptr[idx], &skiplen);
 
                 if (xc->signal_lens[idx] <= 1) {
@@ -5624,6 +5967,11 @@ int fstReaderIterBlocks2(fstReaderContext *ctx,
 
                         if (length_remaining[idx]) {
                             int shamt;
+
+                            if (!FST_IN_TRAVERSAL(headptr[idx])) {
+                                goto block_err;
+                            }
+
                             vli = fstGetVarint32NoSkip(mem_for_traversal + headptr[idx]);
                             shamt = 2 << (vli & 1);
                             tdelta = vli >> shamt;
@@ -5640,10 +5988,19 @@ int fstReaderIterBlocks2(fstReaderContext *ctx,
                         uint32_t len;
 
                         vli = fstGetVarint32(mem_for_traversal + headptr[idx], &skiplen);
+
+                        if (!FST_IN_TRAVERSAL((uint64_t)headptr[idx] + skiplen)) {
+                            goto block_err;
+                        }
+
                         len = fstGetVarint32(mem_for_traversal + headptr[idx] + skiplen, &skiplen2);
                         /* tdelta = vli >> 1; */ /* scan-build */
                         skiplen += skiplen2;
                         vdata = mem_for_traversal + headptr[idx] + skiplen;
+
+                        if (!FST_IN_TRAVERSAL((uint64_t)headptr[idx] + skiplen + len)) {
+                            goto block_err;
+                        }
 
                         if (!(vli & 1)) {
                             if (value_change_callback_varlen) {
@@ -5691,6 +6048,10 @@ int fstReaderIterBlocks2(fstReaderContext *ctx,
                         scatterptr[idx] = 0;
 
                         if (length_remaining[idx]) {
+                            if (!FST_IN_TRAVERSAL(headptr[idx])) {
+                                goto block_err;
+                            }
+
                             vli = fstGetVarint32NoSkip(mem_for_traversal + headptr[idx]);
                             tdelta = vli >> 1;
 
@@ -5720,6 +6081,11 @@ int fstReaderIterBlocks2(fstReaderContext *ctx,
                             int bit;
                             unsigned int j;
 
+                            if (!FST_IN_TRAVERSAL((uint64_t)headptr[idx] + skiplen +
+                                                  ((uint64_t)len + 7) / 8)) {
+                                goto block_err;
+                            }
+
                             for (j = 0; j < len; j++) {
                                 unsigned char ch;
                                 byte = j / 8;
@@ -5746,6 +6112,10 @@ int fstReaderIterBlocks2(fstReaderContext *ctx,
 
                             len = byte + 1;
                         } else {
+                            if (!FST_IN_TRAVERSAL((uint64_t)headptr[idx] + skiplen + len)) {
+                                goto block_err;
+                            }
+
                             if (value_change_callback) {
                                 memcpy(xc->temp_signal_value_buf, vdata, len);
                                 xc->temp_signal_value_buf[len] = 0;
@@ -5868,6 +6238,10 @@ int fstReaderIterBlocks2(fstReaderContext *ctx,
                     scatterptr[idx] = 0;
 
                     if (length_remaining[idx]) {
+                        if (!FST_IN_TRAVERSAL(headptr[idx])) {
+                            goto block_err;
+                        }
+
                         vli = fstGetVarint32NoSkip(mem_for_traversal + headptr[idx]);
                         tdelta = vli >> 1;
 
@@ -5885,6 +6259,10 @@ int fstReaderIterBlocks2(fstReaderContext *ctx,
     block_err:
         free(tc_head);
         free(chain_cmem);
+        chain_cmem = NULL;
+        free(mc_mem);
+        mc_mem = NULL;
+        mc_mem_len = 0;
         free(mem_for_traversal);
         mem_for_traversal = NULL;
 
@@ -5907,6 +6285,8 @@ int fstReaderIterBlocks2(fstReaderContext *ctx,
 
     free(time_table);
 
+#undef FST_IN_TRAVERSAL
+
 #ifndef FST_WRITEX_DISABLE
     if (fv) {
         fstWritex(xc, NULL, 0);
@@ -5920,7 +6300,15 @@ int fstReaderIterBlocks2(fstReaderContext *ctx,
 
 static char *fstExtractRvatDataFromFrame(fstReaderContext *xc, fstHandle facidx, char *buf)
 {
+    uint32_t len;
+
     if (facidx >= xc->rvat_frame_maxhandle) {
+        return (NULL);
+    }
+
+    len = (xc->signal_typs[facidx] != FST_VT_VCD_REAL) ? xc->signal_lens[facidx] : 8;
+
+    if (((uint64_t)xc->rvat_sig_offs[facidx] + len) > xc->rvat_frame_uclen) {
         return (NULL);
     }
 
@@ -5958,7 +6346,7 @@ char *fstReaderGetValueFromHandleAtTime(fstReaderContext *xc,
                                         fstHandle facidx,
                                         char *buf)
 {
-    fst_off_t blkpos = 0, prev_blkpos;
+    fst_off_t blkpos = 0;
     uint64_t beg_tim, end_tim, beg_tim2, end_tim2;
     int sectype;
 #ifdef FST_DEBUG
@@ -5974,9 +6362,7 @@ char *fstReaderGetValueFromHandleAtTime(fstReaderContext *xc,
     fst_off_t indx_pntr, indx_pos;
     long chain_clen;
     unsigned char *chain_cmem;
-    unsigned char *pnt;
-    fstHandle idx, pidx = 0, i;
-    uint64_t pval;
+    fstHandle idx, i;
 
     if ((!xc) || (!facidx) || (facidx > xc->maxhandle) || (!buf) ||
         (!xc->signal_lens[facidx - 1])) {
@@ -6004,7 +6390,7 @@ char *fstReaderGetValueFromHandleAtTime(fstReaderContext *xc,
     xc->rvat_chain_pos_valid = 0;
 
     for (;;) {
-        fstReaderFseeko(xc, xc->f, (prev_blkpos = blkpos), SEEK_SET);
+        fstReaderFseeko(xc, xc->f, blkpos, SEEK_SET);
 
         sectype = fgetc(xc->f);
         seclen = fstReaderUint64(xc->f);
@@ -6026,23 +6412,31 @@ char *fstReaderGetValueFromHandleAtTime(fstReaderContext *xc,
         if ((beg_tim <= tim) && (tim <= end_tim)) {
             if ((tim == end_tim) && (tim != xc->end_time)) {
                 fst_off_t cached_pos = ftello(xc->f);
-                fstReaderFseeko(xc, xc->f, blkpos, SEEK_SET);
+                fst_off_t next_blkpos = blkpos + seclen;
+                int sectype2;
+                uint64_t seclen2;
 
-                sectype = fgetc(xc->f);
-                seclen = fstReaderUint64(xc->f);
+                fstReaderFseeko(xc, xc->f, next_blkpos, SEEK_SET);
+
+                sectype2 = fgetc(xc->f);
+                seclen2 = fstReaderUint64(xc->f);
 
                 beg_tim2 = fstReaderUint64(xc->f);
                 end_tim2 = fstReaderUint64(xc->f);
 
-                if (((sectype != FST_BL_VCDATA) && (sectype != FST_BL_VCDATA_DYN_ALIAS) &&
-                     (sectype != FST_BL_VCDATA_DYN_ALIAS2)) ||
-                    (!seclen) || (beg_tim2 != tim)) {
-                    blkpos = prev_blkpos;
-                    break;
+                if (((sectype2 != FST_BL_VCDATA) && (sectype2 != FST_BL_VCDATA_DYN_ALIAS) &&
+                     (sectype2 != FST_BL_VCDATA_DYN_ALIAS2)) ||
+                    (!seclen2) || (beg_tim2 != tim)) {
+                    /* keep this section, and the read position within it */
+                    fstReaderFseeko(xc, xc->f, cached_pos, SEEK_SET);
+                } else {
+                    /* next section have the time, use it instead */
+                    sectype = sectype2;
+                    seclen = seclen2;
+                    beg_tim = beg_tim2;
+                    end_tim = end_tim2;
+                    blkpos = next_blkpos + 1;
                 }
-                beg_tim = beg_tim2;
-                end_tim = end_tim2;
-                fstReaderFseeko(xc, xc->f, cached_pos, SEEK_SET);
             }
             break;
         }
@@ -6095,7 +6489,8 @@ char *fstReaderGetValueFromHandleAtTime(fstReaderContext *xc,
                 (int)tsec_clen,
                 (int)tsec_nitems);
 #endif
-        ucdata = (unsigned char *)malloc(tsec_uclen);
+        /* extra null byte to catch any unterminated varint */
+        ucdata = (unsigned char *)calloc(1, tsec_uclen + 1);
         destlen = tsec_uclen;
         sourcelen = tsec_clen;
 
@@ -6120,11 +6515,20 @@ char *fstReaderGetValueFromHandleAtTime(fstReaderContext *xc,
         }
 
         xc->rvat_time_table = (uint64_t *)calloc(tsec_nitems, sizeof(uint64_t));
+        xc->rvat_time_table_items = tsec_nitems;
         tpnt = ucdata;
         tpval = 0;
         for (ti = 0; ti < tsec_nitems; ti++) {
             int skiplen;
-            uint64_t val = fstGetVarint64(tpnt, &skiplen);
+            uint64_t val;
+
+            if (tpnt >= (ucdata + tsec_uclen)) {
+                free(ucdata);
+                fstReaderDeallocateRvatData(xc);
+                return (NULL);
+            }
+
+            val = fstGetVarint64(tpnt, &skiplen);
             tpval = xc->rvat_time_table[ti] = tpval + val;
             tpnt += skiplen;
         }
@@ -6138,6 +6542,7 @@ char *fstReaderGetValueFromHandleAtTime(fstReaderContext *xc,
     frame_clen = fstReaderVarint64(xc->f);
     xc->rvat_frame_maxhandle = fstReaderVarint64(xc->f);
     xc->rvat_frame_data = (unsigned char *)malloc(frame_uclen);
+    xc->rvat_frame_uclen = frame_uclen;
 
     if (frame_uclen == frame_clen) {
         fstFread(xc->rvat_frame_data, frame_uclen, 1, xc->f);
@@ -6180,104 +6585,67 @@ char *fstReaderGetValueFromHandleAtTime(fstReaderContext *xc,
 #ifdef FST_DEBUG
     fprintf(stderr, FST_APIMESS "indx_pos: %d (%d bytes)\n", (int)indx_pos, (int)chain_clen);
 #endif
-    chain_cmem = (unsigned char *)malloc(chain_clen);
+    /* extra null byte to catch any unterminated varint */
+    chain_cmem = (unsigned char *)calloc(1, chain_clen + 1);
+    if (!chain_cmem) {
+        fstReaderDeallocateRvatData(xc);
+        return (NULL);
+    }
     fstReaderFseeko(xc, xc->f, indx_pos, SEEK_SET);
     fstFread(chain_cmem, chain_clen, 1, xc->f);
 
+    if (!(xc->rvat_vc_maxhandle + 1)) {
+        chk_report_abort("TALOS-2023-1798");
+    }
+
+    if (sizeof(size_t) < sizeof(uint64_t)) {
+        /* TALOS-2023-1798 for 32b overflow */
+        uint64_t chk_64 = (xc->rvat_vc_maxhandle + 1) * sizeof(fst_off_t);
+        size_t chk_32 = ((size_t)(xc->rvat_vc_maxhandle + 1)) * sizeof(fst_off_t);
+        if (chk_64 != chk_32)
+            chk_report_abort("TALOS-2023-1798");
+    } else {
+        uint64_t chk_64 = (xc->rvat_vc_maxhandle + 1) * sizeof(fst_off_t);
+        if ((chk_64 / sizeof(fst_off_t)) != (xc->rvat_vc_maxhandle + 1)) {
+            chk_report_abort("TALOS-2023-1798");
+        }
+    }
     xc->rvat_chain_table = (fst_off_t *)calloc((xc->rvat_vc_maxhandle + 1), sizeof(fst_off_t));
+
+    if (sizeof(size_t) < sizeof(uint64_t)) {
+        /* TALOS-2023-1798 for 32b overflow */
+        uint64_t chk_64 = (xc->rvat_vc_maxhandle + 1) * sizeof(uint32_t);
+        size_t chk_32 = ((size_t)(xc->rvat_vc_maxhandle + 1)) * sizeof(uint32_t);
+        if (chk_64 != chk_32)
+            chk_report_abort("TALOS-2023-1798");
+    } else {
+        uint64_t chk_64 = (xc->rvat_vc_maxhandle + 1) * sizeof(uint32_t);
+        if ((chk_64 / sizeof(uint32_t)) != (xc->rvat_vc_maxhandle + 1)) {
+            chk_report_abort("TALOS-2023-1798");
+        }
+    }
     xc->rvat_chain_table_lengths =
         (uint32_t *)calloc((xc->rvat_vc_maxhandle + 1), sizeof(uint32_t));
 
-    pnt = chain_cmem;
-    idx = 0;
-    pval = 0;
+    if (!xc->rvat_chain_table || !xc->rvat_chain_table_lengths) {
+        free(chain_cmem);
+        return (NULL);
+    }
 
-    if (sectype == FST_BL_VCDATA_DYN_ALIAS2) {
-        uint32_t prev_alias = 0;
-
-        do {
-            int skiplen;
-
-            if (*pnt & 0x01) {
-                int64_t shval = fstGetSVarint64(pnt, &skiplen) >> 1;
-                if (shval > 0) {
-                    pval = xc->rvat_chain_table[idx] = pval + shval;
-                    if (idx) {
-                        xc->rvat_chain_table_lengths[pidx] = pval - xc->rvat_chain_table[pidx];
-                    }
-                    pidx = idx++;
-                } else if (shval < 0) {
-                    xc->rvat_chain_table[idx] =
-                        0; /* need to explicitly zero as calloc above might not run */
-                    xc->rvat_chain_table_lengths[idx] = prev_alias =
-                        shval; /* because during this loop iter would give stale data! */
-                    idx++;
-                } else {
-                    xc->rvat_chain_table[idx] =
-                        0; /* need to explicitly zero as calloc above might not run */
-                    xc->rvat_chain_table_lengths[idx] =
-                        prev_alias; /* because during this loop iter would give stale data! */
-                    idx++;
-                }
-            } else {
-                uint64_t val = fstGetVarint32(pnt, &skiplen);
-
-                fstHandle loopcnt = val >> 1;
-                for (i = 0; i < loopcnt; i++) {
-                    xc->rvat_chain_table[idx++] = 0;
-                }
-            }
-
-            pnt += skiplen;
-        } while (pnt != (chain_cmem + chain_clen));
-    } else {
-        do {
-            int skiplen;
-            uint64_t val = fstGetVarint32(pnt, &skiplen);
-
-            if (!val) {
-                pnt += skiplen;
-                val = fstGetVarint32(pnt, &skiplen);
-                xc->rvat_chain_table[idx] = 0;
-                xc->rvat_chain_table_lengths[idx] = -val;
-                idx++;
-            } else if (val & 1) {
-                pval = xc->rvat_chain_table[idx] = pval + (val >> 1);
-                if (idx) {
-                    xc->rvat_chain_table_lengths[pidx] = pval - xc->rvat_chain_table[pidx];
-                }
-                pidx = idx++;
-            } else {
-                fstHandle loopcnt = val >> 1;
-                for (i = 0; i < loopcnt; i++) {
-                    xc->rvat_chain_table[idx++] = 0;
-                }
-            }
-
-            pnt += skiplen;
-        } while (pnt != (chain_cmem + chain_clen));
+    if (!fstReaderParseChainTable(chain_cmem,
+                                  chain_clen,
+                                  sectype == FST_BL_VCDATA_DYN_ALIAS2,
+                                  xc->rvat_vc_maxhandle,
+                                  indx_pos - xc->rvat_vc_start,
+                                  xc->rvat_chain_table,
+                                  xc->rvat_chain_table_lengths,
+                                  &idx)) {
+        free(chain_cmem);
+        fstReaderDeallocateRvatData(xc);
+        return (NULL);
     }
 
     free(chain_cmem);
-    xc->rvat_chain_table[idx] = indx_pos - xc->rvat_vc_start;
-    xc->rvat_chain_table_lengths[pidx] = xc->rvat_chain_table[idx] - xc->rvat_chain_table[pidx];
-
-    for (i = 0; i < idx; i++) {
-        int32_t v32 = xc->rvat_chain_table_lengths[i];
-        if ((v32 < 0) && (!xc->rvat_chain_table[i])) {
-            v32 = -v32;
-            v32--;
-            if (((uint32_t)v32) < i) /* sanity check */
-            {
-                xc->rvat_chain_table[i] = xc->rvat_chain_table[v32];
-                xc->rvat_chain_table_lengths[i] = xc->rvat_chain_table_lengths[v32];
-            }
-        }
-    }
-
-#ifdef FST_DEBUG
-    fprintf(stderr, FST_APIMESS "decompressed chain idx len: %" PRIu32 "\n", idx);
-#endif
 
     xc->rvat_data_valid = 1;
 
@@ -6306,16 +6674,25 @@ process_value:
 
     if (!xc->rvat_chain_mem) {
         uint32_t skiplen;
+        unsigned long sourcelen;
         fstReaderFseeko(xc, xc->f, xc->rvat_vc_start + xc->rvat_chain_table[facidx], SEEK_SET);
         xc->rvat_chain_len = fstReaderVarint32WithSkip(xc->f, &skiplen);
+
+        if (xc->rvat_chain_table_lengths[facidx] <= skiplen) {
+            fstReaderDeallocateRvatData(xc);
+            return (NULL);
+        }
+
+        sourcelen = xc->rvat_chain_table_lengths[facidx] - skiplen;
+
         if (xc->rvat_chain_len) {
-            unsigned char *mu = (unsigned char *)malloc(xc->rvat_chain_len);
-            unsigned char *mc = (unsigned char *)malloc(xc->rvat_chain_table_lengths[facidx]);
+            /* extra null byte to catch any unterminated varint */
+            unsigned char *mu = (unsigned char *)calloc(1, (uint64_t)xc->rvat_chain_len + 1);
+            unsigned char *mc = (unsigned char *)malloc(sourcelen);
             unsigned long destlen = xc->rvat_chain_len;
-            unsigned long sourcelen = xc->rvat_chain_table_lengths[facidx];
             int rc = Z_OK;
 
-            fstFread(mc, xc->rvat_chain_table_lengths[facidx], 1, xc->f);
+            fstFread(mc, sourcelen, 1, xc->f);
 
             switch (xc->rvat_packtype) {
                 case '4':
@@ -6349,11 +6726,18 @@ process_value:
             /* data to process is for(j=0;j<destlen;j++) in mu[j] */
             xc->rvat_chain_mem = mu;
         } else {
-            int destlen = xc->rvat_chain_table_lengths[facidx] - skiplen;
-            unsigned char *mu = (unsigned char *)malloc(xc->rvat_chain_len = destlen);
+            uint32_t destlen = sourcelen;
+            /* extra null byte to catch any unterminated varint */
+            unsigned char *mu = (unsigned char *)calloc(1, (uint64_t)destlen + 1);
+
+            if (!mu) {
+                fstReaderDeallocateRvatData(xc);
+                return (NULL);
+            }
             fstFread(mu, destlen, 1, xc->f);
             /* data to process is for(j=0;j<destlen;j++) in mu[j] */
             xc->rvat_chain_mem = mu;
+            xc->rvat_chain_len = destlen;
         }
 
         xc->rvat_chain_facidx = facidx;
@@ -6383,6 +6767,10 @@ process_value:
                 uint32_t vli = fstGetVarint32(xc->rvat_chain_mem + i, &skiplen);
                 uint32_t shcnt = 2 << (vli & 1);
                 tdelta = vli >> shcnt;
+
+                if (((uint64_t)tidx + tdelta) >= xc->rvat_time_table_items) {
+                    return (NULL);
+                }
 
                 if (xc->rvat_time_table[tidx + tdelta] <= tim) {
                     iprev = i;
@@ -6417,6 +6805,10 @@ process_value:
                 uint32_t vli = fstGetVarint32(xc->rvat_chain_mem + i, &skiplen);
                 tdelta = vli >> 1;
 
+                if (((uint64_t)tidx + tdelta) >= xc->rvat_time_table_items) {
+                    return (NULL);
+                }
+
                 if (xc->rvat_time_table[tidx + tdelta] <= tim) {
                     iprev = i;
                     pvli = vli;
@@ -6427,7 +6819,7 @@ process_value:
                     i += skiplen;
 
                     if (!(pvli & 1)) {
-                        i += ((xc->signal_lens[facidx] + 7) / 8);
+                        i += (uint32_t)(((uint64_t)xc->signal_lens[facidx] + 7) / 8);
                     } else {
                         i += xc->signal_lens[facidx];
                     }
@@ -6438,6 +6830,14 @@ process_value:
 
             if (iprev != xc->rvat_chain_len) {
                 unsigned char *vdata = xc->rvat_chain_mem + iprev + pskip;
+                uint32_t vlen =
+                    (xc->signal_typs[facidx] != FST_VT_VCD_REAL) ? xc->signal_lens[facidx] : 8;
+
+                if (((uint64_t)iprev + pskip +
+                     ((pvli & 1) ? (uint64_t)vlen : (((uint64_t)vlen + 7) / 8))) >
+                    xc->rvat_chain_len) {
+                    return (NULL);
+                }
 
                 xc->rvat_chain_pos_tidx = ptidx;
                 xc->rvat_chain_pos_idx = iprev;
