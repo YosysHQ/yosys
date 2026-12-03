@@ -649,6 +649,10 @@ bool check_noverific_env()
 	return true;
 }
 
+LogVerificDesignObj log_verific(Verific::DesignObj const& o, int depth, bool multiline) {
+	return LogVerificDesignObj { .obj = &o, .depth = depth, .multiline = multiline, .indent = 0, .input = true, .output = true, };
+}
+
 YOSYS_NAMESPACE_END
 #endif /* YOSYS_ENABLE_VERIFIC */
 
@@ -817,36 +821,75 @@ std::ostream& operator<<(std::ostream& out, _prim_type t) {
 	}
 }
 
-struct LogVerificDesignObj {
-	Verific::DesignObj const* obj;
-	int depth;
-};
-
-std::ostream& operator<<(std::ostream& out, LogVerificDesignObj const& o) {
+std::ostream& operator<<(std::ostream& out, YOSYS_NAMESPACE_PREFIX LogVerificDesignObj const& o) {
 	if (o.obj == nullptr) return out << "<null>";
 	auto& obj = *o.obj;
 	auto depth = o.depth;
-	out << obj.Name();
+	if (std::string(obj.Name()).empty()) out << "<empty name>";
+	else out << obj.Name();
 	if (depth == 0) return out;
-	auto log_rec = [&](Verific::DesignObj const * obj) { return LogVerificDesignObj { .obj = obj, .depth = depth > 0 ? depth - 1 : -1, }; };
+	out << ":";
+
+	auto log_rec = [&](Verific::DesignObj const * obj) {
+		auto rec = o;
+		rec.obj = obj;
+		rec.depth = depth > 0 ? depth - 1 : 0;
+		rec.indent = o.indent + 1;
+		return rec;
+	};
+	auto log_rec_port_dir = [&](auto obj, Port const* direction) {
+		auto rec = log_rec(obj);
+		if (direction->IsInput()) {
+			rec.input = true;
+			rec.output = false;
+		}
+		if (direction->IsOutput()) {
+			rec.input = false;
+			rec.output = true;
+		}
+		if (direction->IsInout()) {
+			rec.input = true;
+			rec.output = true;
+		}
+		return rec;
+	};
 	auto log_port_inner = [](auto port) {
 		return (port->IsInput()) ? "in"
 			: port->IsOutput() ? "out"
 			: port->IsInout() ? "inout"
 			: "???";
 	};
-	auto maybe_comma = [&, first = false]() mutable {
+	auto maybe_comma = [&, first = true]() mutable {
 		if (!first) { out << ", "; };
 		first = false;
 	};
+	auto maybe_multiline = [&]() {
+		if (o.multiline) {
+			out << std::endl;
+			for (auto i = 0; i < o.indent + 1; i++) {
+				out << "  ";
+			}
+		}
+	};
+	auto port_enabled = [&](Port const* p) {
+		return p->IsInput() ? o.input
+			 : p->IsOutput() ? o.output
+			 : p->IsInout() ? o.input || o.output
+			 : true;
+	};
+
 	if (auto inst = dynamic_cast<Verific::Instance const*>(&obj)) {
 		out << "Inst: " << inst->Type();
 		out << "(";
 
 		for (unsigned i = 0; i < inst->NumOfPortRefs(); i++) {
-			maybe_comma();
-			auto p = inst->GetPortRefAt(i);
-			out << i << log_port_inner(p) << "(" << log_rec(p->GetNet()) << ")";
+			auto pr = inst->GetPortRefAt(i);
+			auto p = pr->GetPort();
+			if (port_enabled(p)) {
+				maybe_comma();
+				maybe_multiline();
+				out << i << log_port_inner(pr) << "(" << log_rec_port_dir(pr->GetNet(), p) << ")";
+			}
 		}
 
 		out << ")";
@@ -854,7 +897,7 @@ std::ostream& operator<<(std::ostream& out, LogVerificDesignObj const& o) {
 		out << "Net(";
 		if (net->Driver()){
 			maybe_comma();
-			out << net->Driver();
+			out << log_rec(net->Driver());
 		}
 		auto ports = net->GetPorts();
 		for (unsigned i = 0; i < net->NumOfPorts(); i++){
@@ -864,6 +907,63 @@ std::ostream& operator<<(std::ostream& out, LogVerificDesignObj const& o) {
 		out << ")";
 	} else if(auto port = dynamic_cast<Verific::Port const*>(&obj) ) {
 		out << "Port(" << log_port_inner(port) << ")";
+	} else if(auto nl = dynamic_cast<Verific::Netlist const*>(&obj) ) {
+		out << "Netlist(";
+		{
+			MapIter i;
+			Net* n;
+			FOREACH_NET_OF_NETLIST(nl, i, n) {
+				maybe_comma();
+				maybe_multiline();
+				auto fmt = o;
+				fmt.obj = n;
+				fmt.depth = 1;
+				out << fmt;
+			}
+		}
+		{
+			MapIter i;
+			Instance* inst;
+			FOREACH_INSTANCE_OF_NETLIST(nl, i, inst) {
+				maybe_comma();
+				maybe_multiline();
+				auto fmt = o;
+				fmt.obj = inst;
+				fmt.depth = 1;
+				out << fmt;
+			}
+		}
+		out << ")";
+	} else if(auto libset = dynamic_cast<Verific::Libset const*>(&obj) ) {
+		out << "Libset(";
+		MapIter i;
+		Library* l;
+	    FOREACH_LIBRARY_OF_LIBSET(libset,i,l) {
+			maybe_comma();
+			maybe_multiline();
+			out << log_rec(l);
+		}
+		out << ")";
+	} else if(auto lib = dynamic_cast<Verific::Library const*>(&obj) ) {
+		out << "Library(";
+		MapIter i;
+		Verific::Cell* cell;
+	    FOREACH_CELL_OF_LIBRARY(lib,i,cell) {
+			maybe_comma();
+			maybe_multiline();
+			out << log_rec(cell);
+		}
+		out << ")";
+	} else if(auto lib = dynamic_cast<Verific::Cell const*>(&obj) ) {
+		out << "Cell(";
+		MapIter i;
+		Netlist* n;
+	    FOREACH_NETLIST_OF_CELL(lib,i,n) {
+			maybe_comma();
+			maybe_multiline();
+			out << log_rec(n);
+		}
+		out << ")";
 	} else {
 		out << "<unimplemented output operator>";
 	}
@@ -871,7 +971,7 @@ std::ostream& operator<<(std::ostream& out, LogVerificDesignObj const& o) {
 }
 
 std::ostream& operator<<(std::ostream& out, Verific::DesignObj const& o) {
-	return out << LogVerificDesignObj { .obj = &o, .depth = 1, };
+	return out << log_verific(o, 1);
 }
 
 }
