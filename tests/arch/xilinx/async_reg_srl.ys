@@ -1,0 +1,85 @@
+read_verilog <<EOT
+module top(input clk, async_a, async_b, shift_in,
+           output sync_a, sync_b, shift_out);
+    (* ASYNC_REG = "TRUE" *) reg a1, a2, a3;
+    (* async_reg = 1 *) reg b1, b2, b3;
+    reg [2:0] shift;
+
+    always @(posedge clk) begin
+        a1 <= async_a;
+        a2 <= a1;
+        a3 <= a2;
+        b1 <= async_b;
+        b2 <= b1;
+        b3 <= b2;
+        shift <= {shift[1:0], shift_in};
+    end
+
+    assign sync_a = a3;
+    assign sync_b = b3;
+    assign shift_out = shift[2];
+endmodule
+EOT
+
+design -save rtl
+synth_xilinx -top top -noiopad -arch xc7
+select -assert-count 6 top/t:FDRE
+select -assert-count 1 top/t:SRL16E
+select -assert-count 6 top/t:FDRE top/a:ASYNC_REG=TRUE %i
+
+design -load rtl
+synth_xilinx -top top -noiopad -arch xc7 -dff
+select -assert-count 6 top/t:FDRE
+select -assert-count 1 top/t:SRL16E
+select -assert-count 6 top/t:FDRE top/a:ASYNC_REG=TRUE %i
+
+design -reset
+read_verilog <<EOT
+module top(input clk, d, output [2:0] q);
+    (* ASYNC_REG = "TRUE" *) reg first, duplicate_reg, constant_reg;
+    always @(posedge clk) begin
+        first <= d;
+        duplicate_reg <= d;
+        constant_reg <= 1'b1;
+    end
+    assign q = {constant_reg, duplicate_reg, first};
+endmodule
+EOT
+
+synth_xilinx -top top -noiopad -arch xc7 -dff
+select -assert-count 3 top/t:FDRE
+select -assert-count 3 top/t:FDRE top/a:ASYNC_REG=TRUE %i
+
+design -reset
+read_verilog <<EOT
+module top(input clk, d, output q);
+    wire q1;
+    (* AsYnC_ReG = "true" *) wire q2, protected_q;
+    (* ASYNC_REG = "TRUE" *) FDRE first (.C(clk), .CE(1'b1), .D(d), .R(1'b0), .Q(q1));
+    FDRE second (.C(clk), .CE(1'b1), .D(q1), .R(1'b0), .Q(q2));
+    FDRE third (.C(clk), .CE(1'b1), .D(q2), .R(1'b0), .Q(protected_q));
+    assign q = protected_q;
+endmodule
+EOT
+
+synth_xilinx -top top -noiopad -arch xc7 -dff
+select -assert-count 3 top/t:FDRE top/a:ASYNC_REG=TRUE %i
+select -assert-none top/t:SRL16E
+
+design -reset
+read_verilog <<EOT
+module top(input clk, d, other_d, output synced, other_q);
+    reg [1:0] mixed = 2'b01;
+    (* ASYNC_REG = "TRUE" *) wire marked = mixed[0];
+    always @(posedge clk)
+        mixed <= {other_d, d};
+
+    assign synced = marked;
+    assign other_q = mixed[1];
+endmodule
+EOT
+
+synth_xilinx -top top -noiopad -arch xc7
+select -assert-count 2 top/t:FDRE
+select -assert-count 1 top/t:FDRE top/a:ASYNC_REG=TRUE %i
+select -assert-count 1 top/t:FDRE top/r:INIT=1'b1 %i

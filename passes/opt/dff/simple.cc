@@ -83,7 +83,7 @@ struct SimpleContext
 						bitusers[bit]++;
 			}
 
-			if (worker.module->design->selected(worker.module, cell) && cell->is_builtin_ff())
+			if (worker.module->design->selected(worker.module, cell) && worker.can_optimize_ff(cell))
 				dff_cells.push_back(cell);
 		}
 	}
