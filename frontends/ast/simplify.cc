@@ -1801,7 +1801,13 @@ bool AstNode::simplify(bool const_fold, int stage, int width_hint, bool sign_hin
 		}
 		break;
 	}
-
+	// case items in a switch statement
+	case AST_COND: {
+		child_0_is_self_determined = false; // child 0 gets its size from width / sign hint of the parent case statement
+		child_1_is_self_determined = true;  // child 1 (can be a block) does what it wants
+		reset_width_after_children = true;  // continues to next cond, so must reset width / sign
+		break;
+	}
 	case AST_TO_BITS:
 	case AST_TO_SIGNED:
 	case AST_TO_UNSIGNED:
