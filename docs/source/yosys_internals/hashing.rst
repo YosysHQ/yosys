@@ -10,30 +10,30 @@ and ``pool<T>`` is a replacement for ``std::unordered_set<T>``.
 The main characteristics are:
 
 * ``dict<K, T>`` and ``pool<T>`` are about 2x faster than the std containers
-   (though this claim hasn't been verified for over 10 years)
+  (though this claim hasn't been verified for over 10 years)
 
 * references to elements in a ``dict<K, T>`` or ``pool<T>`` are invalidated by
-   insert and remove operations (similar to ``std::vector<T>`` on ``push_back()``).
+  insert and remove operations (similar to ``std::vector<T>`` on ``push_back()``).
 
 * some iterators are invalidated by ``erase()``. specifically, iterators
-   that have not passed the erased element yet are invalidated. (``erase()``
-   itself returns valid iterator to the next element.)
+  that have not passed the erased element yet are invalidated. (``erase()``
+  itself returns valid iterator to the next element.)
 
 * no iterators are invalidated by ``insert()``. elements are inserted at
-   ``begin()``. i.e. only a new iterator that starts at ``begin()`` will see the
-   inserted elements.
+  ``begin()``. i.e. only a new iterator that starts at ``begin()`` will see the
+  inserted elements.
 
 * the method ``.count(key, iterator)`` is like ``.count(key)`` but only
-   considers elements that can be reached via the iterator.
+  considers elements that can be reached via the iterator.
 
 * iterators can be compared. ``it1 < it2`` means that the position of ``t2``
-   can be reached via ``t1`` but not vice versa.
+  can be reached via ``t1`` but not vice versa.
 
 * the method ``.sort()`` can be used to sort the elements in the container
-   the container stays sorted until elements are added or removed.
+  the container stays sorted until elements are added or removed.
 
 * ``dict<K, T>`` and ``pool<T>`` will have the same order of iteration across
-   all compilers, standard libraries and architectures.
+  all compilers, standard libraries and architectures.
 
 In addition to ``dict<K, T>`` and ``pool<T>`` there is also an ``idict<K>`` that
 creates a bijective map from ``K`` to incrementing integers. For example:
