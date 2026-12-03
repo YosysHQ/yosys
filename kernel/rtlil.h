@@ -1483,9 +1483,19 @@ public:
 	std::string to_rtlil_str(bool only_selected = true) const;
 
 private:
+	friend struct RTLIL::Wire;
+
 	// Starting value for the PRNG "hasher"
 	static constexpr Hasher::hash_t HASHIDX_SEED = 123456789;
 	Hasher::hash_t hashidx_counter_ = HASHIDX_SEED;
+	Hasher::hash_t wire_hashidx_counter_ = 0;
+
+	Hasher::hash_t next_wire_hashidx(int width)
+	{
+		Hasher::hash_t hashidx = wire_hashidx_counter_;
+		wire_hashidx_counter_ += std::max(width, 1);
+		return hashidx;
+	}
 };
 
 struct RTLIL::Module : public RTLIL::AttrObject
@@ -1941,7 +1951,7 @@ struct RTLIL::Wire : public RTLIL::AttrObject
 protected:
 	// use module->addWire() and module->remove() to create or destroy wires
 	friend struct RTLIL::Module;
-	explicit Wire(RTLIL::Module *module);
+	Wire(RTLIL::Module *module, int width);
 	~Wire();
 
 	friend struct RTLIL::Design;
@@ -2186,12 +2196,7 @@ inline bool RTLIL::SigBit::operator!=(const RTLIL::SigBit &other) const {
 }
 
 inline Hasher RTLIL::SigBit::hash_into(Hasher h) const {
-	if (wire) {
-		h.eat(offset);
-		h.eat(wire->name);
-		return h;
-	}
-	h.eat(data);
+	h.eat(hash_top().yield());
 	return h;
 }
 
@@ -2199,9 +2204,7 @@ inline Hasher RTLIL::SigBit::hash_into(Hasher h) const {
 inline Hasher RTLIL::SigBit::hash_top() const {
 	Hasher h;
 	if (wire) {
-		IdString name = wire->name.ref();
-		uint32_t n = (uint32_t)name.bits();
-		h.force(hashlib::legacy::djb2_add(n, offset));
+		h.force(wire->hashidx_ + (Hasher::hash_t)offset);
 		return h;
 	}
 	h.force(data);

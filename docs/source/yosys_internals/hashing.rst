@@ -86,11 +86,11 @@ structures composed of incrementing integer IDs, Yosys abuses the predictability
 of DJB2 to get lower hash collisions, with regular nature of the hashes
 surviving through the interaction with the "modulo prime" operations in the
 associative data structures. For example, some most common objects in Yosys are
-interned ``IdString``\ s of incrementing indices or ``SigBit``\ s with bit
-offsets into wire (represented by its unique ``IdString`` name) as the typical
-case. This is what makes DJB2 a local optimum. Additionally, the ADD version of
-DJB2 (like above but with addition instead of XOR) is used to this end for some
-types, abandoning the general pattern of folding values into a state value.
+interned ``IdString``\ s of incrementing indices. This is what makes DJB2 a
+local optimum. Similarly, ``SigBit``\ s are often keys in a hash map and represent
+a bit of a wire at an offset, and are hashed as incrementing indices by having
+each wire "reserve" a range of consecutive indices of a size corresponding
+to the wire width when it is created.
 
 Making a type hashable
 ~~~~~~~~~~~~~~~~~~~~~~
@@ -114,10 +114,12 @@ many RTLIL data structures like ``RTLIL::Wire`` carry their own unique index
 ``Hasher::hash_t hashidx_;``, there are specializations for ``hash_ops<Wire*>``
 and others in ``kernel/hashlib.h`` that actually dereference the pointers and
 call ``hash_into`` on the instances pointed to.
-The index comes from a counter owned by the ``RTLIL::Design`` the object
+The index comes from counters owned by the ``RTLIL::Design`` the object
 belongs to, so the hashes, and with them the iteration order of hashlib
 containers of RTLIL objects, only depend on the history of that design.
-``design -reset`` restarts the counter.
+``design -reset`` restarts the counters. ``RTLIL::Wire::hashidx_`` specifically
+is the start of a range of hashes for ``RTLIL::SigBit`` objects that index into
+the wire.
 
 ``hash_ops<T>`` is also specialized for simple compound types like
 ``std::pair<U>`` by calling hash_into in sequence on its members. For flexible
