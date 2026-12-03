@@ -268,7 +268,7 @@ void parse_blif(RTLIL::Design *design, std::istream &f, IdString dff_name, int a
 			    !strcmp(cmd, ".input_arrival") || !strcmp(cmd, ".default_input_arrival") || !strcmp(cmd, ".output_required") ||
 			    !strcmp(cmd, ".default_output_required") || !strcmp(cmd, ".input_drive") || !strcmp(cmd, ".default_input_drive") ||
 			    !strcmp(cmd, ".max_input_load") || !strcmp(cmd, ".default_max_input_load") || !strcmp(cmd, ".output_load") ||
-			    !strcmp(cmd, ".default_output_load"))
+			    !strcmp(cmd, ".default_output_load") || !strcmp(cmd, ".and_gate_delay"))
 			{
 				log_warning("Blif delay constraints (%s) are not supported.\n", cmd);
 				continue;
