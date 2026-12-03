@@ -812,6 +812,8 @@ size_t RTLIL::Design::gc_twines()
 	for (auto &sel : selection_stack)
 		root_selection(sel);
 
+	AST::attr_name_roots(this, root);
+
 	size_t erased = twines_.gc(live);
 
 	int64_t time_ns = PerformanceTimer::query() - start;
@@ -5699,10 +5701,10 @@ bool RTLIL::SigSpec::parse(RTLIL::SigSpec &sig, RTLIL::Module *module, std::stri
 
 		if (('0' <= netname[0] && netname[0] <= '9') || netname[0] == '\'') {
 			VERILOG_FRONTEND::ConstParser p{Location()};
-			auto ast = p.const2ast(netname);
-			if (ast == nullptr)
+			auto parsed = p.parse(netname);
+			if (!parsed)
 				return false;
-			sig.append(RTLIL::Const(ast->bits));
+			sig.append(RTLIL::Const(parsed->bits));
 			continue;
 		}
 

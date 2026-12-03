@@ -446,16 +446,23 @@ Frontend::~Frontend()
 
 void Frontend::execute(std::vector<std::string> args, RTLIL::Design *design)
 {
-	log_assert(next_args.empty());
-	do {
-		std::istream *f = NULL;
-		next_args.clear();
-		auto state = pre_execute();
-		execute(f, std::string(), args, design);
-		post_execute(state);
-		args = next_args;
-		delete f;
-	} while (!args.empty());
+	std::vector<std::string> outer_next_args = std::move(next_args);
+	try {
+		do {
+			std::istream *f = NULL;
+			next_args.clear();
+			auto state = pre_execute();
+			execute(f, std::string(), args, design);
+			post_execute(state);
+			args = std::move(next_args);
+			delete f;
+		} while (!args.empty());
+	}
+	catch (...) {
+		next_args = std::move(outer_next_args);
+		throw;
+	}
+	next_args = std::move(outer_next_args);
 }
 
 FILE *Frontend::current_script_file = NULL;
