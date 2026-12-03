@@ -12,6 +12,32 @@ performed, regardless of the actual architecture being used.
 .. seealso:: Advanced usage docs for
    :doc:`/using_yosys/synthesis/synth`
 
+.. tip::
+
+   Yosys commands, like `help`, are (usually) linked to their help text, try
+   clicking on it! Same goes for Yosys' built-in cells, like `$add`.
+
+   You can also type :cmd:fmt:`help <command>` in an interactive Yosys shell
+   session to get the same help text. That one was also a link! As is `help
+   $add`. Notice for that second one how the whole thing is a link? If the first
+   word is ``help`` then the whole thing should link to the help text for the
+   command or cell mentioned.
+
+..
+   If you're reading this it's probably because because you're reading the .rst
+   source file. In that case, you're limited to calling ``help <thing>``
+   yourself.
+
+   If something is in single backticks, like `help`, then it will generally be
+   resolving either to :cmd:ref:`help` (a link to the command help),
+   :cell:ref:`$add` (a link to the cell help), or falling back to
+   :yoscrypt:`some other thing` (a syntax highlighted Yosys script language
+   inline code block).
+
+   :cmd:fmt:`help <command>` is a newer format. The first word (`help` in this
+   case) is linked like a ``cmd:ref``, while the rest is a syntax highlighted
+   ``yoscrypt`` block.
+
 Demo design
 ~~~~~~~~~~~
 
