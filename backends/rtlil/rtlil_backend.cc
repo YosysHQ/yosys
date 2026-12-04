@@ -492,6 +492,9 @@ void RTLIL_BACKEND::dump_design(std::ostream &f, RTLIL::Design *design, bool onl
 			}
 		}
 	}
+	if (!only_selected && mode != DumpMode::Readable)
+		for (IdString ref : TwinePoolIo::live_refs(design->twines()))
+			used_twines.insert(ref);
 
 	if (!only_selected || flag_m) {
 		if (only_selected)

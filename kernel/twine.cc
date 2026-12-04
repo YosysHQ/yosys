@@ -340,6 +340,10 @@ IdString TwinePool::add(std::string_view s) {
 	return stamp(intern(TwineNode::NO_PREFIX, content).tag(is_public));
 }
 
+std::vector<IdString> TwinePoolIo::live_refs(const TwinePool &pool) {
+	return pool.live_refs();
+}
+
 IdString TwinePool::copy_from(const TwinePool& src, IdString ref) {
 	ensure_autoidx(src.autoidx());
 	IdString found = find_from(src, ref);

@@ -17,6 +17,14 @@ bool HashConsPool<Derived, Node, Ref>::is_live(Ref ref) const {
 }
 
 template<typename Derived, typename Node, typename Ref>
+std::vector<Ref> HashConsPool<Derived, Node, Ref>::live_refs() const {
+	std::vector<Ref> out;
+	for (Ref ref : refs(false))
+		out.push_back(ref);
+	return out;
+}
+
+template<typename Derived, typename Node, typename Ref>
 void HashConsPool<Derived, Node, Ref>::check_ready() {}
 
 template<typename Derived, typename Node, typename Ref>

@@ -36,6 +36,7 @@ protected:
 	template<typename Eq>
 	Ref find_hashed(uint64_t hash, Eq&& eq) const;
 	Ref add_inner(Node t);
+	std::vector<Ref> live_refs() const;
 
 	template<typename Roots>
 	size_t gc(const Roots& roots);
