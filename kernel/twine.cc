@@ -200,9 +200,14 @@ const TwineNode& TwinePool::operator[](IdString ref) const {
 }
 
 size_t TwinePool::gc(pool<IdString>& roots) {
-	for (auto &it : auto_prefixes)
-		roots.insert(it.second);
-	return HashConsPool::gc(roots);
+	size_t erased = HashConsPool::gc(roots);
+	std::vector<const std::string *> dead;
+	for (auto &[prefix, ref] : auto_prefixes)
+		if (!is_live(ref))
+			dead.push_back(prefix);
+	for (const std::string *prefix : dead)
+		auto_prefixes.erase(prefix);
+	return erased;
 }
 
 const TwineNode& TwinePool::static_node(size_t idx) { return StaticTwines::node(idx); }
