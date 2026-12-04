@@ -1,0 +1,22 @@
+read_verilog << EOT
+module top (input [2:0] s, output reg o);
+    always @* begin
+        case (s)
+            2'b11 + 2'b01: o = 1'b1;
+            default:       o = 1'b0;
+        endcase
+    end
+endmodule
+
+module ref (input [2:0] s, output reg o);
+    always @* begin
+        case (s)
+            3'd4:    o = 1'b1;
+            default: o = 1'b0;
+        endcase
+    end
+endmodule
+EOT
+proc
+miter -equiv -flatten -make_assert top ref miter
+sat -verify -prove-asserts -show-ports miter
