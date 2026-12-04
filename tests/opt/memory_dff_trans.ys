@@ -872,3 +872,90 @@ select -assert-count 1 t:$memwr_v2
 select -assert-count 1 t:$memrd_v2 r:TRANSPARENCY_MASK=1'b1 r:COLLISION_X_MASK=1'b0 %i %i
 
 design -reset
+
+# Test cases for $bmux in read and write data
+
+read_verilog -icells << EOT
+
+module top(
+	input clk,
+	input [3:0] addr,
+	input [1:0] wr,
+	input [3:0] wd0, wd1,
+	output reg [3:0] rd,
+);
+
+reg [3:0] mem[0:15];
+wire [3:0] raw = mem[addr];
+wire [3:0] selected;
+
+\$bmux #(.WIDTH(4), .S_WIDTH(2)) mux (.A({wd1, 4'bxxxx, raw, wd0}), .S(wr), .Y(selected));
+
+always @(posedge clk) begin
+	if (wr == 2'b00)
+		mem[addr] <= wd0;
+	if (wr == 2'b11)
+		mem[addr] <= wd1;
+	rd <= selected;
+end
+
+endmodule
+
+EOT
+
+hierarchy -auto-top
+proc
+opt_dff
+opt_clean
+memory_dff
+memory_collect
+select -assert-count 1 t:$mem_v2
+select -assert-count 1 t:$mem_v2 r:RD_CLK_ENABLE=1'b1 r:RD_TRANSPARENCY_MASK=2'b11 r:RD_COLLISION_X_MASK=2'b00 %i %i %i
+
+design -reset
+
+read_verilog -icells << EOT
+
+module top(
+	input clk,
+	input [3:0] addr,
+	input we, vary,
+	input [3:0] wd,
+	output reg [19:0] rd,
+);
+
+genvar i;
+for (i = 0; i < 5; i = i + 1) begin : backward
+	localparam [1:0] WORD = i == 4 ? 2'd3 : i;
+	reg [3:0] mem[0:15];
+	wire [1:0] sel = i == 4 ? {we, vary} : WORD ^ {2{!we}};
+	wire [15:0] words = {WORD == 3 ? wd : 4'd0, WORD == 2 ? wd : 4'd0, WORD == 1 ? wd : 4'd0, WORD == 0 ? wd : 4'd0};
+	wire [3:0] masked;
+
+	\$bmux #(.WIDTH(4), .S_WIDTH(2)) mux (.A(words), .S(sel), .Y(masked));
+
+	always @(posedge clk) begin
+		if (we) begin
+			mem[addr] <= masked;
+			rd[i*4 +: 4] <= wd;
+		end else begin
+			rd[i*4 +: 4] <= mem[addr];
+		end
+	end
+end
+
+endmodule
+
+EOT
+
+hierarchy -auto-top
+proc
+opt_dff
+opt_clean
+memory_dff
+memory_collect
+select -assert-count 5 t:$mem_v2
+select -assert-count 4 t:$mem_v2 r:RD_CLK_ENABLE=1'b1 r:RD_TRANSPARENCY_MASK=1'b1 %i %i
+select -assert-count 1 t:$mem_v2 r:RD_CLK_ENABLE=1'b0 r:RD_TRANSPARENCY_MASK=1'b0 %i %i
+
+design -reset
