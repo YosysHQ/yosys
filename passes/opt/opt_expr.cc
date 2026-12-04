@@ -1967,6 +1967,7 @@ skip_identity:
 				bool last = cur == GetSize(sig_y);
 
 				RTLIL::Cell *c = module->addCell(NEW_ID, cell->type);
+				c->set_src_attribute(cell->get_src_attribute());
 				c->setPort(ID::A, sig_a.extract(prev, sz));
 				c->setPort(ID::B, sig_b.extract(prev, sz));
 				c->setPort(ID::BI, sig_bi);
