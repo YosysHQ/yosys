@@ -35,3 +35,10 @@ read_verilog ../common/memory_attributes/attributes_test.v
 synth_xilinx -top distributed_ram_manual -noiopad
 cd distributed_ram_manual # Constrain all select calls below inside the top module
 select -assert-count 1 t:RAMB18E1
+
+# Set ram_style ultra to blockram memory; 7-series has no huge RAM, so this is an error
+design -reset
+read_verilog ../common/memory_attributes/attributes_test.v
+setattr -set ram_style "ultra" block_ram/m:*
+logger -expect error "memory block_ram\.memory: attribute 'ram_style = ultra' forces mapping to huge RAM, but the library has no RAM of that kind" 1
+synth_xilinx -top block_ram -noiopad
