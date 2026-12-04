@@ -344,6 +344,21 @@ std::vector<IdString> TwinePoolIo::live_refs(const TwinePool &pool) {
 	return pool.live_refs();
 }
 
+bool TwinePoolIo::can_place(const TwinePool &pool, IdString at) {
+	return at.untag().raw() <= IdString::MAX_INDEX && !pool.is_live(at);
+}
+
+IdString TwinePoolIo::place(TwinePool &pool, IdString at, IdString prefix, std::string_view text) {
+	log_assert(!Multithreading::active());
+	uint32_t prefix_raw = prefix.empty() ? TwineNode::NO_PREFIX : (uint32_t)prefix.untag().raw();
+	pool.place_inner(at.untag(), TwineNode{prefix_raw, text, pool.content_hash(prefix_raw, text)});
+	return pool.stamp(at.untag());
+}
+
+void TwinePoolIo::finish_placement(TwinePool &pool) {
+	pool.rebuild_index();
+}
+
 IdString TwinePool::copy_from(const TwinePool& src, IdString ref) {
 	ensure_autoidx(src.autoidx());
 	IdString found = find_from(src, ref);

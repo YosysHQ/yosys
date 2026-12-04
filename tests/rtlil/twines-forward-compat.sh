@@ -40,3 +40,31 @@ grep -q '# \\everything.sub' temp/stale-dynamic-out.il
 
 ${YOSYS} -p "read_rtlil temp/moved-static.il; write_rtlil temp/roundtrip.il"
 grep -q 'root .* "A"' temp/roundtrip.il
+
+cat > temp/split-static.il <<EOF
+autoidx 1
+metadata
+  twines
+    root 5000 "\$an"
+    suffix 5001 5000 "d"
+  end
+end
+module \\top
+  wire input 1 \\a
+  wire input 2 \\b
+  wire output 3 \\y
+  cell \$priv@5001 \\c
+    parameter \\A_SIGNED 0
+    parameter \\A_WIDTH 1
+    parameter \\B_SIGNED 0
+    parameter \\B_WIDTH 1
+    parameter \\Y_WIDTH 1
+    connect \\A \\a
+    connect \\B \\b
+    connect \\Y \\y
+  end
+end
+EOF
+
+${YOSYS} -p "read_rtlil temp/split-static.il; write_rtlil temp/split-static-out.il"
+grep -q 'cell \$and \\c' temp/split-static-out.il

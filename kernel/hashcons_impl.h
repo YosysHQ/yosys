@@ -216,6 +216,15 @@ Ref HashConsPool<Derived, Node, Ref>::add_inner(Node t) {
 }
 
 template<typename Derived, typename Node, typename Ref>
+void HashConsPool<Derived, Node, Ref>::place_inner(Ref ref, Node t) {
+	log_assert(!is_live(ref));
+	size_t slot = ref.untag().raw() - Derived::STATIC_COUNT;
+	if (slot >= backing.size())
+		backing.resize(slot + 1);
+	backing[slot] = std::move(t);
+}
+
+template<typename Derived, typename Node, typename Ref>
 template<typename Roots>
 size_t HashConsPool<Derived, Node, Ref>::gc(const Roots& roots) {
 	pool<Ref> live;
