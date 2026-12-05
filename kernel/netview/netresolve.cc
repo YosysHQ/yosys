@@ -83,6 +83,8 @@ void detail::Resolver::addHit(const AnchorHit &hit)
 	place_by_cell_.insert({{hit.scope, hit.cell}, hit.anchor});
 	if (hit.anchor->role != Anchor::Role::Scope) {
 		hits_by_ref_role_.add({hit.anchor->ref_index, hit.anchor->role}, hit);
+		if (hit.anchor->role == Anchor::Role::CutPin)
+			cut_pin_hits_by_inst_.add({hit.anchor->ref_index, view_.instance(hit.cell, hit.scope)}, hit);
 		return;
 	}
 	const Netlist::Instance *inst = view_.instance(hit.cell, hit.scope);
@@ -469,10 +471,40 @@ detail::PinList detail::Resolver::cutPins(const AnchorHit &hit, WalkReach reach)
 	walk.passed.insert({hit.scope, hit.cell, 0});
 	if (!addCutPins(hit.scope, detail::cutBit(hit.cell), target, walk))
 		walk.pins.clear();
+	else if (reach == WalkReach::CutSide)
+		walk.pins = ownPins(hit, walk);
 	bool wants_loads_behind = reach == WalkReach::AllLoads && cut_on_a;
 	if (wants_loads_behind && walk.pins.empty())
 		walk.pins = loadsBehind(hit); // cell became a wire
 	return detail::uniqueSorted(walk.pins);
+}
+
+// Anchored pins on the cut wire, else all of them
+detail::PinList detail::Resolver::ownPins(const AnchorHit &hit, const CutWalk &walk)
+{
+	PinList own;
+	for (const Netlist::Pin *pin : walk.pins) {
+		if (isOwnPin(hit.anchor->ref_index, pin))
+			own.push_back(pin);
+	}
+	if (!own.empty())
+		return own;
+	if (walk.skipped_reader && !hit.anchor->hier)
+		return {};
+	return walk.pins;
+}
+
+// A driver survives a retype, a load does not
+bool detail::Resolver::isOwnPin(uint32_t ref_index, const Netlist::Pin *pin)
+{
+	for (const AnchorHit &hit : cut_pin_hits_by_inst_.get({ref_index, pin->inst})) {
+		const Netlist::Pin *anchored = detail::findPortPin(pin->inst, *hit.anchor);
+		if (pin->isDriver() && (anchored == nullptr || anchored == pin))
+			return true;
+		if (anchored == pin && pin->inst->type->name == hit.anchor->type)
+			return true;
+	}
+	return false;
 }
 
 const ModWalker &detail::Resolver::walkerOf(RTLIL::Module *module)
@@ -510,8 +542,10 @@ bool detail::Resolver::passPorts(const Netlist::Instance *scope, RTLIL::SigBit r
 	// submod can move a barrier into a scope below its driver
 	bool driver_above = !to_loads && !scope->isTop();
 	bool leaves_scope = to_loads ? on_output : on_input;
-	if (!all_loads && !driver_above && leaves_scope)
-		return false;
+	if (!all_loads && !driver_above && leaves_scope) {
+		// Second driver fails, outside loads are not ours
+		return to_loads;
+	}
 	if (all_loads && on_output && !addPinsAbove(scope, root, WalkTarget::Loads, walk))
 		return false;
 	if (driver_above && on_input)
@@ -521,25 +555,41 @@ bool detail::Resolver::passPorts(const Netlist::Instance *scope, RTLIL::SigBit r
 
 bool detail::Resolver::addUserPins(const Netlist::Instance *scope, const PortBit &at, WalkTarget target, CutWalk &walk)
 {
+	const Netlist::Instance *inst = view_.instance(at.cell, scope);
+	if (inst != nullptr && walk.exit_ports.count({inst, at.port, at.offset}))
+		return true;
+	// A reader is no driver
+	if (target == WalkTarget::Drivers && isReader(inst, at)) {
+		walk.skipped_reader = true;
+		return true;
+	}
 	if (at.cell->type == ID($barrier))
 		return passBarrier(scope, at, target, walk);
 	if (at.cell->type == ID($input_port))
 		return true;
-	const Netlist::Instance *inst = view_.instance(at.cell, scope);
 	if (inst == nullptr)
 		return false;
-	if (walk.exit_ports.count({inst, at.port, at.offset}))
-		return true;
-	if (!inst->isLeaf() && !walk.stop_at_scope)
-		return addPinsBelow(inst, at, target, walk);
 	std::string port_name = RTLIL::PooledName(at.cell->module, at.port).unescape();
 	const Netlist::Pin *pin = inst->findPin(port_name, at.offset);
+	if (!inst->isLeaf() && !walk.stop_at_scope)
+		return addPinsBelow(inst, at, target, walk);
 	if (pin == nullptr)
 		return false;
 	if (inst->isLeaf())
 		return addLeafPin(pin, at, target, walk);
 	walk.pins.push_back(pin);
 	return true;
+}
+
+// Barrier A or a view input pin
+bool detail::Resolver::isReader(const Netlist::Instance *inst, const PortBit &at) const
+{
+	if (at.cell->type == ID($barrier))
+		return at.port == ID::A;
+	if (inst == nullptr)
+		return false;
+	const Netlist::Pin *pin = inst->findPin(RTLIL::PooledName(at.cell->module, at.port).unescape(), at.offset);
+	return pin != nullptr && pin->dir() == RTLIL::PD_INPUT;
 }
 
 bool detail::Resolver::passBarrier(const Netlist::Instance *scope, const PortBit &at, WalkTarget target, CutWalk &walk)
@@ -559,9 +609,6 @@ bool detail::Resolver::passBarrier(const Netlist::Instance *scope, const PortBit
 bool detail::Resolver::addLeafPin(const Netlist::Pin *pin, const PortBit &at, WalkTarget target, CutWalk &walk)
 {
 	bool to_loads = target == WalkTarget::Loads;
-	bool is_reader_of_old_output = walk.reach == WalkReach::AllLoads && !to_loads && !pin->isDriver();
-	if (is_reader_of_old_output)
-		return true; // new logic can read the old output on its cut wire
 	if (pin->dir() != RTLIL::PD_INOUT && pin->isDriver() == to_loads)
 		return false;
 	bool is_buffer_before_loads = to_loads && pin->inst->type->is_buffer;
@@ -610,7 +657,7 @@ bool detail::Resolver::addPinsAbove(const Netlist::Instance *scope, RTLIL::SigBi
 	return true;
 }
 
-// submod puts a driver behind an output, AllLoads also takes the readers of the old output and passes other ports
+// submod can put a driver behind an output
 bool detail::Resolver::addPinsBelow(const Netlist::Instance *inst, const PortBit &at, WalkTarget target, CutWalk &walk)
 {
 	bool all_loads = walk.reach == WalkReach::AllLoads;

@@ -35,7 +35,7 @@ class NetViewTest : public ::testing::Test
 		d = new Design;
 
 		inv = addInv(d, "\\INV");
-		inv2 = addInv(d, "\\INV2"); // unused
+		inv2 = addInv(d, "\\INV2"); // a retype target
 
 		sub = d->addModule("\\sub");
 		a = sub->addWire(ID(a));

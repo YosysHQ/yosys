@@ -209,8 +209,10 @@ void detail::CheckpointWriter::anchorPin(const Netlist::Pin *pin, uint32_t ref_i
 		return;
 	if (cut && pin->isDriver())
 		protectDriver(pin, ref_index);
-	if (cut)
+	if (cut) {
 		anchor.role = Anchor::Role::CutPin;
+		anchor.type = inst->type->name;
+	}
 	anchorIn(inst, inst->cell, anchor);
 }
 

@@ -7,6 +7,14 @@ YOSYS_NAMESPACE_BEGIN
 
 void NetTracker::unprotect(RTLIL::Design *design)
 {
+	// The view sigmap tells which wire names each net
+	dict<RTLIL::Module *, SigMap> view_sigmaps;
+	for (RTLIL::Module *module : design->modules()) {
+		SigMap &view = view_sigmaps[module];
+		view.set(module);
+		detail::addConnectAliases(module, view);
+		detail::addBarrierAliases(module, view);
+	}
 	RTLIL::Selection selected = RTLIL::Selection::EmptySelection(design);
 	for (const auto &[module, barriers] : detail::barriersByModule(design)) {
 		for (RTLIL::Cell *barrier : barriers)
@@ -17,6 +25,8 @@ void NetTracker::unprotect(RTLIL::Design *design)
 	detail::removeOwnedKeeps(design);
 	RTLIL::IdString cut = design->twines().find(detail::cut_attr);
 	for (RTLIL::Module *module : design->modules()) {
+		if (module->processes.empty())
+			detail::removeCutWires(module, cut, view_sigmaps.at(module)); // A process can read it
 		for (RTLIL::Wire *wire : module->wires())
 			wire->attributes.erase(cut);
 	}
@@ -82,6 +92,13 @@ void detail::CheckpointWriter::countCutUsers(RTLIL::Module *module)
 				if (cut_bit_by_root.count(bit))
 					cut_users_[cut_bit_by_root.at(bit)]++;
 			}
+		}
+	}
+	// Users outside, see passPorts
+	for (RTLIL::IdString port : module->ports) {
+		for (const RTLIL::SigBit &bit : sigmap(module->wire(port))) {
+			if (cut_bit_by_root.count(bit))
+				cut_users_[cut_bit_by_root.at(bit)]++;
 		}
 	}
 }
@@ -234,20 +251,114 @@ void detail::passConstants(RTLIL::Module *module, std::vector<RTLIL::Cell *> bar
 		}
 		barriers = left;
 	}
-	detail::setConstantLoads(module, sigmap, constant_by_root);
+	detail::setPortBitsByRoot(module, sigmap, constant_by_root);
+}
+
+// Join cut bits so no cut wire names a net
+void detail::removeCutWires(RTLIL::Module *module, RTLIL::IdString cut, const SigMap &view)
+{
+	dict<RTLIL::SigBit, RTLIL::SigBit> kept_by_cut;
+	for (bool only_view_roots : {true, false}) {
+		while (detail::joinCutBits(module, cut, view, only_view_roots, kept_by_cut)) {
+		}
+	}
+	pool<RTLIL::Wire *> removed;
+	for (auto &[bit, kept] : kept_by_cut) {
+		kept = detail::keptBit(kept, kept_by_cut);
+		if (bit.wire->width == 1)
+			removed.insert(bit.wire);
+	}
+	detail::moveConnections(module, kept_by_cut);
+	detail::moveCutInits(module, kept_by_cut);
+	// A joined bit is its own root now
+	detail::setPortBitsByRoot(module, SigMap(module), kept_by_cut);
+	module->remove(removed);
+}
+
+// True when it joined a real wire or the view root
+bool detail::joinCutBits(RTLIL::Module *module, RTLIL::IdString cut, const SigMap &view, bool only_view_roots,
+			 dict<RTLIL::SigBit, RTLIL::SigBit> &kept_by_cut)
+{
+	bool joined = false;
+	for (const auto &[lhs, rhs] : module->connections()) {
+		for (int b = 0; b < GetSize(lhs); b++) {
+			for (auto [bit, beside] : {std::pair(lhs[b], rhs[b]), std::pair(rhs[b], lhs[b])}) {
+				bool is_free = detail::isCutBit(bit, cut) && !kept_by_cut.count(bit);
+				RTLIL::SigBit kept = detail::keptBit(beside, kept_by_cut);
+				bool is_view_root = view(kept) == kept;
+				// A cut view root keeps the name
+				bool keeps_name = !detail::isCutBit(kept, cut) || (is_view_root && kept != bit);
+				if (!is_free || !keeps_name || (only_view_roots && !is_view_root))
+					continue;
+				kept_by_cut[bit] = beside;
+				joined = true;
+			}
+		}
+	}
+	return joined;
+}
+
+bool detail::isCutBit(RTLIL::SigBit bit, RTLIL::IdString cut)
+{
+	return bit.wire != nullptr && bit.wire->port_id == 0 && bit.wire->get_bool_attribute(cut);
+}
+
+RTLIL::SigBit detail::keptBit(RTLIL::SigBit bit, const dict<RTLIL::SigBit, RTLIL::SigBit> &kept_by_cut)
+{
+	while (kept_by_cut.count(bit))
+		bit = kept_by_cut.at(bit);
+	return bit;
+}
+
+// Moved bits take their signal, self and constant joins go
+void detail::moveConnections(RTLIL::Module *module, const dict<RTLIL::SigBit, RTLIL::SigBit> &signal_by_moved_bit)
+{
+	if (signal_by_moved_bit.empty())
+		return;
+	std::vector<RTLIL::SigSig> connections;
+	for (const auto &[lhs, rhs] : module->connections()) {
+		RTLIL::SigSpec new_lhs, new_rhs;
+		for (int b = 0; b < GetSize(lhs); b++) {
+			RTLIL::SigBit left = signal_by_moved_bit.at(lhs[b], lhs[b]);
+			RTLIL::SigBit right = signal_by_moved_bit.at(rhs[b], rhs[b]);
+			if (left.wire == nullptr)
+				std::swap(left, right); // Constant drives the wire
+			if (left == right || left.wire == nullptr)
+				continue;
+			new_lhs.append(left);
+			new_rhs.append(right);
+		}
+		if (!new_lhs.empty())
+			connections.emplace_back(new_lhs, new_rhs);
+	}
+	module->new_connections(connections);
+}
+
+// moveInitsBack only crosses one barrier
+void detail::moveCutInits(RTLIL::Module *module, const dict<RTLIL::SigBit, RTLIL::SigBit> &signal_by_moved_bit)
+{
+	SigMap sigmap(module);
+	FfInitVals initvals(&sigmap, module);
+	for (const auto &[cut, signal] : signal_by_moved_bit) {
+		RTLIL::State init = initvals(cut);
+		if (init == RTLIL::State::Sx || signal.wire == nullptr)
+			continue;
+		initvals.remove_init(cut);
+		initvals.set_init(signal, init);
+	}
 }
 
 // sigmap is of the module before the barriers passed
-void detail::setConstantLoads(RTLIL::Module *module, const SigMap &sigmap, const dict<RTLIL::SigBit, RTLIL::SigBit> &constant_by_root)
+void detail::setPortBitsByRoot(RTLIL::Module *module, const SigMap &sigmap, const dict<RTLIL::SigBit, RTLIL::SigBit> &bit_by_root)
 {
-	if (constant_by_root.empty())
+	if (bit_by_root.empty())
 		return;
 	std::vector<std::tuple<RTLIL::Cell *, RTLIL::IdString, RTLIL::SigSpec>> new_ports;
 	for (RTLIL::Cell *cell : module->cells()) {
 		for (const auto &[port, sig] : cell->connections()) {
 			RTLIL::SigSpec new_sig = sig;
 			for (RTLIL::SigBit &bit : new_sig)
-				bit = constant_by_root.at(sigmap(bit), bit);
+				bit = bit_by_root.at(sigmap(bit), bit);
 			if (new_sig != sig)
 				new_ports.emplace_back(cell, port, new_sig);
 		}

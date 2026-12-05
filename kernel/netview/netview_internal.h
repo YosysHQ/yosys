@@ -42,8 +42,10 @@ using NetNameRank = std::tuple<bool, bool, std::string, int>;
 NetNameRank netNameRank(const RTLIL::SigBit &bit);
 constexpr std::string_view owned_marker_prefix = "\\netview_"; // netview_<attr> marks an attr the tracker set
 constexpr std::string_view cut_attr = "\\netview_cut";
+bool cutOnA(const RTLIL::Cell *barrier);
 std::string ownedMarkerName(RTLIL::Design *design, RTLIL::IdString attr);
 void addConnectAliases(RTLIL::Module *module, SigMap &sigmap);
+void addBarrierAliases(RTLIL::Module *module, SigMap &sigmap);
 Netlist::NetList connectedNets(const Netlist::Net *net);
 
 using BodyKeys = dict<RTLIL::IdString, uint64_t>; // by module name
@@ -66,7 +68,6 @@ private:
 	Netlist::Pin *newPin(Netlist::Instance *inst, uint32_t port_index, int bit, Netlist::Net *net);
 	void nameNets(Netlist::Instance *scope);
 	SigMap &sigmapFor(RTLIL::Module *module);
-	void addBarrierAliases(RTLIL::Module *module, SigMap &sigmap) const;
 	void setNameBit(Netlist::Net *net, const RTLIL::SigBit &bit);
 	Netlist::Net *findOrMakeNet(Netlist::Instance *scope, const RTLIL::SigBit &bit);
 	NetView &view_;

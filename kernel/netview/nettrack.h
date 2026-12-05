@@ -46,7 +46,7 @@ struct NetTracker final {
 	// refs of the checkpoint in the same order, can rerun
 	// two moved cells that fit one ref lose it, a copy can get the ref of a deleted cell
 	void resolve(const NetView &view, const std::vector<TrackedRef *> &refs);
-	// removes barriers and keeps, the anchors stay, a later checkpoint puts them back
+	// removes barriers, cut wires and keeps, the anchors stay
 	void unprotect(RTLIL::Design *design);
 private:
 	std::unique_ptr<detail::TrackData> data_;

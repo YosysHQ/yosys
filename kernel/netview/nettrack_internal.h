@@ -59,6 +59,7 @@ struct Anchor {
 	int hdl_index = 0; // declared index of the pin bit
 	int net_place = 0; // Net only, index of its NetPlace
 	bool hier = false; // Barrier of a hierarchical pin
+	std::string type = {}; // CutPin only, techmap can change it
 };
 using AnchorList = std::vector<Anchor>;
 
@@ -136,6 +137,7 @@ struct CutWalk {
 	pool<BitInScope> seen;
 	pool<ScopePortBit> exit_ports; // walk went up through them
 	PinList pins;
+	bool skipped_reader = false; // a reader on the cut wire of a driver, see ownPins
 };
 
 struct AnchorHit {
@@ -178,11 +180,14 @@ private:
 	PinList resolvePin(uint32_t ref_index);
 	PinList hitPins(uint32_t ref_index, Anchor::Role role);
 	PinList cutPins(const AnchorHit &hit, WalkReach reach = WalkReach::CutSide);
+	PinList ownPins(const AnchorHit &hit, const CutWalk &walk);
+	bool isOwnPin(uint32_t ref_index, const Netlist::Pin *pin);
 	const ModWalker &walkerOf(RTLIL::Module *module);
 	// walk along a cut wire, false when the ref is lost
 	bool addCutPins(const Netlist::Instance *scope, RTLIL::SigBit bit, WalkTarget target, CutWalk &walk);
 	bool passPorts(const Netlist::Instance *scope, RTLIL::SigBit root, WalkTarget target, CutWalk &walk);
 	bool addUserPins(const Netlist::Instance *scope, const PortBit &at, WalkTarget target, CutWalk &walk);
+	bool isReader(const Netlist::Instance *inst, const PortBit &at) const;
 	bool passBarrier(const Netlist::Instance *scope, const PortBit &at, WalkTarget target, CutWalk &walk);
 	bool addLeafPin(const Netlist::Pin *pin, const PortBit &at, WalkTarget target, CutWalk &walk);
 	bool passCell(const Netlist::Instance *scope, const PortBit &at, WalkTarget target, CutWalk &walk);
@@ -203,6 +208,7 @@ private:
 	const NetView &view_;
 	const TrackData &data_;
 	ListMap<std::pair<uint32_t, Anchor::Role>, AnchorHit> hits_by_ref_role_;
+	ListMap<std::pair<uint32_t, const Netlist::Instance *>, AnchorHit> cut_pin_hits_by_inst_; // CutPin hits, see isOwnPin
 	ListMap<const Anchor *, AnchorHit> candidates_;
 	pool<const Anchor *> anchors_with_hit_;
 	dict<MovedCell, int> moved_cell_count_;                   // cells not at an old place
@@ -233,11 +239,17 @@ bool isAllBetween(const InstanceList &cells, const InstanceList &between);
 
 void setOwnedAttribute(RTLIL::Design *design, RTLIL::AttrObject *object, RTLIL::IdString attr);
 void removeOwnedKeeps(RTLIL::Design *design);
-bool cutOnA(const RTLIL::Cell *barrier);
 RTLIL::SigBit cutBit(const RTLIL::Cell *barrier);
 dict<RTLIL::Module *, std::vector<RTLIL::Cell *>> barriersByModule(RTLIL::Design *design);
 void passConstants(RTLIL::Module *module, std::vector<RTLIL::Cell *> barriers);
-void setConstantLoads(RTLIL::Module *module, const SigMap &sigmap, const dict<RTLIL::SigBit, RTLIL::SigBit> &constant_by_root);
+void setPortBitsByRoot(RTLIL::Module *module, const SigMap &sigmap, const dict<RTLIL::SigBit, RTLIL::SigBit> &bit_by_root);
+void removeCutWires(RTLIL::Module *module, RTLIL::IdString cut, const SigMap &view);
+bool joinCutBits(RTLIL::Module *module, RTLIL::IdString cut, const SigMap &view, bool only_view_roots,
+		 dict<RTLIL::SigBit, RTLIL::SigBit> &kept_by_cut);
+bool isCutBit(RTLIL::SigBit bit, RTLIL::IdString cut);
+RTLIL::SigBit keptBit(RTLIL::SigBit bit, const dict<RTLIL::SigBit, RTLIL::SigBit> &kept_by_cut);
+void moveConnections(RTLIL::Module *module, const dict<RTLIL::SigBit, RTLIL::SigBit> &signal_by_moved_bit);
+void moveCutInits(RTLIL::Module *module, const dict<RTLIL::SigBit, RTLIL::SigBit> &signal_by_moved_bit);
 void moveInitsBack(RTLIL::Module *module, const std::vector<RTLIL::Cell *> &barriers);
 std::vector<RTLIL::Cell *> trackedCells(RTLIL::Design *design);
 const Netlist::Pin *findPortPin(const Netlist::Instance *inst, const Anchor &anchor);

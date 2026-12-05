@@ -138,8 +138,9 @@ Netlist::Pin *detail::ViewBuilder::newPin(Netlist::Instance *inst, uint32_t port
 void detail::ViewBuilder::nameNets(Netlist::Instance *scope)
 {
 	SigMap &sigmap = sigmapFor(scope->module);
+	RTLIL::IdString cut = scope->module->design->twines().find(detail::cut_attr);
 	for (RTLIL::Wire *wire : scope->module->wires()) {
-		if (!wire->name.isPublic())
+		if (!wire->name.isPublic() || wire->get_bool_attribute(cut))
 			continue;
 		for (int b = 0; b < wire->width; b++) {
 			RTLIL::SigBit bit(wire, b);
@@ -160,13 +161,13 @@ SigMap &detail::ViewBuilder::sigmapFor(RTLIL::Module *module)
 	auto [it, added] = sigmaps_.try_emplace(module, module);
 	if (added) {
 		detail::addConnectAliases(module, it->second);
-		addBarrierAliases(module, it->second);
+		detail::addBarrierAliases(module, it->second);
 	}
 	return it->second;
 }
 
 // SigMap add(from, to) keeps the root of to, a constant is always the root
-void detail::ViewBuilder::addBarrierAliases(RTLIL::Module *module, SigMap &sigmap) const
+void detail::addBarrierAliases(RTLIL::Module *module, SigMap &sigmap)
 {
 	RTLIL::IdString cut = module->design->twines().find(detail::cut_attr);
 	for (RTLIL::Cell *cell : module->cells()) {
@@ -178,11 +179,13 @@ void detail::ViewBuilder::addBarrierAliases(RTLIL::Module *module, SigMap &sigma
 			RTLIL::SigBit a_root = sigmap(a[b]);
 			bool a_is_const_01 = a_root == RTLIL::State::S0 || a_root == RTLIL::State::S1;
 			bool a_has_net = a_root.wire != nullptr || a_is_const_01;
-			if (sigmap(y[b]).wire == nullptr || !a_has_net)
+			RTLIL::SigBit y_root = sigmap(y[b]);
+			if (y_root.wire == nullptr || !a_has_net)
 				continue;
-			// root is A, or Y when only A is a cut wire, a cut wire never names a net
-			bool a_is_cut = a[b].wire != nullptr && a[b].wire->get_bool_attribute(cut);
-			if (a_is_cut && !y[b].wire->get_bool_attribute(cut))
+			// Cut wires never name a net, a new driver cut keeps the name
+			bool a_root_is_cut = a_root.wire != nullptr && a_root.wire->get_bool_attribute(cut);
+			bool y_root_is_cut = y_root.wire->get_bool_attribute(cut);
+			if (a_root_is_cut && (!y_root_is_cut || detail::cutOnA(cell)))
 				sigmap.add(a[b], y[b]);
 			else
 				sigmap.add(y[b], a[b]);

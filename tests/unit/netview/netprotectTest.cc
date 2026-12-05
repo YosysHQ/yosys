@@ -584,20 +584,184 @@ TEST_F(NetProtectTest, topPortByNameNextToAPortById)
 	EXPECT_EQ(sortedPins(ports.pins), sortedPins(expected));
 }
 
-// a pass puts a load on the cut wire of a driver, the old pin is the loads behind its barrier
-TEST_F(NetProtectTest, loadOnADriverCutWireGivesTheLoadsBehind)
+// New reader on the cut wire keeps the driver pin
+TEST_F(NetProtectTest, readerOnADriverCutWireKeepsTheDriverPin)
+{
+	TrackedView t(d);
+	TrackedRef ref = pinRef({t.child(u_inv0)->pins[1]});
+	TrackedRef scope_ref = pinRef({t.child(u_sub)->findPin("y", 0)});
+	t.checkpoint({&ref, &scope_ref});
+	top->addCell("\\reader", ID(INV))->setPort(ID(A), u_inv0->getPort(ID(Y)));
+	top->addCell("\\u_reader", "\\sub")->setPort(ID(a), u_inv0->getPort(ID(Y)));
+	top->addCell("\\u_reader2", "\\sub")->setPort(ID(a), u_sub->getPort(ID(y))[0]);
+	t.next({&ref, &scope_ref});
+	EXPECT_FALSE(ref.gone);
+	EXPECT_EQ(ref.pins, Pins{t.child(u_inv0)->pins[1]});
+	EXPECT_EQ(scope_ref.pins, Pins{t.child(u_sub)->findPin("y", 0)});
+}
+
+// Same with a retyped driver
+TEST_F(NetProtectTest, readerOnTheCutWireOfARetypedDriverKeepsTheDriverPin)
+{
+	IdString z = d->twines().add("\\Z");
+	Module *inv_z = d->addModule("\\INVZ");
+	inv_z->addWire(ID(A))->port_input = true;
+	inv_z->addWire(z)->port_output = true;
+	inv_z->fixup_ports();
+	inv_z->set_bool_attribute(ID::blackbox);
+	TrackedView t(d);
+	TrackedRef ref = pinRef({t.child(u_inv0)->pins[1]});
+	t.checkpoint({&ref});
+	SigSpec cut = u_inv0->getPort(ID(Y));
+	u_inv0->unsetPort(ID(Y));
+	u_inv0->setPort(z, cut);
+	u_inv0->type = inv_z->name;
+	top->addCell("\\reader", ID(INV))->setPort(ID(A), cut);
+	t.next({&ref});
+	EXPECT_EQ(ref.pins, Pins{t.child(u_inv0)->findPin("Z", 0)});
+}
+
+// New load on the cut wire of a load pin, ref stays on the old pin
+TEST_F(NetProtectTest, newLoadOnALoadCutWireIsNoPinOfTheRef)
+{
+	TrackedView t(d);
+	TrackedRef ref = pinRef({t.child(u_inv2)->pins[0]});
+	t.checkpoint({&ref});
+	top->addCell("\\other", ID(INV))->setPort(ID(A), u_inv2->getPort(ID(A)));
+	t.next({&ref});
+	EXPECT_EQ(ref.pins, Pins{t.child(u_inv2)->pins[0]});
+}
+
+// Cut wire with a public name from rename -enumerate names no net
+TEST_F(NetProtectTest, publicCutWireNamesNoNet)
 {
 	TrackedView t(d);
 	TrackedRef ref = pinRef({t.child(u_inv0)->pins[1]});
 	t.checkpoint({&ref});
-	Cell *merged = top->addCell("\\merged", ID(INV));
-	merged->setPort(ID(A), u_inv0->getPort(ID(Y)));
+	top->rename(u_inv0->getPort(ID(Y)).as_wire(), d->twines().add("\\_0_"));
+	NetView view(d);
+	EXPECT_EQ(topChild(view, u_inv0)->pins[1]->net->name.wire, "d0");
+}
+
+// unprotect undoes a cut wire chain, keeps the net name and init
+static void expectCutWireChainUnprotected(Design *d, Module *top, Cell *u_inv0, Cell *u_sub, bool sorted)
+{
+	ensurePasses();
+	Wire *hidden = top->addWire("$hidden");
+	hidden->attributes[ID::init] = State::S1;
+	u_inv0->setPort(ID(Y), hidden);
+	u_sub->setPort(ID(a), hidden);
+	TrackedView t(d);
+	TrackedRef ref = pinRef({t.child(u_inv0)->pins[1]});
+	t.checkpoint({&ref});
+	Cell *reader = top->addCell("\\reader", ID(INV));
+	reader->setPort(ID(A), u_inv0->getPort(ID(Y)));
+	t.next({&ref});
+	t.checkpoint({&ref});
+	Wire *copy = top->addWire("$copy");
+	top->connect(copy, u_inv0->getPort(ID(Y)));
+	// Sorted, only moveCutInits keeps the init
+	if (sorted)
+		top->sort();
+	t.tracker.unprotect(d);
+	top->check();
+	SigMap sigmap(top);
+	EXPECT_EQ(u_inv0->getPort(ID(Y)), SigSpec(hidden));
+	EXPECT_EQ(sigmap(reader->getPort(ID(A))), sigmap(hidden));
+	EXPECT_EQ(sigmap(copy), sigmap(hidden));
+	EXPECT_EQ(hidden->attributes[ID::init], Const(State::S1));
+	NetView view(d);
+	EXPECT_EQ(topChild(view, u_inv0)->pins[1]->net->name.wire, "$hidden");
+}
+
+TEST_F(NetProtectTest, unprotectPutsACutWireBackOnTheNet) { expectCutWireChainUnprotected(d, top, u_inv0, u_sub, false); }
+
+TEST_F(NetProtectTest, unprotectSortedPutsACutWireBackOnTheNet) { expectCutWireChainUnprotected(d, top, u_inv0, u_sub, true); }
+
+// Second barrier, net keeps its name
+TEST_F(NetProtectTest, chainOfCutWiresNamesNoNet)
+{
+	Wire *hidden = top->addWire("$hidden");
+	u_inv0->setPort(ID(Y), hidden);
+	u_sub->setPort(ID(a), hidden);
+	TrackedView t(d);
+	TrackedRef ref{.kind = TrackedRef::Kind::Net, .nets = {t.child(u_inv0)->pins[1]->net}};
+	t.checkpoint({&ref});
+	Cell *reader = top->addCell("\\reader", ID(INV));
+	reader->setPort(ID(A), u_inv0->getPort(ID(Y)));
+	t.next({&ref});
+	t.checkpoint({&ref});
+	top->sort(); // Older barrier first
+	NetView view(d);
+	EXPECT_EQ(topChild(view, u_inv0)->pins[1]->net->name.wire, "$hidden");
+	EXPECT_EQ(topChild(view, reader)->pins[0]->net->name.wire, "$hidden");
+}
+
+// New cut keeps the old cut wire name
+TEST_F(NetProtectTest, newDriverCutKeepsCutWireName)
+{
+	TrackedView t(d);
+	TrackedRef ref{.kind = TrackedRef::Kind::Net, .nets = {t.child(u_inv0)->pins[1]->net}};
+	t.checkpoint({&ref});
+	Wire *cut = u_inv0->getPort(ID(Y)).as_wire();
+	Cell *reader = top->addCell("\\reader", ID(INV));
+	reader->setPort(ID(A), cut);
+	for (Cell *barrier : barriersOf(top)) {
+		if (barrier->getPort(ID(A)) == cut)
+			barrier->setPort(ID(A), in);
+	}
+	t.next({&ref});
+	TrackedRef again{.kind = TrackedRef::Kind::Net, .nets = {t.child(u_inv0)->pins[1]->net}};
+	t.checkpoint({&ref, &again});
+	NetView view(d);
+	EXPECT_EQ(topChild(view, reader)->pins[0]->net->name.wire, cut->name.str());
+	top->sort();
+	NetView sorted(d);
+	EXPECT_EQ(topChild(sorted, reader)->pins[0]->net->name.wire, cut->name.str());
+	t.tracker.unprotect(d);
+	NetView unprotected(d);
+	EXPECT_EQ(topChild(unprotected, reader)->pins[0]->net->name.wire, cut->name.str());
+}
+
+// opt_expr joins the cut wire to another driver, ref goes on as loads
+TEST_F(NetProtectTest, cutWireJoinedToAnotherDriverIsNoDriverOfTheRef)
+{
+	Module *and2 = addInv(d, "\\AND2");
+	and2->addWire(ID(B))->port_input = true;
+	and2->fixup_ports();
+	Wire *gate_out = top->addWire("\\gate_out");
+	addAnd2(top, "\\gate", in, d0, gate_out);
+	Cell *load = top->addCell("\\load", ID(INV));
+	load->setPort(ID(A), gate_out);
+	Cell *gate = top->cell(d->twines().find("\\gate"));
+	TrackedView t(d);
+	TrackedRef ref = pinRef({t.child(gate)->findPin("Y", 0)});
+	t.checkpoint({&ref});
+	SigSpec cut = gate->getPort(ID(Y));
+	top->remove(gate);
+	top->connect(cut, d0);
 	t.next({&ref});
 	EXPECT_TRUE(ref.gone);
 	EXPECT_TRUE(ref.pins.empty());
-	ASSERT_FALSE(ref.loads.empty());
-	for (const Netlist::Pin *pin : ref.loads)
-		EXPECT_NE(pin->inst->cell, merged);
+	EXPECT_EQ(ref.loads, Pins{t.child(load)->pins[0]});
+}
+
+// opt_merge joins twin into kept, kept ref stays on its pin
+TEST_F(NetProtectTest, mergedTwinOnACutWireKeepsTheDriverPin)
+{
+	addTieHigh(d);
+	Cell *kept = top->addCell("\\kept", "\\TIEH");
+	kept->setPort(ID(Y), top->addWire("\\high"));
+	Cell *twin = top->addCell("\\twin", "\\TIEH");
+	twin->setPort(ID(Y), top->addWire("\\high2"));
+	TrackedView t(d);
+	TrackedRef kept_ref = pinRef({t.child(kept)->pins[0]});
+	TrackedRef twin_ref = pinRef({t.child(twin)->pins[0]}); // barrier reads the kept cut wire
+	t.checkpoint({&kept_ref, &twin_ref});
+	top->connect(twin->getPort(ID(Y)), kept->getPort(ID(Y)));
+	top->remove(twin);
+	t.next({&kept_ref, &twin_ref});
+	EXPECT_EQ(kept_ref.pins, Pins{t.child(kept)->pins[0]});
 }
 
 // the ref goes on as its loads
@@ -606,7 +770,9 @@ TEST_F(NetProtectTest, checkpointOfAWireRefAnchorsItsLoads)
 	TrackedView t(d);
 	TrackedRef ref = pinRef({t.child(u_inv0)->pins[1]});
 	t.checkpoint({&ref});
-	top->addCell("\\merged", ID(INV))->setPort(ID(A), u_inv0->getPort(ID(Y)));
+	// opt_expr turns the driver into a wire
+	top->connect(u_inv0->getPort(ID(Y)), u_inv0->getPort(ID(A)));
+	top->remove(u_inv0);
 	t.next({&ref});
 	size_t load_count = ref.loads.size();
 	ASSERT_NE(load_count, 0u);
@@ -705,6 +871,52 @@ TEST_F(NetProtectTest, pinOnASharedCutWireGetsItsOwnBarrier)
 	EXPECT_EQ(ref.pins, Pins{t.child(u_inv2)->pins[0]});
 }
 
+// Output port on the cut wire, like after buffer removal
+TEST_F(NetProtectTest, pinOnACutWireWithAPortGetsItsOwnBarrier)
+{
+	TrackedView t(d);
+	TrackedRef ref = pinRef({t.child(u_inv2)->pins[0]});
+	t.checkpoint({&ref});
+	Wire *port = top->addWire("\\port");
+	port->port_output = true;
+	top->fixup_ports();
+	top->connect(port, u_inv2->getPort(ID(A)));
+	t.view = std::make_unique<NetView>(d);
+	ref = pinRef({t.child(u_inv2)->pins[0]});
+	t.checkpoint({&ref});
+	t.next({&ref});
+	EXPECT_EQ(ref.pins, Pins{t.child(u_inv2)->pins[0]});
+}
+
+// Port added after checkpoint, outside loads are not ref pins
+TEST_F(NetProtectTest, portOnALoadCutWireKeepsThePin)
+{
+	TrackedView t(d);
+	TrackedRef ref = pinRef({t.child(u_inv2)->pins[0]});
+	t.checkpoint({&ref});
+	Wire *port = top->addWire("\\port");
+	port->port_output = true;
+	top->fixup_ports();
+	top->connect(port, u_inv2->getPort(ID(A)));
+	t.next({&ref});
+	EXPECT_EQ(ref.pins, Pins{t.child(u_inv2)->pins[0]});
+}
+
+// As above with a retyped load, port does not drop the new pin
+TEST_F(NetProtectTest, portOnALoadCutWireKeepsARetypedPin)
+{
+	TrackedView t(d);
+	TrackedRef ref = pinRef({t.child(u_inv2)->pins[0]});
+	t.checkpoint({&ref});
+	Wire *port = top->addWire("\\port");
+	port->port_output = true;
+	top->fixup_ports();
+	top->connect(port, u_inv2->getPort(ID(A)));
+	u_inv2->type = inv2->name;
+	t.next({&ref});
+	EXPECT_EQ(ref.pins, Pins{t.child(u_inv2)->pins[0]});
+}
+
 TEST_F(NetProtectTest, plainBarrierOnACutWireIsPassed)
 {
 	TrackedView t(d);
@@ -715,6 +927,21 @@ TEST_F(NetProtectTest, plainBarrierOnACutWireIsPassed)
 	u_inv2->setPort(ID(A), behind);
 	t.next({&ref});
 	EXPECT_EQ(ref.pins, Pins{t.child(u_inv2)->pins[0]});
+}
+
+// New reader barrier on a driver cut wire is no driver
+TEST_F(NetProtectTest, barrierOfAReaderOnADriverCutWireIsNoDriver)
+{
+	TrackedView t(d);
+	TrackedRef pin = pinRef({t.child(u_inv0)->pins[1]});
+	TrackedRef cell{.kind = TrackedRef::Kind::Instance, .instances = {t.child(u_inv0)}};
+	t.checkpoint({&pin, &cell});
+	Wire *behind = top->addWire("\\behind");
+	top->addBarrier("\\user", u_inv0->getPort(ID(Y)), behind);
+	top->addCell("\\reader", ID(INV))->setPort(ID(A), behind);
+	t.next({&pin, &cell});
+	EXPECT_EQ(pin.pins, Pins{t.child(u_inv0)->pins[1]});
+	expectKept(cell, t.child(u_inv0), false);
 }
 
 // opt_expr makes a gate a wire, the driver before it can have other loads
@@ -749,9 +976,10 @@ TEST_F(NetProtectTest, initOfACutDriverMovesToTheCutWire)
 	EXPECT_NE(cut, d0);
 	EXPECT_EQ(cut->attributes[ID::init], Const(State::S1));
 	EXPECT_FALSE(d0->has_attribute(ID::init));
+	IdString cut_name = cut->name;
 	t.tracker.unprotect(d);
 	EXPECT_EQ(d0->attributes[ID::init], Const(State::S1));
-	EXPECT_FALSE(cut->has_attribute(ID::init));
+	EXPECT_EQ(top->wire(cut_name), nullptr); // unprotect drops the cut wire and its init
 }
 
 TEST_F(NetProtectTest, constantPassesAChainOfBarriers)
