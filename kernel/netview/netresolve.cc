@@ -1,12 +1,13 @@
 // resolve of NetTracker, see Resolver
 #include "kernel/netview/nettrack_internal.h"
+#include "kernel/scopeinfo.h"
 
 YOSYS_NAMESPACE_BEGIN
 
 void NetTracker::resolve(const NetView &view, const std::vector<TrackedRef *> &refs)
 {
 	if (refs.empty())
-		return; // scope anchors alone need no walk
+		return;
 	detail::Resolver resolver(view, *data_);
 	for (uint32_t ref_index = 0; ref_index < refs.size(); ref_index++)
 		resolver.resolve(ref_index, *refs[ref_index]);
@@ -14,35 +15,23 @@ void NetTracker::resolve(const NetView &view, const std::vector<TrackedRef *> &r
 
 detail::Resolver::Resolver(const NetView &view, const TrackData &data) : view_(view), data_(data)
 {
-	scope_names_.resize(view.instances().size());
+	scope_paths_.resize(view.instances().size());
 	enterScope(view.top(), "");
-	// a taken scope adds candidates, so loop until no anchor takes one and no named scope waits
-	bool progress = true;
-	while (progress) {
-		progress = takeCandidates(AnchorKind::Scopes);
-		progress = progress || enterNamedScopes();
-		progress = progress || takeCandidates(AnchorKind::Objects);
-	}
+	addStagedHits();
 }
 
-// a scope with a Scope anchor waits for its hit, one named as a checkpoint scope for enterNamedScopes
-void detail::Resolver::enterScope(const Netlist::Instance *scope, const std::string &names)
+// A scope with no id is new and adds no level
+void detail::Resolver::enterScope(const Netlist::Instance *scope, const std::string &path)
 {
-	scope_names_[scope->id] = names;
-	live_scopes_.insert(names);
+	scope_paths_[scope->id] = path;
 	for (const Netlist::Instance *child : scope->children) {
 		noteHits(scope, child->cell);
 		if (child->isLeaf())
 			continue;
-		const AnchorList &anchors = data_.anchorsOf(view_.design(), child->cell);
-		if (std::ranges::find(anchors, Anchor::Role::Scope, &Anchor::role) != anchors.end())
-			continue; // its anchor finds it
-		// submod makes a new scope, chtype makes one of a leaf cell
-		std::string child_names = names + detail::hdlName(child->cell) + " ";
-		if (data_.scopes.count(child_names))
-			named_scopes_.push_back(child);
-		else
-			enterScope(child, child_names);
+		if (new_scopes_.count(scope->id) || !detail::refIdOf(view_.design(), child->cell))
+			new_scopes_.insert(child->id);
+		if (std::optional<std::string> level = levelOf(child->cell))
+			enterScope(child, path + *level);
 	}
 	for (const RTLIL::Cell *cell : scope->module->cells()) {
 		if (cell->type == ID($barrier))
@@ -51,161 +40,105 @@ void detail::Resolver::enterScope(const Netlist::Instance *scope, const std::str
 	noteWires(scope);
 }
 
-// an anchor of the cell with the scope names of this place is a hit, with names that align it is a candidate
+// Ids a scope cell adds to the path
+std::optional<std::string> detail::Resolver::levelOf(const RTLIL::Cell *scope_cell)
+{
+	RTLIL::Design *design = view_.design();
+	std::vector<std::string> names = detail::hdlnameOf(scope_cell);
+	std::optional<std::string> hops = hopsOf(scope_cell->module, names, detail::depthOf(design, scope_cell));
+	std::optional<int> id = detail::refIdOf(design, scope_cell);
+	if (!hops || !id)
+		return hops; // New scope
+	return *hops + std::to_string(*id) + ' ';
+}
+
+// Ids of scopes flatten dissolved, from their $scopeinfo
+// None if it is missing or doubled
+std::optional<std::string> detail::Resolver::hopsOf(RTLIL::Module *module, std::vector<std::string> names, std::optional<int> depth)
+{
+	if (depth && *depth < 1)
+		return std::nullopt; // Not ours
+	int grown = GetSize(names) - depth.value_or(1);
+	if (grown <= 0)
+		return "";
+	names.resize(grown);
+	const RTLIL::Cell *scopeinfo = scopeinfoAt(module, names);
+	if (scopeinfo == nullptr)
+		return std::nullopt;
+	RTLIL::Design *design = view_.design();
+	RTLIL::IdString depth_attr = design->twines().find(detail::depth_attr);
+	std::optional<int> scope_depth;
+	if (scopeinfo_has_attribute(scopeinfo, ScopeinfoAttrs::Cell, depth_attr))
+		scope_depth = scopeinfo_get_attribute(scopeinfo, ScopeinfoAttrs::Cell, depth_attr).as_int();
+	RTLIL::IdString ref_attr = design->twines().find(detail::ref_attr);
+	std::optional<int> id = detail::idOf(scopeinfo_get_attribute(scopeinfo, ScopeinfoAttrs::Cell, ref_attr));
+	std::optional<std::string> above = hopsOf(module, names, scope_depth);
+	if (!above)
+		return std::nullopt;
+	if (!id)
+		return above; // New scope
+	return *above + std::to_string(*id) + ' ';
+}
+
+// None if two share the hdlname
+const RTLIL::Cell *detail::Resolver::scopeinfoAt(RTLIL::Module *module, const std::vector<std::string> &names)
+{
+	auto [found, added] = scopeinfos_.emplace(module, dict<std::vector<std::string>, const RTLIL::Cell *>());
+	dict<std::vector<std::string>, const RTLIL::Cell *> &by_names = found->second;
+	if (added) {
+		for (const RTLIL::Cell *cell : module->cells()) {
+			if (cell->type != ID($scopeinfo) || cell->getParam(ID::TYPE).decode_string() != "module")
+				continue;
+			auto [at, first] = by_names.emplace(detail::hdlnameOf(cell), cell);
+			if (!first)
+				at->second = nullptr;
+		}
+	}
+	return by_names.at(names, nullptr);
+}
+
+// An anchor at the path is a hit, twins both hit
 void detail::Resolver::noteHits(const Netlist::Instance *scope, const RTLIL::Cell *cell)
 {
 	const AnchorList &anchors = data_.anchorsOf(view_.design(), cell);
 	if (anchors.empty())
 		return;
-	std::string dissolved = detail::scopeNames(view_.top(), detail::hdlName(cell));
-	std::string now = *scope_names_[scope->id] + dissolved;
+	std::vector<std::string> names = detail::hdlnameOf(cell);
+	std::optional<std::string> hops = hopsOf(cell->module, names, detail::depthOf(view_.design(), cell));
+	if (!hops)
+		return;
 	bool is_barrier = cell->type == ID($barrier);
-	auto at_old_place = std::ranges::equal_range(anchors, now, {}, &Anchor::scope); // sorted, see noteScopes
-	for (const Anchor &anchor : at_old_place) {
+	auto at_path = std::ranges::equal_range(anchors, *scope_paths_[scope->id] + *hops, {}, &Anchor::scope); // See sortAnchors
+	for (const Anchor &anchor : at_path) {
 		if ((anchor.role == Anchor::Role::Barrier) == is_barrier)
-			addHit({&anchor, scope, cell});
-	}
-	if (!at_old_place.empty())
-		return; // a cell at its old place is of no other place
-	int moved_before = moved_cell_count_[{&anchors, now}]++;
-	if (moved_before >= detail::noted_twins)
-		return; // two cells with the same id and names are twins, more of them add nothing
-	for (const Anchor &anchor : anchors) {
-		if ((anchor.role == Anchor::Role::Barrier) == is_barrier && namesAlign(anchor.scope, now))
-			candidates_.add(&anchor, {&anchor, scope, cell, now});
+			staged_hits_.push_back({&anchor, scope, cell});
 	}
 }
 
-// a Scope hit names its scope by the checkpoint, a cell of two scopes is of the first
+// Below a new scope, a twin outside wins
+void detail::Resolver::addStagedHits()
+{
+	pool<const Anchor *> hit_outside;
+	for (const AnchorHit &hit : staged_hits_) {
+		if (!new_scopes_.count(hit.scope->id))
+			hit_outside.insert(hit.anchor);
+	}
+	for (const AnchorHit &hit : staged_hits_) {
+		if (!new_scopes_.count(hit.scope->id) || !hit_outside.count(hit.anchor))
+			addHit(hit);
+	}
+	for (const auto &[place, nets] : named_nets_in_new_scopes_.data) {
+		const NetList &outside = named_nets_by_place_.get(place);
+		if (std::ranges::count(outside, nullptr) == GetSize(outside))
+			named_nets_by_place_.data[place] = nets;
+	}
+}
+
 void detail::Resolver::addHit(const AnchorHit &hit)
 {
-	anchors_with_hit_.insert(hit.anchor);
-	place_by_cell_.insert({{hit.scope, hit.cell}, hit.anchor});
-	if (hit.anchor->role != Anchor::Role::Scope) {
-		hits_by_ref_role_.add({hit.anchor->ref_index, hit.anchor->role}, hit);
-		if (hit.anchor->role == Anchor::Role::CutPin)
-			cut_pin_hits_by_inst_.add({hit.anchor->ref_index, view_.instance(hit.cell, hit.scope)}, hit);
-		return;
-	}
-	const Netlist::Instance *inst = view_.instance(hit.cell, hit.scope);
-	if (!inst->isLeaf() && !scope_names_[inst->id])
-		enterScope(inst, hit.anchor->scope + hit.anchor->own_name);
-}
-
-// a scope with no anchor and the names of a checkpoint scope is that scope when the view has no other
-// design -load brings cells with no id, submod can reuse the old name of a renamed scope, false when none
-bool detail::Resolver::enterNamedScopes()
-{
-	InstanceList scopes = std::move(named_scopes_);
-	named_scopes_.clear();
-	for (const Netlist::Instance *scope : scopes) {
-		const std::string &above = *scope_names_[scope->parent->id];
-		std::string name = detail::hdlName(scope->cell) + " ";
-		if (live_scopes_.count(above + name))
-			name = detail::new_scope_mark + name;
-		enterScope(scope, above + name);
-	}
-	return !scopes.empty();
-}
-
-// offset in old after the next scope that the view had at the checkpoint and has no more, else npos
-// names of scopes that flatten dissolved before the checkpoint go with it, an hdlname has them
-size_t detail::Resolver::goneScopeEnd(std::string_view old, size_t at) const
-{
-	while (at < old.size()) {
-		at = old.find(' ', at) + 1;
-		std::string scope(old.substr(0, at));
-		if (data_.scopes.at(scope, TrackData::Scope::Dissolved) == TrackData::Scope::Live)
-			return live_scopes_.count(scope) ? std::string::npos : at;
-	}
-	return std::string::npos;
-}
-
-// true when now can be the place of old, now lacks the names of gone scopes
-// and has one more name for each scope that is new since the checkpoint, submod makes one
-bool detail::Resolver::namesAlign(std::string_view old, std::string_view now) const
-{
-	size_t old_at = 0;
-	for (size_t now_at = 0, next = 0; now_at < now.size(); now_at = next) {
-		next = now.find(' ', now_at) + 1;
-		std::string_view name = now.substr(now_at, next - now_at);
-		if (name[0] == detail::new_scope_mark)
-			continue;
-		// name is the next of old, or one below scopes that are gone, else it is of a new scope
-		size_t at = old_at;
-		while (at != std::string::npos && !old.substr(at).starts_with(name)) {
-			std::string other_scope = std::string(old.substr(0, at)) + std::string(name);
-			if (data_.scopes.count(other_scope))
-				return false; // of another scope of the checkpoint
-			at = goneScopeEnd(old, at);
-		}
-		if (at != std::string::npos)
-			old_at = at + name.size();
-	}
-	while (old_at < old.size())
-		old_at = goneScopeEnd(old, old_at);
-	return old_at == old.size();
-}
-
-// an anchor with no hit takes its one candidate, false when no anchor took one
-bool detail::Resolver::takeCandidates(AnchorKind kind)
-{
-	markCandidateScopesLive();
-	HitList wanted;
-	dict<CellInScope, ScopeNameSet> old_places;
-	for (const auto &[anchor, candidates] : candidates_.data) {
-		bool is_scope = anchor->role == Anchor::Role::Scope;
-		bool is_wanted_kind = is_scope == (kind == AnchorKind::Scopes);
-		if (!is_wanted_kind || anchors_with_hit_.count(anchor))
-			continue;
-		const AnchorHit *candidate = onlyCandidate(candidates);
-		if (candidate == nullptr)
-			continue;
-		wanted.push_back(*candidate);
-		old_places[{candidate->scope, candidate->cell}].insert(anchor->scope);
-	}
-	bool took_one = false;
-	for (const AnchorHit &hit : wanted) {
-		if (old_places.at({hit.scope, hit.cell}).size() != 1)
-			continue; // two anchors of other places want the cell
-		addHit(hit); // enters its scope, that adds candidates
-		took_one = true;
-	}
-	return took_one;
-}
-
-const detail::AnchorHit *detail::Resolver::onlyCandidate(const HitList &candidates) const
-{
-	HitPtrList aligned = alignedCandidates(candidates);
-	if (aligned.size() != 1)
-		return nullptr;
-	const AnchorList &cell_anchors = data_.anchorsOf(view_.design(), aligned[0]->cell);
-	if (moved_cell_count_.at({&cell_anchors, aligned[0]->now}) > detail::noted_twins)
-		return nullptr; // noteHits did not note each of its twins
-	return aligned[0];
-}
-
-// a scope with a candidate lives, also when a twin keeps it out
-// a cell with no scope name is then no cell out of it, so they are all marked before an anchor takes one
-void detail::Resolver::markCandidateScopesLive()
-{
-	for (const auto &[anchor, candidates] : candidates_.data) {
-		bool waits = anchor->role == Anchor::Role::Scope && !anchors_with_hit_.count(anchor);
-		if (waits && !alignedCandidates(candidates).empty())
-			live_scopes_.insert(anchor->scope + anchor->own_name);
-	}
-}
-
-// those with names that still align and a cell of no other old place
-detail::HitPtrList detail::Resolver::alignedCandidates(const HitList &hits) const
-{
-	HitPtrList aligned;
-	for (const AnchorHit &candidate : hits) {
-		const Anchor *placed = place_by_cell_.at({candidate.scope, candidate.cell}, candidate.anchor);
-		if (placed->scope == candidate.anchor->scope && namesAlign(candidate.anchor->scope, candidate.now))
-			aligned.push_back(&candidate);
-	}
-	return aligned;
+	hits_by_ref_role_.add({hit.anchor->ref_index, hit.anchor->role}, hit);
+	if (hit.anchor->role == Anchor::Role::CutPin)
+		cut_pin_hits_by_inst_.add({hit.anchor->ref_index, view_.instance(hit.cell, hit.scope)}, hit);
 }
 
 void detail::Resolver::noteWires(const Netlist::Instance *scope)
@@ -223,37 +156,44 @@ void detail::Resolver::noteWires(const Netlist::Instance *scope)
 }
 
 // net that each anchored wire at its old place names, or none, a net on a port only in its old scope
-void detail::Resolver::noteNamedNet(const Netlist::Instance *scope, const RTLIL::Wire *wire, const Anchor &anchor)
+void detail::Resolver::noteNamedNet(const Netlist::Instance *scope, RTLIL::Wire *wire, const Anchor &anchor)
 {
 	const NetPlace &place = data_.net_places_by_ref.get(anchor.ref_index)[anchor.net_place];
-	const std::string &names = *scope_names_[scope->id];
-	std::string dissolved = detail::scopeNames(view_.top(), detail::hdlName(wire));
-	bool at_old_place = names + dissolved == place.scope + place.dissolved;
-	bool left_port_scope = place.on_port && names != place.scope;
+	const std::string &path = *scope_paths_[scope->id];
+	std::vector<std::string> names = detail::hdlnameOf(wire);
+	std::optional<std::string> hops = hopsOf(scope->module, names, detail::depthOf(view_.design(), wire));
+	bool at_old_place = hops && path + *hops == place.scope;
+	bool left_port_scope = place.on_port && path != place.scope;
 	if (!at_old_place || left_port_scope)
 		return;
-	const NetsByName &nets = netsByName(scope);
-	Netlist::NetName name_now = {
-		.wire = wire->name.unescape(),
-		.index = place.name.index,
-		.scalar = place.name.scalar,
-	};
+	// By bit, a rename can move the name
+	int offset = wire->from_hdl_index(place.name.index);
 	const Netlist::Net *named_net = nullptr;
-	auto found = nets.find(name_now);
-	if (found != nets.end())
-		named_net = found->second;
-	named_nets_by_place_.add(&place, named_net);
+	if (offset != INT_MIN)
+		named_net = netAt(scope, RTLIL::SigBit(wire, offset));
+	if (new_scopes_.count(scope->id))
+		named_nets_in_new_scopes_.add(&place, named_net);
+	else
+		named_nets_by_place_.add(&place, named_net);
 }
 
-// first net of each name, made at the first Net anchor of the scope
-const detail::NetsByName &detail::Resolver::netsByName(const Netlist::Instance *scope)
+// Net of a wire bit, with view aliases
+const Netlist::Net *detail::Resolver::netAt(const Netlist::Instance *scope, RTLIL::SigBit bit)
 {
-	NetsByName &nets = nets_by_scope_name_[scope->id];
-	if (nets.empty()) {
-		for (const Netlist::Net *net : scope->nets)
-			nets.emplace(net->name, net);
+	auto [sigmap_it, added] = alias_sigmaps_.try_emplace(scope->module, scope->module);
+	SigMap &sigmap = sigmap_it->second;
+	if (added) {
+		detail::addConnectAliases(scope->module, sigmap);
+		detail::addBarrierAliases(scope->module, sigmap);
 	}
-	return nets;
+	dict<RTLIL::SigBit, const Netlist::Net *> &nets = nets_by_scope_bit_[scope->id];
+	if (nets.empty()) {
+		for (const Netlist::Net *net : scope->nets) {
+			if (net->name_bit.wire != nullptr)
+				nets[sigmap(net->name_bit)] = net;
+		}
+	}
+	return nets.at(sigmap(bit), nullptr);
 }
 
 void detail::Resolver::resolve(uint32_t ref_index, TrackedRef &ref)
@@ -773,6 +713,8 @@ void detail::Resolver::addNetsAt(const NetPlace &place, const PinList &drivers, 
 {
 	const NetList &named = named_nets_by_place_.get(&place);
 	const Netlist::Net *named_net = named.size() == 1 ? named[0] : nullptr; // two wires with the id are twins
+	if (named.empty())
+		named_net = netNamedAt(place); // splitnets drops the id
 	// a named net with no load is a dead stub of insbuf, each driver then tells the net
 	bool has_load = false;
 	if (named_net != nullptr) {
@@ -784,7 +726,7 @@ void detail::Resolver::addNetsAt(const NetPlace &place, const PinList &drivers, 
 		if (!pin->isDriver())
 			continue; // only a driver tells the net
 		const Netlist::Net *pin_net = pin->inst->isTop() ? pin->inner : pin->net;
-		const Netlist::Net *net = netInScope(pin_net, place);
+		const Netlist::Net *net = netInScope(pin_net, place, named_net);
 		bool is_own_driver = !has_load || net == named_net;
 		if (net != nullptr && is_own_driver)
 			nets.push_back(net);
@@ -794,31 +736,45 @@ void detail::Resolver::addNetsAt(const NetPlace &place, const PinList &drivers, 
 		nets.push_back(named_net);
 }
 
-// connected net in the deepest scope that is the old scope or above it, else in a new scope below
-// flatten leaves the net of a dissolved scope in the scope above
-const Netlist::Net *detail::Resolver::netInScope(const Netlist::Net *net, const NetPlace &old) const
+// Net by old name, or its splitnets bit name
+const Netlist::Net *detail::Resolver::netNamedAt(const NetPlace &place) const
 {
-	using NetsDeepestFirst = std::map<int, NetList, std::greater<int>>;
+	std::string split_name = stringf("%s[%d]", place.name.wire, place.name.index);
+	for (const Netlist::Instance &scope : view_.instances()) {
+		const std::optional<std::string> &path = scope_paths_[scope.id];
+		if (!path || *path != place.scope || new_scopes_.count(scope.id))
+			continue; // Can be copies
+		for (const Netlist::Net *net : scope.nets) {
+			bool is_split_bit = net->name.scalar && !place.name.scalar && net->name.wire == split_name;
+			if (net->name == place.name || is_split_bit)
+				return net;
+		}
+	}
+	return nullptr;
+}
+
+// Deepest connected net at or above the old place
+const Netlist::Net *detail::Resolver::netInScope(const Netlist::Net *net, const NetPlace &old, const Netlist::Net *named_net) const
+{
+	// On a tie, the parent had the net
+	using NetsDeepestFirst = std::map<std::pair<int, int>, NetList, std::greater<std::pair<int, int>>>;
 	NetsDeepestFirst found_by_depth;
 	for (const Netlist::Net *connected : detail::connectedNets(net)) {
-		const std::optional<std::string> &now = scope_names_[connected->scope->id];
+		const std::optional<std::string> &now = scope_paths_[connected->scope->id];
 		if (!now)
 			continue;
 		bool left_port_scope = old.on_port && *now != old.scope;
-		// design -load brings back the scopes of a flat net
-		bool at_flat_place = *now == old.scope + old.dissolved;
-		if (left_port_scope || (!namesAlign(old.scope, *now) && !at_flat_place))
+		if (left_port_scope || !old.scope.starts_with(*now))
 			continue;
-		// submod moves a whole net into a new scope, the one nearest to the old scope has it
-		int depth = now->size();
-		if (!old.scope.starts_with(*now))
-			depth = -depth;
-		found_by_depth[depth].push_back(connected);
+		int levels = 0;
+		for (const Netlist::Instance *above = connected->scope; !above->isTop(); above = above->parent)
+			levels++;
+		found_by_depth[{GetSize(*now), -levels}].push_back(connected);
 	}
 	// a feedthrough module joins several nets of one scope, the name tells them apart, else the next scope has it
 	for (const auto &[depth, found] : found_by_depth) {
 		for (const Netlist::Net *candidate : found) {
-			if (found.size() == 1 || candidate->name == old.name)
+			if (found.size() == 1 || candidate == named_net || candidate->name == old.name)
 				return candidate;
 		}
 	}

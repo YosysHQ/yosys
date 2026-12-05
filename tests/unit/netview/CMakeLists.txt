@@ -1,4 +1,5 @@
 yosys_gtest(netview
+	idpathTest.cc
 	netprotectTest.cc
 	netviewHelpers.h
 	netviewTest.cc
@@ -8,4 +9,6 @@ yosys_gtest(netview
 		optbarriers
 		rename
 		splitnets
+		submod
+		techmap
 )

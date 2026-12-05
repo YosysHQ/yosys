@@ -108,8 +108,8 @@ get them too and are optimized less. Run `flatten` or `uniquify` first if that
 matters.
 
 ``unprotect()`` removes only the barriers, keep attributes and cut marks that
-the tracker added. The ids and ``hdlname`` stay, so ``resolve()`` still finds
-cells, leaf pins and nets. A scope pin with a barrier is anchored only by it
+the tracker added. The ids, depths and ``hdlname`` stay, so ``resolve()`` still
+finds cells, leaf pins and nets. A scope pin with a barrier is anchored only by it
 and gets lost, and so does a net on a port of a scope that `flatten` dissolves
 later. Call it before you write the design out.
 
@@ -123,3 +123,10 @@ Limits
 - A copy of a cell that kept its attributes can be found in place of the
   deleted original.
 - Without a barrier, a cell or wire is lost when a pass drops its attributes.
+- `flatten -noscopeinfo` is not supported.
+- A flatten copy is lost if its `$scopeinfo` is gone before ``resolve()``, like
+  after `opt_clean -purge` in `synth_intel`, `synth_gatemate` or
+  `synth_quicklogic`.
+- Twins below a scope with a private name are lost after `flatten`.
+- A new scope, like one from `submod`, adds no level. An object below it that
+  is still found outside it is a copy.

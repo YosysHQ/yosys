@@ -32,25 +32,23 @@ void NetTracker::unprotect(RTLIL::Design *design)
 	}
 }
 
-// two cells of a module with the same id and hdlname are copies, one gets its own id
-detail::CheckpointWriter::CheckpointWriter(const NetView &view, TrackData &data) : view_(view), data_(data)
+detail::CheckpointWriter::CheckpointWriter(const NetView &view, TrackData &data, const std::vector<TrackedRef *> &refs)
+    : view_(view), data_(data)
 {
 	RTLIL::Design *design = view.design();
+	// New ids stay above ids from another run
+	detail::ObjectDepths objects = detail::idObjectDepths(design);
+	for (const auto &[object, depth] : objects)
+		TrackData::last_id = std::max(TrackData::last_id, *detail::refIdOf(design, object));
+	reIdGrownObjects(objects);
+	giveScopeIds();
+	ObjectSet used;
+	for (const TrackedRef *ref : refs)
+		detail::addUsedObjects(*ref, used);
+	makeIdsUnique(used);
 	tracked_cells_ = detail::trackedCells(design);
-	using IdInModule = std::tuple<RTLIL::Module *, int, std::string>; // module, id and hdlname
-	pool<IdInModule> seen_ids;
 	pool<RTLIL::Module *> modules;
-	RTLIL::IdString ref = design->twines().find(detail::ref_attr);
 	for (RTLIL::Cell *cell : tracked_cells_) {
-		int id = *detail::refIdOf(design, cell);
-		TrackData::last_id = std::max(TrackData::last_id, id);
-	}
-	for (RTLIL::Cell *cell : tracked_cells_) {
-		int id = *detail::refIdOf(design, cell);
-		std::string names = cell->get_string_attribute(ID::hdlname);
-		bool is_copy = !seen_ids.insert({cell->module, id, names}).second;
-		if (is_copy)
-			cell->attributes[ref] = RTLIL::Const(data.nextId(design));
 		if (cell->type != ID($barrier))
 			continue;
 		barrier_by_cut_bit_[detail::cutBit(cell)] = cell;
@@ -60,18 +58,163 @@ detail::CheckpointWriter::CheckpointWriter(const NetView &view, TrackData &data)
 		countCutUsers(module);
 }
 
-// resolve knows the hdlname of each anchored cell, a copy with no anchor must not keep its id
+// A flatten copy gets its own id
+void detail::CheckpointWriter::reIdGrownObjects(const detail::ObjectDepths &objects)
+{
+	RTLIL::Design *design = view_.design();
+	for (const auto &[object, depth] : objects) {
+		if (detail::depthOf(design, object).value_or(depth) != depth)
+			detail::setRefId(design, object, data_.nextId(design));
+	}
+}
+
+// Objects with an id and their hdlname levels
+detail::ObjectDepths detail::idObjectDepths(RTLIL::Design *design)
+{
+	detail::ObjectDepths objects;
+	for (RTLIL::Module *module : design->modules()) {
+		for (RTLIL::Cell *cell : module->cells()) {
+			if (detail::refIdOf(design, cell))
+				objects.emplace_back(cell, GetSize(detail::hdlnameOf(cell)));
+		}
+		for (RTLIL::Wire *wire : module->wires()) {
+			if (detail::refIdOf(design, wire))
+				objects.emplace_back(wire, GetSize(detail::hdlnameOf(wire)));
+		}
+	}
+	return objects;
+}
+
+std::vector<std::string> detail::hdlnameOf(const RTLIL::Cell *cell)
+{
+	return detail::hdlnameOf(cell, cell->name.unescape(), cell->name.isPublic());
+}
+
+std::vector<std::string> detail::hdlnameOf(const RTLIL::Wire *wire)
+{
+	return detail::hdlnameOf(wire, wire->name.unescape(), wire->name.isPublic());
+}
+
+// flatten puts dissolved scope names in front
+std::vector<std::string> detail::hdlnameOf(const RTLIL::AttrObject *object, const std::string &name, bool is_public)
+{
+	std::vector<std::string> names = object->get_hdlname_attribute();
+	if (names.empty() && is_public)
+		names.push_back(name);
+	return names;
+}
+
+// Read back by hopsOf
+void detail::CheckpointWriter::setDepths()
+{
+	RTLIL::Design *design = view_.design();
+	RTLIL::IdString attr = design->twines().add(detail::depth_attr);
+	for (const auto &[object, depth] : detail::idObjectDepths(design))
+		object->attributes[attr] = RTLIL::Const(depth);
+}
+
+// A new scope gets an id
+void detail::CheckpointWriter::giveScopeIds()
+{
+	RTLIL::Design *design = view_.design();
+	for (const Netlist::Instance &scope : view_.instances()) {
+		if (scope.isLeaf() || scope.isTop())
+			continue;
+		detail::ensureHdlname(scope.cell);
+		scope_cells_.insert(scope.cell);
+		if (!detail::refIdOf(design, scope.cell))
+			detail::setRefId(design, scope.cell, data_.nextId(design));
+	}
+}
+
+// Unique ids per module give unique paths
+void detail::CheckpointWriter::makeIdsUnique(const ObjectSet &used)
+{
+	pool<RTLIL::Module *> modules;
+	for (const Netlist::Instance &scope : view_.instances()) {
+		if (!scope.isLeaf())
+			modules.insert(scope.module);
+	}
+	for (RTLIL::Module *module : modules)
+		reIdSharedIds(module, used);
+	notePaths();
+}
+
+// Instances come after their parent, see NetViewBuilder
+void detail::CheckpointWriter::notePaths()
+{
+	scope_paths_.assign(view_.instances().size(), "");
+	for (const Netlist::Instance &scope : view_.instances()) {
+		if (!scope.isLeaf() && !scope.isTop())
+			scope_paths_[scope.id] = scope_paths_[scope.parent->id] + std::to_string(*detail::refIdOf(view_.design(), scope.cell)) + ' ';
+	}
+}
+
+// Twins get new ids, a single used one keeps its id
+void detail::CheckpointWriter::reIdSharedIds(RTLIL::Module *module, const ObjectSet &used)
+{
+	std::vector<RTLIL::AttrObject *> objects;
+	for (RTLIL::Cell *cell : module->cells())
+		objects.push_back(cell);
+	for (RTLIL::Wire *wire : module->wires())
+		objects.push_back(wire);
+	RTLIL::Design *design = view_.design();
+	dict<int, ObjectSet> objects_by_id;
+	for (RTLIL::AttrObject *object : objects) {
+		if (std::optional<int> id = detail::refIdOf(design, object))
+			objects_by_id[*id].insert(object);
+	}
+	for (const auto &[id, sharing] : objects_by_id) {
+		if (sharing.size() < 2)
+			continue;
+		int used_count = 0;
+		for (RTLIL::AttrObject *object : sharing)
+			used_count += used.count(object);
+		for (RTLIL::AttrObject *object : sharing) {
+			if (used_count != 1 || !used.count(object))
+				detail::setRefId(design, object, data_.nextId(design));
+		}
+	}
+}
+
+// Ref objects and the scope cells above them
+void detail::addUsedObjects(const TrackedRef &ref, ObjectSet &used)
+{
+	for (const PinList *pins : {&ref.pins, &ref.loads}) {
+		for (const Netlist::Pin *pin : *pins)
+			detail::addUsedLevels(pin->inst, used);
+	}
+	for (const Netlist::Instance *inst : ref.instances)
+		detail::addUsedLevels(inst, used);
+	for (const Netlist::Net *net : ref.nets) {
+		detail::addUsedLevels(net->scope, used);
+		RTLIL::Module *module = net->scope->module;
+		RTLIL::Wire *wire = module->wire(detail::escapedPortId(module->design, net->scope, net->name.wire));
+		if (wire != nullptr)
+			used.insert(wire);
+	}
+}
+
+void detail::addUsedLevels(const Netlist::Instance *inst, ObjectSet &used)
+{
+	for (; !inst->isTop(); inst = inst->parent)
+		used.insert(inst->cell);
+}
+
+// Scope cells keep ids, unanchored copies lose them
 void detail::CheckpointWriter::dropUnusedIds()
 {
 	RTLIL::Design *design = view_.design();
 	RTLIL::IdString ref = design->twines().find(detail::ref_attr);
+	RTLIL::IdString depth = design->twines().find(detail::depth_attr);
 	for (RTLIL::Cell *cell : tracked_cells_) {
-		if (anchored_.count(cell))
+		if (anchored_.count(cell) || scope_cells_.count(cell))
 			continue;
 		if (cell->type == ID($barrier))
-			cell->attributes[ref] = RTLIL::Const(data_.nextId(design));
+			detail::setRefId(design, cell, data_.nextId(design));
 		else
 			cell->attributes.erase(ref);
+		cell->attributes.erase(depth);
 	}
 }
 
@@ -152,15 +295,10 @@ void detail::CheckpointWriter::protectCell(const Netlist::Instance *inst, uint32
 }
 
 // anchors the leaf and top port drivers of the net
-// flatten keeps the scopes of the net, so it stays one segment with its paths
+// flatten would join the net segments
 void detail::CheckpointWriter::protectNet(const Netlist::Net *net, uint32_t ref_index)
 {
-	if (!net->scope->isTop())
-		keepCell(net->scope);
-	for (const Netlist::Pin *pin : net->pins) {
-		if (!pin->inst->isLeaf())
-			keepCell(pin->inst);
-	}
+	keepReach(net);
 	for (const Netlist::Net *connected : detail::connectedNets(net)) {
 		for (const Netlist::Pin *pin : connected->pins) {
 			if (pin->inst->isLeaf() && pin->isDriver())
@@ -169,6 +307,20 @@ void detail::CheckpointWriter::protectNet(const Netlist::Net *net, uint32_t ref_
 		for (const Netlist::Pin *pin : connected->boundary) {
 			if (pin->inst->isTop() && pin->isDriver())
 				anchorPin(pin, ref_index);
+		}
+	}
+}
+
+void detail::CheckpointWriter::keepReach(const Netlist::Net *net)
+{
+	if (net == nullptr)
+		return;
+	for (const Netlist::Net *connected : detail::connectedNets(net)) {
+		if (!connected->scope->isTop())
+			keepCell(connected->scope);
+		for (const Netlist::Pin *pin : connected->pins) {
+			if (!pin->inst->isLeaf())
+				keepCell(pin->inst);
 		}
 	}
 }

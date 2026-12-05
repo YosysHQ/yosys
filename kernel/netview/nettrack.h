@@ -30,11 +30,12 @@ struct TrackedRef {
 	Netlist::PinList loads = {};          // behind a gone Pin, or an Instance now a wire or constant
 	std::vector<PortCut> port_cuts = {};  // each old port of an Instance
 	Netlist::NetList nets = {};
+	bool keeps_reach = false; // for a -through scope pin
 };
 
 // checkpoint -> passes -> new view -> resolve
 // one tracker per design and one thread, not checked
-// a checkpoint leaves a netview_ref id and an hdlname in the design, on each scope cell and each ref object
+// a checkpoint leaves netview_ref, netview_depth and hdlname
 struct NetTracker final {
 	NetTracker();
 	~NetTracker();
@@ -44,7 +45,7 @@ struct NetTracker final {
 	// without them a pass can remove the object
 	void checkpoint(NetView &view, const std::vector<TrackedRef *> &refs);
 	// refs of the checkpoint in the same order, can rerun
-	// two moved cells that fit one ref lose it, a copy can get the ref of a deleted cell
+	// a copy at the path of a ref object is found too
 	void resolve(const NetView &view, const std::vector<TrackedRef *> &refs);
 	// removes barriers, cut wires and keeps, the anchors stay
 	void unprotect(RTLIL::Design *design);

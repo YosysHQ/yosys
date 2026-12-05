@@ -71,6 +71,24 @@ static Cell *addHalfAdder(Design *design, Module *top, SigBit a)
 	return adder;
 }
 
+// Cell whose module joins its input to its output
+static Cell *addFeedthrough(Design *design, Module *parent, const char *name, const SigSpec &from, const SigSpec &to)
+{
+	if (design->module(design->twines().find("\\ft")) == nullptr) {
+		Module *ft = design->addModule("\\ft");
+		Wire *ft_in = ft->addWire("\\i");
+		ft_in->port_input = true;
+		Wire *ft_out = ft->addWire("\\o");
+		ft_out->port_output = true;
+		ft->connect(ft_out, ft_in);
+		ft->fixup_ports();
+	}
+	Cell *cell = parent->addCell(name, "\\ft");
+	cell->setPort("\\i", from);
+	cell->setPort("\\o", to);
+	return cell;
+}
+
 // the ref is the kept cell alone
 static void expectKept(const TrackedRef &ref, const Netlist::Instance *kept, bool partial)
 {
@@ -477,8 +495,8 @@ TEST_F(NetProtectTest, flattenDissolvesOnlyAPublicScopeOfARef)
 	TrackedRef private_cell{.kind = TrackedRef::Kind::Instance};
 	private_cell.instances = {t.view->instance(i1, t.child(u_private))};
 	t.checkpoint({&cell, &private_cell});
-	Pass::call(d, "flatten -noscopeinfo");
-	ASSERT_EQ(top->cell("\\u_sub"), nullptr);
+	Pass::call(d, "flatten");
+	ASSERT_EQ(top->cell("\\u_sub")->type, ID($scopeinfo));
 	ASSERT_EQ(top->cell("$u_private"), u_private);
 	t.next({&cell, &private_cell});
 	EXPECT_EQ(cell.instances, std::vector<const Netlist::Instance *>{t.child(top->cell("\\u_sub.i1"))});
@@ -488,16 +506,32 @@ TEST_F(NetProtectTest, flattenDissolvesOnlyAPublicScopeOfARef)
 	EXPECT_FALSE(u_private->has_attribute(ID::keep_hierarchy));
 }
 
-// a private cell with the flatten name of a scope below gets its cell name, the checkpoint must end
-TEST_F(NetProtectTest, flattenNamedTwinOfAScopeGetsItsCellName)
+// Copy has the id of u_sub2.i1, checkpoint gives it its own
+TEST_F(NetProtectTest, flattenGivesATwinOfACopyItsOwnPath)
 {
-	Module *inner = d->addModule("\\inner");
-	inner->addCell("\\i", ID(INV));
-	sub->addCell("$x", "\\inner");
-	Cell *twin = top->addCell("$flatten\\u_sub.$x", "\\inner");
+	ensurePasses();
+	Module *mid = d->addModule("\\mid");
+	Wire *mid_a = mid->addWire("\\a");
+	mid_a->port_input = true;
+	mid->fixup_ports();
+	mid->addCell("\\u_sub", "\\sub")->setPort(ID(a), mid_a);
+	top->addCell("$p", "\\mid")->setPort(ID(a), d0);
+	Cell *u_sub2 = top->addCell("\\u_sub2", "\\sub");
+	u_sub2->setPort(ID(a), d0);
 	TrackedView t(d);
-	t.checkpoint({});
-	EXPECT_EQ(twin->get_string_attribute(ID::hdlname), "$flatten\\u_sub.$x");
+	TrackedRef first{.kind = TrackedRef::Kind::Instance, .instances = {t.view->instance(i1, t.child(u_sub))}};
+	t.checkpoint({&first});
+	Pass::call(d, "flatten top/u_sub");
+	Cell *copy = top->cell("\\u_sub.i1");
+	ASSERT_NE(copy, nullptr);
+	t.next({&first});
+	TrackedRef on_copy{.kind = TrackedRef::Kind::Instance, .instances = {t.child(copy)}};
+	TrackedRef in_sub2{.kind = TrackedRef::Kind::Instance, .instances = {t.view->instance(i1, t.child(u_sub2))}};
+	t.checkpoint({&on_copy, &in_sub2});
+	Pass::call(d, "flatten");
+	t.next({&on_copy, &in_sub2});
+	EXPECT_EQ(on_copy.instances, std::vector<const Netlist::Instance *>{t.child(copy)});
+	EXPECT_EQ(in_sub2.instances.size(), 1u);
 }
 
 // flatten keeps the scope of a hierarchical pin ref, the pin stays
@@ -507,7 +541,7 @@ TEST_F(NetProtectTest, flattenKeepsTheScopeOfAHierPin)
 	TrackedView t(d);
 	TrackedRef ref = pinRef({t.child(u_sub)->findPin("a", 0)});
 	t.checkpoint({&ref});
-	Pass::call(d, "flatten -noscopeinfo");
+	Pass::call(d, "flatten");
 	ASSERT_NE(top->cell("\\u_sub"), nullptr);
 	t.next({&ref});
 	EXPECT_EQ(ref.pins, Pins{t.child(u_sub)->findPin("a", 0)});
@@ -528,7 +562,7 @@ TEST_F(NetProtectTest, flattenKeepsTheParentOfAPrivateScope)
 	TrackedView t(d);
 	TrackedRef ref = pinRef({t.view->instance(i1, t.view->instance(inner, t.child(u_wrap)))->pins[0]});
 	t.checkpoint({&ref});
-	Pass::call(d, "flatten -noscopeinfo");
+	Pass::call(d, "flatten");
 	ASSERT_NE(top->cell("\\u_wrap"), nullptr);
 	t.tracker.unprotect(d);
 	EXPECT_FALSE(u_wrap->has_attribute(ID::keep_hierarchy));
@@ -541,7 +575,7 @@ TEST_F(NetProtectTest, flattenKeepsTheScopeOnANet)
 	TrackedView t(d);
 	TrackedRef net{.kind = TrackedRef::Kind::Net, .nets = {t.child(u_inv2)->pins[0]->net}};
 	t.checkpoint({&net});
-	Pass::call(d, "flatten -noscopeinfo");
+	Pass::call(d, "flatten");
 	t.next({&net});
 	ASSERT_NE(top->cell("\\u_sub"), nullptr);
 	EXPECT_EQ(net.nets, Netlist::NetList{t.child(u_inv2)->pins[0]->net});
@@ -582,6 +616,26 @@ TEST_F(NetProtectTest, topPortByNameNextToAPortById)
 	t.next({&ports});
 	Pins expected = {t.view->top()->findPin("in", 0), t.view->top()->findPin("q", 1)};
 	EXPECT_EQ(sortedPins(ports.pins), sortedPins(expected));
+}
+
+// Wire in has the next free id, like from another yosys run
+TEST_F(NetProtectTest, newIdSkipsTheIdOfAnEarlierWire)
+{
+	TrackedView t(d);
+	TrackedRef ref = pinRef({t.view->top()->findPin("s", 0)});
+	t.checkpoint({&ref});
+	IdString id_attr = d->twines().find("\\netview_ref");
+	// Scope cells get ids too
+	int last_id = s->attributes.at(id_attr).as_int();
+	for (Cell *cell : top->cells()) {
+		if (cell->has_attribute(id_attr))
+			last_id = std::max(last_id, cell->attributes.at(id_attr).as_int());
+	}
+	in->attributes[id_attr] = Const(last_id + 1);
+	t.next({&ref});
+	t.checkpoint({&ref});
+	t.next({&ref});
+	EXPECT_EQ(ref.pins, Pins{t.view->top()->findPin("s", 0)});
 }
 
 // New reader on the cut wire keeps the driver pin
@@ -632,6 +686,31 @@ TEST_F(NetProtectTest, newLoadOnALoadCutWireIsNoPinOfTheRef)
 	EXPECT_EQ(ref.pins, Pins{t.child(u_inv2)->pins[0]});
 }
 
+// Net ref survives feedthrough joins, rename and splitnets
+TEST_F(NetProtectTest, netRefOfAFeedthroughNetKeepsItsNet)
+{
+	ensurePasses();
+	Wire *beside = top->addWire("\\w");
+	Wire *bit_beside = top->addWire("\\w2");
+	addFeedthrough(d, top, "\\u_ft", d0, beside);
+	addFeedthrough(d, top, "\\u_ft2", SigBit(q, 2), bit_beside);
+	top->addCell("\\u_load", ID(INV))->setPort(ID(A), beside);
+	top->addCell("\\u_load2", ID(INV))->setPort(ID(A), bit_beside);
+	Cell *bit_load = top->addCell("\\u_bit_load", ID(INV));
+	bit_load->setPort(ID(A), SigBit(q, 2));
+	Wire *alias = top->addWire("\\zz");
+	top->connect(alias, d0);
+	TrackedView t(d);
+	TrackedRef renamed{.kind = TrackedRef::Kind::Net, .nets = {t.child(u_sub)->pins[0]->net}};
+	TrackedRef split{.kind = TrackedRef::Kind::Net, .nets = {t.child(bit_load)->pins[0]->net}};
+	t.checkpoint({&renamed, &split});
+	top->rename(alias, d->twines().add("\\a0"));
+	Pass::call(d, "splitnets -ports top");
+	t.next({&renamed, &split});
+	EXPECT_EQ(renamed.nets, Netlist::NetList{t.child(u_sub)->pins[0]->net});
+	EXPECT_EQ(split.nets, Netlist::NetList{t.child(bit_load)->pins[0]->net});
+}
+
 // Cut wire with a public name from rename -enumerate names no net
 TEST_F(NetProtectTest, publicCutWireNamesNoNet)
 {
@@ -677,6 +756,25 @@ static void expectCutWireChainUnprotected(Design *d, Module *top, Cell *u_inv0, 
 TEST_F(NetProtectTest, unprotectPutsACutWireBackOnTheNet) { expectCutWireChainUnprotected(d, top, u_inv0, u_sub, false); }
 
 TEST_F(NetProtectTest, unprotectSortedPutsACutWireBackOnTheNet) { expectCutWireChainUnprotected(d, top, u_inv0, u_sub, true); }
+
+// flatten keeps the scopes on the net of a -through scope pin
+TEST_F(NetProtectTest, flattenKeepsANestedScopeOnAThroughScopePin)
+{
+	ensurePasses();
+	Module *wrap = d->addModule("\\wrap");
+	Wire *wrap_a = wrap->addWire("\\a");
+	wrap_a->port_input = true;
+	wrap->fixup_ports();
+	wrap->addCell("\\inner", "\\sub")->setPort("\\a", wrap_a);
+	Cell *u_wrap = top->addCell("\\u_wrap", "\\wrap");
+	u_wrap->setPort("\\a", d0);
+	TrackedView t(d);
+	TrackedRef ref = pinRef({t.child(u_wrap)->findPin("a", 0)});
+	ref.keeps_reach = true;
+	t.checkpoint({&ref});
+	Pass::call(d, "flatten");
+	EXPECT_NE(wrap->cell(d->twines().find("\\inner")), nullptr);
+}
 
 // Second barrier, net keeps its name
 TEST_F(NetProtectTest, chainOfCutWiresNamesNoNet)
@@ -927,6 +1025,25 @@ TEST_F(NetProtectTest, plainBarrierOnACutWireIsPassed)
 	u_inv2->setPort(ID(A), behind);
 	t.next({&ref});
 	EXPECT_EQ(ref.pins, Pins{t.child(u_inv2)->pins[0]});
+}
+
+// Flatten copy takes the place of its scope, so it needs its own id
+TEST_F(NetProtectTest, flattenCopyAtThePlaceOfItsScopeGetsItsOwnId)
+{
+	TrackedView t(d);
+	TrackedRef first = pinRef({t.view->instance(i1, t.child(u_sub))->pins[0]});
+	t.checkpoint({&first});
+	Module *wrap = d->addModule("\\wrap");
+	wrap->addCell("\\u_sub", "\\sub")->attributes = u_sub->attributes;
+	top->addCell("\\u_w", "\\wrap");
+	Cell *copy = top->addCell("$flatten\\u_w.u_sub", "\\sub");
+	copy->attributes = u_sub->attributes;
+	copy->set_string_attribute(ID::hdlname, "u_w u_sub");
+	t.view = std::make_unique<NetView>(d);
+	TrackedRef second = pinRef({t.view->instance(i1, t.child(copy))->pins[0]});
+	t.checkpoint({&second});
+	t.next({&second});
+	EXPECT_EQ(second.pins, Pins{t.view->instance(i1, t.child(copy))->pins[0]});
 }
 
 // New reader barrier on a driver cut wire is no driver
