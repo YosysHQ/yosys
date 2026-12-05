@@ -60,6 +60,7 @@ struct RTLILFrontendWorker {
 		bool materializing = false;
 	};
 	dict<size_t, TwineDesc> twine_descs;
+	bool twine_exact = false;
 
 
 
@@ -534,6 +535,38 @@ struct RTLILFrontendWorker {
 		return true;
 	}
 
+	std::optional<std::string> file_twine_text(size_t id)
+	{
+		if (id < STATIC_TWINE_END)
+			return design->twines().unescaped_str(IdString(id));
+		auto it = twine_descs.find(id);
+		if (it == twine_descs.end())
+			return std::nullopt;
+		const TwineDesc &desc = it->second;
+		std::optional<std::string> text = desc.kind == TwineDesc::Root ? std::string() : file_twine_text(desc.parent);
+		if (text)
+			*text += desc.text;
+		return text;
+	}
+
+	bool can_place_exactly(const std::vector<size_t> &ordered_ids)
+	{
+		dict<uint32_t, std::vector<size_t>> by_hash;
+		for (size_t id : ordered_ids) {
+			std::optional<std::string> text = file_twine_text(id);
+			if (!TwinePoolIo::can_place(design->twines(), IdString(id)) || !text)
+				return false;
+			if (design->twines().find(TwineSpec{TwineSpec::Root{*text}}) != IdString::Null)
+				return false;
+			std::vector<size_t> &same_hash = by_hash[TwineNode::extend_hash(0, *text)];
+			for (size_t other_id : same_hash)
+				if (file_twine_text(other_id) == text)
+					return false;
+			same_hash.push_back(id);
+		}
+		return true;
+	}
+
 	IdString resolve_file_twine(size_t id, bool is_public = false)
 	{
 		return materialize_file_twine(id).tag(is_public);
@@ -554,17 +587,14 @@ struct RTLILFrontendWorker {
 		if (desc.materializing)
 			error("Cyclic twine reference @%zu at line %d", id, line_num);
 		desc.materializing = true;
+		IdString prefix = desc.kind == TwineDesc::Suffix ? materialize_file_twine(desc.parent) : IdString();
 		IdString ref;
-		switch (desc.kind) {
-		case TwineDesc::Root:
+		if (twine_exact)
+			ref = TwinePoolIo::place(design->twines(), IdString(id), prefix, desc.text);
+		else if (desc.kind == TwineDesc::Root)
 			ref = design->twines().add(TwineSpec::Root{desc.text});
-			break;
-		case TwineDesc::Suffix:
-			ref = design->twines().add(TwineSpec::Suffix{
-					materialize_file_twine(desc.parent),
-					desc.text});
-			break;
-		}
+		else
+			ref = design->twines().add(TwineSpec::Suffix{prefix, desc.text});
 		desc.materializing = false;
 		twine_remap[id] = ref;
 		return ref;
@@ -639,9 +669,13 @@ struct RTLILFrontendWorker {
 					dynamic_ids.push_back(id);
 			}
 			ordered_ids.swap(dynamic_ids);
+			twine_exact = can_place_exactly(ordered_ids);
 		}
 		for (size_t id : ordered_ids)
 			materialize_file_twine(id);
+		if (twine_exact)
+			TwinePoolIo::finish_placement(design->twines());
+		twine_exact = false;
 		twine_descs.clear();
 		expect_eol();
 	}

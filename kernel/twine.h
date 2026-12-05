@@ -406,6 +406,8 @@ struct TwinePool : HashConsPool<TwinePool, TwineNode, IdString> {
 	void check_owned(IdString ref) const;
 
 private:
+	friend struct TwinePoolIo;
+
 	bool owns(IdString ref) const;
 	IdString stamp(IdString ref) const;
 	void append_str(IdString ref, std::string& out) const;
@@ -419,6 +421,13 @@ private:
 	dict<const std::string *, IdString> auto_prefixes;
 	size_t serial_;
 	int autoidx_;
+};
+
+struct TwinePoolIo {
+	static std::vector<IdString> live_refs(const TwinePool &pool);
+	static bool can_place(const TwinePool &pool, IdString at);
+	static IdString place(TwinePool &pool, IdString at, IdString prefix, std::string_view text);
+	static void finish_placement(TwinePool &pool);
 };
 
 YOSYS_NAMESPACE_END

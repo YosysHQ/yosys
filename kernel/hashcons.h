@@ -36,6 +36,9 @@ protected:
 	template<typename Eq>
 	Ref find_hashed(uint64_t hash, Eq&& eq) const;
 	Ref add_inner(Node t);
+	std::vector<Ref> live_refs() const;
+	void place_inner(Ref ref, Node t);
+	void rebuild_index();
 
 	template<typename Roots>
 	size_t gc(const Roots& roots);
@@ -74,7 +77,6 @@ private:
 	// Includes the dead
 	RefRange slots() const;
 
-	void rebuild_index();
 	size_t home_slot(uint64_t hash) const;
 	size_t next_slot(size_t slot) const;
 	void index_insert(Ref ref);

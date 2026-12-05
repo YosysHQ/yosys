@@ -200,9 +200,14 @@ const TwineNode& TwinePool::operator[](IdString ref) const {
 }
 
 size_t TwinePool::gc(pool<IdString>& roots) {
-	for (auto &it : auto_prefixes)
-		roots.insert(it.second);
-	return HashConsPool::gc(roots);
+	size_t erased = HashConsPool::gc(roots);
+	std::vector<const std::string *> dead;
+	for (auto &[prefix, ref] : auto_prefixes)
+		if (!is_live(ref))
+			dead.push_back(prefix);
+	for (const std::string *prefix : dead)
+		auto_prefixes.erase(prefix);
+	return erased;
 }
 
 const TwineNode& TwinePool::static_node(size_t idx) { return StaticTwines::node(idx); }
@@ -333,6 +338,25 @@ IdString TwinePool::add(std::string_view s) {
 	check_name(s);
 	auto [content, is_public] = unescape_name(s);
 	return stamp(intern(TwineNode::NO_PREFIX, content).tag(is_public));
+}
+
+std::vector<IdString> TwinePoolIo::live_refs(const TwinePool &pool) {
+	return pool.live_refs();
+}
+
+bool TwinePoolIo::can_place(const TwinePool &pool, IdString at) {
+	return at.untag().raw() <= IdString::MAX_INDEX && !pool.is_live(at);
+}
+
+IdString TwinePoolIo::place(TwinePool &pool, IdString at, IdString prefix, std::string_view text) {
+	log_assert(!Multithreading::active());
+	uint32_t prefix_raw = prefix.empty() ? TwineNode::NO_PREFIX : (uint32_t)prefix.untag().raw();
+	pool.place_inner(at.untag(), TwineNode{prefix_raw, text, pool.content_hash(prefix_raw, text)});
+	return pool.stamp(at.untag());
+}
+
+void TwinePoolIo::finish_placement(TwinePool &pool) {
+	pool.rebuild_index();
 }
 
 IdString TwinePool::copy_from(const TwinePool& src, IdString ref) {
