@@ -50,7 +50,12 @@ struct FfInitVals
 			SigBit bit = wirebits[i];
 			State val = initval[i];
 
-			if (val != State::S0 && val != State::S1 && bit.wire != nullptr)
+			// if this is none, then bit aliases a constant
+			// setting an init attr on a constant doesn't make sense, thus should continue
+			if (bit.wire == nullptr)
+				continue;
+
+			if (val != State::S0 && val != State::S1)
 				continue;
 
 			if (initbits.count(bit)) {
