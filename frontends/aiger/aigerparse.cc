@@ -71,6 +71,7 @@ struct ConstEvalAig
 			for (auto &it2 : it.second->connections())
 				if (yosys_celltypes.cell_output(it.second->type, it2.first)) {
 					auto r = sig2driver.insert(std::make_pair(it2.second, it.second));
+					log("sig2driver: %s <- %s\n", it2.second.as_wire()->name, it.second->name);
 					log_assert(r.second);
 				}
 		}
@@ -137,6 +138,8 @@ struct ConstEvalAig
 			sig2deps[sig_a].insert(sig2deps[output].begin(), sig2deps[output].end());
 			if (!inputs.count(sig_a))
 				compute_deps(sig_a, inputs);
+			else
+				log("    found input %s\n", sig_a.wire->name);
 		}
 
 		if (cell->type == ID($_AND_)) {
@@ -153,6 +156,8 @@ struct ConstEvalAig
 				sig2deps[sig_b].insert(sig2deps[output].begin(), sig2deps[output].end());
 				if (!inputs.count(sig_b))
 					compute_deps(sig_b, inputs);
+				else
+					log("    found input %s\n", sig_b.as_wire()->name);
 			}
 		}
 		else if (cell->type != ID($_NOT_)) {
@@ -357,6 +362,7 @@ RTLIL::Wire* AigerReader::createWireIfNotExists(RTLIL::Module *module, unsigned 
 		return it->second;
 	const unsigned variable = literal >> 1;
 	RTLIL::Wire *wire = literal & 1 ? getOrCreateInvertedWire(module, variable) : getOrCreateNormalWire(module, variable);
+	log("Creating wire %s\n", wire->name);
 	aiger_wires[literal] = wire;
 	return wire;
 }
@@ -552,6 +558,7 @@ void AigerReader::parse_xaiger()
 			}
 
 			struct MappedCell {
+				uint32_t instanceID;
 				uint32_t cellID;
 				uint32_t rootNodeID;
 				RTLIL::Wire* output_sig;
@@ -566,27 +573,28 @@ void AigerReader::parse_xaiger()
 				log_assert(cellID < cellNum);
 				MappingCell &mapping_cell = mapping_cells.at(cellID);
 
-				log_debug2("M: instanceID=%u cellID=%u outPort=%s rootNodeID=%u\n", i, cellID, design->twines().unescaped_str(mapping_cell.out), rootNodeID);
+				log("M: instanceID=%u cellID=%u outPort=%s rootNodeID=%u\n", i, cellID, design->twines().unescaped_str(mapping_cell.out), rootNodeID);
 
 				RTLIL::Wire *output_sig = createWireIfNotExists(module, rootNodeID);
 				log_assert(output_sig);
 
 				MappedCell mapped_cell{};
+				mapped_cell.instanceID = i;
 				mapped_cell.cellID = cellID;
 				mapped_cell.rootNodeID = rootNodeID;
 				mapped_cell.output_sig = output_sig;
 
 				for (unsigned j = 0; j < mapping_cell.ins.size(); ++j) {
 					auto nodeID = parse_xaiger_literal(f);
-					log_debug("M:    inPort=%s nodeID=%u\n", design->twines().unescaped_str(mapping_cell.ins.at(j)), nodeID);
+					log("M:    inPort=%s nodeID=%u\n", design->twines().unescaped_str(mapping_cell.ins.at(j)), nodeID);
 					RTLIL::Wire *input_sig = createWireIfNotExists(module, nodeID);
+					log("M:        => %s\n", input_sig->name);
 					mapped_cell.input_sigs.push_back(input_sig);
 				}
 				mapped_cells.push_back(mapped_cell);
 			}
 
 			// The above loop creates wires for literals if they did not exist in the input AIG, so it isn't safe to use ConstEvalAig there.
-			ConstEvalAig ce(module);
 			for (auto& mapped_cell : mapped_cells) {
 				MappingCell &mapping_cell = mapping_cells.at(mapped_cell.cellID);
 
@@ -599,8 +607,20 @@ void AigerReader::parse_xaiger()
 					cell->setPort(mapping_cell.ins.at(j), mapped_cell.input_sigs.at(j));
 					input_sig.append(mapped_cell.input_sigs.at(j));
 				}
-				ce.clear();
+				log("computing deps for cell %s instance %u\n", design->twines().unescaped_str(mapping_cells[mapped_cell.cellID].type), mapped_cell.instanceID);
+				ConstEvalAig ce(module);
 				ce.compute_deps(mapped_cell.output_sig, input_sig.to_sigbit_pool());
+				log("done\n");
+
+				std::string output_cell_name;
+				if ((mapped_cell.rootNodeID & 1) == 0) { // uninverted
+					output_cell_name = stringf("$and$aiger%d$%d", aiger_autoidx, mapped_cell.rootNodeID >> 1);
+					RTLIL::Cell *output_cell = module->cell(output_cell_name);
+					log_assert(output_cell);
+					module->remove(output_cell);
+				} else { // inverted
+					output_cell_name = stringf("$not$aiger%d$%d", aiger_autoidx, mapped_cell.rootNodeID >> 1);
+				}
 
 				auto sources_pool = pool<int>{};
 				for (auto literal : ce.deps) {
@@ -615,18 +635,6 @@ void AigerReader::parse_xaiger()
 					sources.push_back(source);
 
 				lut_sources[cell] = sources;
-			}
-
-			for (auto& mapped_cell : mapped_cells) {
-				std::string output_cell_name;
-				if ((mapped_cell.rootNodeID & 1) == 0) { // uninverted
-					output_cell_name = stringf("$and$aiger%d$%d", aiger_autoidx, mapped_cell.rootNodeID >> 1);
-				} else { // inverted
-					output_cell_name = stringf("$not$aiger%d$%d", aiger_autoidx, mapped_cell.rootNodeID >> 1);
-				}
-				RTLIL::Cell *output_cell = module->cell(output_cell_name);
-				log_assert(output_cell);
-				module->remove(output_cell);
 			}
 		}
 		else if (c == 'r') { // 'r'egister classes
@@ -952,7 +960,7 @@ void AigerReader::parse_aiger_binary()
 		l2 = parse_next_delta_literal(f, l1);
 		l3 = parse_next_delta_literal(f, l2);
 
-		log_debug2("%d %d %d is an AND\n", l1, l2, l3);
+		log("%d %d %d is an AND\n", l1, l2, l3);
 		log_assert(!(l1 & 1));
 		RTLIL::Wire *o_wire = createWireIfNotExists(module, l1);
 		RTLIL::Wire *i1_wire = createWireIfNotExists(module, l2);
