@@ -1,9 +1,7 @@
-_If your work is part of a larger effort, please discuss your general plans on [Discourse](https://yosyshq.discourse.group/) first to align your vision with maintainers._
+_Remember, contributions to this repository should follow its [contributing guidelines](https://github.com/YosysHQ/yosys/blob/main/CONTRIBUTING.md) and [code of conduct](https://github.com/YosysHQ/yosys/blob/main/CODE_OF_CONDUCT.md)._
 
 _What are the reasons/motivation for this change?_
 
-_Explain how this is achieved._
+_Explain how this is achieved and tested._
 
-_Make sure your change comes with tests. If not possible, share how a reviewer might evaluate it._
-
-_These template prompts can be deleted when you're done responding to them._
+- [x] I have read the [contributing guidelines](https://github.com/YosysHQ/yosys/blob/main/CONTRIBUTING.md) before preparing this patch and am actually following them (do not delete this line)
