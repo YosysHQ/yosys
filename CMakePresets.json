@@ -88,6 +88,25 @@
         "CMAKE_SHARED_LINKER_FLAGS": "-fuse-ld=lld",
         "CMAKE_MODULE_LINKER_FLAGS": "-fuse-ld=lld"
       }
+    },
+    {
+      "name": "hypothesis",
+      "inherits": "optdbg",
+      "displayName": "Hypothesis tests",
+      "binaryDir": "${sourceDir}/build-hypothesis",
+      "cacheVariables": {
+        "YOSYS_WITH_PYTHON": "ON",
+        "Python3_EXECUTABLE": "${sourceDir}/.venv/bin/python",
+        "YOSYS_INSTALL_PYTHON": "ON",
+        "YOSYS_INSTALL_PYTHON_SITEDIR": "${sourceDir}/build-hypothesis/python",
+        "CMAKE_INSTALL_PREFIX": "${sourceDir}/build-hypothesis/install"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "hypothesis",
+      "configurePreset": "hypothesis"
     }
   ]
 }
