@@ -22,3 +22,6 @@ ignore = [
 
 [tool.ruff.format]
 indent-style = "tab"
+
+[tool.uv.workspace]
+members = ["tests/hypothesis"]
