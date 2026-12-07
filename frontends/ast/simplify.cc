@@ -1689,6 +1689,8 @@ bool AstNode::simplify(bool const_fold, int stage, int width_hint, bool sign_hin
 
 	case AST_PARAMETER:
 	case AST_LOCALPARAM:
+		if (children.empty() || (children.size() == 1 && (children[0]->type == AST_RANGE || children[0]->type == AST_WIRETYPE)))
+			input_error("Parameter `%s' has no default value and has not been overridden!\n", str);
 		// if parameter is implicit type which is the typename of a struct or union,
 		// save information about struct in wiretype attribute
 		if (children[0]->type == AST_IDENTIFIER && current_scope.count(children[0]->str) > 0) {
