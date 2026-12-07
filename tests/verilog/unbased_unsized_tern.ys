@@ -2,5 +2,5 @@ read_verilog -sv unbased_unsized_tern.sv
 hierarchy
 proc
 equiv_make gold gate equiv
-equiv_simple
+equiv_simple -ignore-unknown-cells
 equiv_status -assert

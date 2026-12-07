@@ -454,6 +454,7 @@ struct EquivSimplePass : public Pass {
 		ct.setup_stdcells();
 		ct.setup_internals_ff();
 		ct.setup_stdcells_mem();
+		ct.setup_design(design);
 
 		for (auto module : design->selected_modules())
 		{
@@ -486,7 +487,7 @@ struct EquivSimplePass : public Pass {
 				if (!ct.cell_known(cell->type))
 					continue;
 				for (auto &conn : cell->connections())
-					if (yosys_celltypes.cell_output(cell->type, conn.first))
+					if (ct.cell_output(cell->type, conn.first))
 						for (auto bit : sigmap(conn.second))
 							bit2driver[bit] = cell;
 			}
