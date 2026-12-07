@@ -1,0 +1,13 @@
+read_verilog -sv <<EOT
+module top;
+  begin
+    logic [7:0] a = 1;
+  end
+  begin
+    logic [7:0] a = 2;
+  end
+endmodule
+EOT
+hierarchy -check
+proc
+opt
