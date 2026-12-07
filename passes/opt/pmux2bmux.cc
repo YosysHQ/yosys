@@ -45,7 +45,7 @@ struct Pmux2BmuxPass : public Pass {
 
 				if (cell->type == ID($shl)) {
 					SigSpec a = sigmap(cell->getPort(ID::A));
-					if (!a.is_fully_const() || a.as_const() != Const(1, GetSize(a)))
+					if (a.empty() || !a.is_fully_const() || a.as_const() != Const(1, GetSize(a)))
 						continue;
 					// exclude 1'b1 as it would sign extend with more 1's
 					if (cell->getParam(ID::A_SIGNED).as_bool() && GetSize(a) == 1)
@@ -95,7 +95,7 @@ struct Pmux2BmuxPass : public Pass {
 					continue;
 
 				int width = GetSize(pmux->getPort(ID::Y));
-				int choices = GetSize(shl->getPort(ID::Y));
+				int64_t choices = GetSize(shl->getPort(ID::Y));
 				if (choices * width >= RTLIL::WIDTH_LIMIT)
 					continue;
 				SigSpec new_data = pmux->getPort(ID::A).repeat(choices);

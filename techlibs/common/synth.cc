@@ -84,6 +84,9 @@ struct SynthPass : public ScriptPass {
 		log("    -noshare\n");
 		log("        do not run SAT-based resource sharing\n");
 		log("\n");
+		log("    -verific-partsel\n");
+		log("        run pmux2bmux to optimize variable part-selects imported from Verific\n");
+		log("\n");
 		log("    -run <from_label>[:<to_label>]\n");
 		log("        only run the commands between the labels (see below). an empty\n");
 		log("        from label is synonymous to 'begin', and empty to label is\n");
@@ -109,7 +112,7 @@ struct SynthPass : public ScriptPass {
 	}
 
 	string top_module, fsm_opts, memory_opts, abc, latches_opt;
-	bool autotop, flatten, noalumacc, nofsm, noabc, noshare, booth, arith_tree, hieropt, relative_share;
+	bool autotop, flatten, noalumacc, nofsm, noabc, noshare, booth, arith_tree, hieropt, relative_share, verific_partsel;
 	int lut;
 	std::vector<std::string> techmap_maps;
 
@@ -131,6 +134,7 @@ struct SynthPass : public ScriptPass {
 		arith_tree = false;
 		hieropt = false;
 		relative_share = false;
+		verific_partsel = false;
 		abc = "abc";
 		techmap_maps.clear();
 	}
@@ -204,6 +208,10 @@ struct SynthPass : public ScriptPass {
 			}
 			if (args[argidx] == "-noshare") {
 				noshare = true;
+				continue;
+			}
+			if (args[argidx] == "-verific-partsel") {
+				verific_partsel = true;
 				continue;
 			}
 			if (args[argidx] == "-abc9") {
@@ -282,6 +290,8 @@ struct SynthPass : public ScriptPass {
 				run("fsm" + fsm_opts, "      (unless -nofsm)");
 			run("opt" + hieropt_flag);
 			run("wreduce");
+			if (verific_partsel || help_mode)
+				run("pmux2bmux", " (if -verific-partsel)");
 			run("peepopt");
 			run("opt_clean");
 			if (help_mode)
