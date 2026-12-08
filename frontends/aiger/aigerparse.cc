@@ -122,8 +122,9 @@ struct ConstEvalAig
 		sig2deps[output].insert(output);
 		deps.insert(output);
 
-		log("looking for driver of %s\n", output.wire->name);
-		log_flush();
+		if (sig2driver.count(output) == 0)
+			return;
+
 		RTLIL::Cell *cell = sig2driver.at(output);
 		RTLIL::SigBit sig_a = cell->getPort(ID::A);
 
@@ -450,6 +451,8 @@ void AigerReader::parse_xaiger()
 	std::vector<uint32_t> equivalences;
 	bool got_equivalences = false;
 
+	dict<uint32_t, uint32_t> choices;
+
 	// Parse footer (comments, extensions)
 	for (int c = f.get(); c != EOF; c = f.get()) {
 		// XAIGER extensions
@@ -620,6 +623,9 @@ void AigerReader::parse_xaiger()
 					module->remove(output_cell);
 				} else { // inverted
 					output_cell_name = stringf("$not$aiger%d$%d", aiger_autoidx, mapped_cell.rootNodeID >> 1);
+					RTLIL::Cell *output_cell = module->cell(output_cell_name);
+					log_assert(output_cell);
+					module->remove(output_cell);
 				}
 
 				auto sources_pool = pool<int>{};
@@ -699,10 +705,23 @@ void AigerReader::parse_xaiger()
 				equivalences.push_back(entry);
 			}
 		}
+		else if (c == 'q' /* choices */) {
+			/* uint32_t dataSize = */ (void)parse_xaiger_literal(f);
+			uint32_t nPairs = parse_xaiger_literal(f);
+			log("got 'q'\n");
+			log("%u pairs\n", nPairs);
+
+			for (unsigned i = 0; i < nPairs; i++) {
+				uint32_t repr = parse_xaiger_literal(f);
+				uint32_t node = parse_xaiger_literal(f);
+				log("%u <=> %u\n", repr, node);
+				choices.insert({repr, node});
+			}
+		}
 		else if (c == 'a' /* 'a'dditional AIG */ || c == 'i' /* 'i'nput arrival times */ || c == 'o' /* 'o'utput required times */) {
 			uint32_t dataSize = parse_xaiger_literal(f);
 			f.ignore(dataSize);
-			log_debug("ignoring '%c'\n", c);
+			log("ignoring '%c'\n", c);
 		}
 		else {
 			break;
