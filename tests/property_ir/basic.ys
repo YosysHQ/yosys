@@ -109,9 +109,9 @@ verific -import -v -sva-continue-on-err clocked_outer
 
 ## these aren't compatible with either
 # more :enable edge cases
-# design -reset
-# verific -sv basic.sv
-# verific -import -v -sva-continue-on-err clock_ctrl_nested
+design -reset
+verific -sv basic.sv
+verific -import -v -sva-continue-on-err clock_ctrl_nested
 
 # TODO vacuity
 # can we get assertion control from verific?

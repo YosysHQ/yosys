@@ -170,6 +170,24 @@ module clock_ctrl_nested (input clk, a, b, c, d, input x, y);
         ap8: assert property (p8);
     end
 
+    // various clocks that should be on the :enable
+    always @(posedge a)
+        ac1: assert property (@(posedge clk) seq);
+    always @(negedge b)
+        ac2: assert property (@(posedge clk) seq);
+    always @(edge c)
+        ac3: assert property (@(posedge clk) seq);
+    always @(posedge a, negedge b)
+        ac4: assert property (@(posedge clk) seq);
+    always @(posedge c or negedge c)
+        ac5: assert property (@(posedge clk) seq);
+    always @(posedge c iff d)
+        ac6: assert property (@(posedge clk) seq);
+    always @(d)
+        ac7: assert property (@(posedge clk) seq);
+    always @(posedge a, d)
+        ac8: assert property (@(posedge clk) seq);
+
     // clk can be ignored (not on the :enable)
     a1: assert property (@(posedge clk) p1);
     a2: assert property (@(posedge clk) p2);
@@ -227,6 +245,10 @@ module assert_params (input clk, input a, b, c);
     initial begin
         ia: assert property (prop);
         ic: cover property (prop);
+    end
+
+    initial @(posedge clk) begin
+        clk_ia: assert property(prop);
     end
 
     aa: assert property (prop);

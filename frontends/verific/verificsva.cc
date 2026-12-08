@@ -953,6 +953,7 @@ YOSYS_NAMESPACE_BEGIN
 
 pool<int> verific_sva_prims = {
 	// Copy&paste from Verific 3.16_484_32_170630 Netlist.h
+	PRIM_SVA_YOSYSHQ_ALWAYS_BODY,
 	PRIM_SVA_IMMEDIATE_ASSERT, PRIM_SVA_ASSERT, PRIM_SVA_COVER, PRIM_SVA_ASSUME,
 	PRIM_SVA_EXPECT, PRIM_SVA_POSEDGE, PRIM_SVA_NOT, PRIM_SVA_FIRST_MATCH,
 	PRIM_SVA_ENDED, PRIM_SVA_MATCHED, PRIM_SVA_CONSECUTIVE_REPEAT,
@@ -2357,6 +2358,32 @@ private:
 		// TODO figure out how to recognise named property blocks
 		using namespace property_ir;
 		switch (type) {
+			case PRIM_SVA_YOSYSHQ_ALWAYS_BODY:
+			{
+				auto *body_net = inst->GetInput();
+
+				auto body_type = PRIM_END;
+				auto *body_inst = body_net->Driver();
+				if (body_inst != nullptr && !body_net->IsMultipleDriven())
+					body_type = body_inst->Type();
+
+				// inherited clock, bypass always
+				if (body_type != PRIM_SVA_AT) {
+					// TODO check legality?
+					return parse_property(body_net);
+				}
+
+				// TODO check matching clock? would need to be
+				// on the SVA_AT that called this, since we no
+				// longer have the clocking context at this
+				// point
+
+				// wrap always body
+				ClkPropId body_id("always");
+				auto body = parse_property(body_net);
+				emit(*printer, declare(body_id, body));
+				return body_id;
+			}
 			case PRIM_SVA_AT:
 			{
 				auto [clock_expr, body_net] = parse_clock(inst);
