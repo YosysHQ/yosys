@@ -39,6 +39,7 @@ public:
 	std::map<Verific::Net*, RTLIL::SigBit> net_map;
 	std::map<Verific::Net*, Verific::Net*> sva_posedge_map;
 	pool<Verific::Net*> any_all_nets;
+	dict<Verific::Net*, int> ram_word_abits;
 
 	bool mode_gates, mode_keep, mode_nosva, mode_sva_continue, mode_names, mode_verific;
 	bool mode_autocover, mode_fullinit;
