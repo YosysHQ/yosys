@@ -1,7 +1,6 @@
 // barriers of NetTracker, see CheckpointWriter
 #include "kernel/ffinit.h"
 #include "kernel/netview/nettrack_internal.h"
-#include "kernel/register.h"
 
 YOSYS_NAMESPACE_BEGIN
 
@@ -15,13 +14,13 @@ void NetTracker::unprotect(RTLIL::Design *design)
 		detail::addConnectAliases(module, view);
 		detail::addBarrierAliases(module, view);
 	}
-	RTLIL::Selection selected = RTLIL::Selection::EmptySelection(design);
 	for (const auto &[module, barriers] : detail::barriersByModule(design)) {
-		for (RTLIL::Cell *barrier : barriers)
-			selected.select(module, barrier);
 		detail::moveInitsBack(module, barriers);
+		for (RTLIL::Cell *barrier : barriers) {
+			module->connect(barrier->getPort(ID::Y), barrier->getPort(ID::A));
+			module->remove(barrier);
+		}
 	}
-	Pass::call_on_selection(design, selected, "optbarriers -remove");
 	detail::removeOwnedKeeps(design);
 	RTLIL::IdString cut = design->twines().find(detail::cut_attr);
 	for (RTLIL::Module *module : design->modules()) {

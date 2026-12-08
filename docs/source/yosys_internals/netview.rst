@@ -72,7 +72,9 @@ pass.
 
 After ``resolve()``, a ref holds what its objects turned into:
 
-- A pin with a barrier becomes the pins now on its side of the barrier.
+- A pin with a barrier becomes the pins now on its side of the barrier. A load
+  pin that a pass moved off its barrier stays itself, unless a pass retyped its
+  cell.
 - A cell that a pass split or replaced becomes the cells now between its old
   barriers. ``port_cuts`` lists the pins on each old port. A cell that kept
   its id stays the ref, unless a new cell that other logic feeds drives one of

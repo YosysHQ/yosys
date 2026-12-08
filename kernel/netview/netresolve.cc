@@ -364,10 +364,18 @@ detail::PinList detail::Resolver::resolvePin(uint32_t ref_index)
 {
 	const HitList &barrier_hits = hits_by_ref_role_.get({ref_index, Anchor::Role::Barrier});
 	PinList pins = hitPins(ref_index, Anchor::Role::Pin);
-	if (barrier_hits.empty())
-		std::ranges::copy(hitPins(ref_index, Anchor::Role::CutPin), std::back_inserter(pins));
+	PinList cut_pins;
 	for (const AnchorHit &hit : barrier_hits)
-		std::ranges::copy(cutPins(hit), std::back_inserter(pins));
+		std::ranges::copy(cutPins(hit), std::back_inserter(cut_pins));
+	if (cut_pins.empty()) {
+		// barrier gone, or a load moved off it, see isOwnPin
+		// a driver that left its barrier is lost, see loadsBehind
+		for (const Netlist::Pin *pin : hitPins(ref_index, Anchor::Role::CutPin)) {
+			if (barrier_hits.empty() || (!pin->isDriver() && isOwnPin(ref_index, pin)))
+				cut_pins.push_back(pin);
+		}
+	}
+	std::ranges::copy(cut_pins, std::back_inserter(pins));
 	for (const Anchor &named : data_.top_ports_by_ref.get(ref_index)) {
 		const Netlist::Pin *pin = port_pin_by_place_.at({ref_index, named.port, named.bit}, nullptr);
 		if (pin == nullptr)
@@ -545,16 +553,35 @@ bool detail::Resolver::passBarrier(const Netlist::Instance *scope, const PortBit
 	return passCell(scope, at, target, walk);
 }
 
-// insbuf puts a buffer with no anchor before the loads, toward the drivers a new buffer can be the new driver
+// insbuf puts a buffer with no anchor on the cut wire, toward the drivers a new buffer can be the new driver
 bool detail::Resolver::addLeafPin(const Netlist::Pin *pin, const PortBit &at, WalkTarget target, CutWalk &walk)
 {
 	bool to_loads = target == WalkTarget::Loads;
 	if (pin->dir() != RTLIL::PD_INOUT && pin->isDriver() == to_loads)
 		return false;
-	bool is_buffer_before_loads = to_loads && pin->inst->type->is_buffer;
-	if (is_buffer_before_loads && data_.anchorsOf(view_.design(), at.cell).empty())
+	bool is_new_buffer = pin->inst->type->is_buffer && data_.anchorsOf(view_.design(), at.cell).empty();
+	if (is_new_buffer && (to_loads || walk.behind_buffer))
 		return passCell(pin->inst->parent, at, target, walk);
+	if (is_new_buffer && passDriverBuffer(pin, at, walk))
+		return true;
 	walk.pins.push_back(pin);
+	return true;
+}
+
+// false if the buffer stays the driver
+bool detail::Resolver::passDriverBuffer(const Netlist::Pin *pin, const PortBit &at, CutWalk &walk)
+{
+	CutWalk behind = walk;
+	behind.behind_buffer = true; // buffers further behind just pass
+	behind.skipped_reader = false;
+	bool passed = passCell(pin->inst->parent, at, WalkTarget::Drivers, behind);
+	bool found_pins = behind.pins.size() > walk.pins.size();
+	// else the buffer stays, the driver behind may have other loads
+	if (!passed || !found_pins || behind.skipped_reader)
+		return false;
+	behind.behind_buffer = false;
+	behind.skipped_reader = walk.skipped_reader;
+	walk = std::move(behind);
 	return true;
 }
 

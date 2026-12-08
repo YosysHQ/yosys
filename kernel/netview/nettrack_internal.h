@@ -38,7 +38,7 @@ template <typename K, typename V> struct ListMap {
 struct Anchor {
 	enum class Role : uint8_t {
 		Pin,     // leaf or scope pin, no barrier
-		CutPin,  // leaf pin with barrier, for when the barrier is gone
+		CutPin,  // leaf pin with barrier, for when the barrier is gone or a load left it
 		Cell,    // cell of an instance ref
 		Barrier, // barrier at a ref pin or at a pin of a ref cell
 		Port,    // wire of a top port
@@ -135,6 +135,7 @@ struct CutWalk {
 	pool<ScopePortBit> exit_ports; // walk went up through them
 	PinList pins;
 	bool skipped_reader = false; // a reader on the cut wire of a driver, see ownPins
+	bool behind_buffer = false;  // see passDriverBuffer
 };
 
 struct AnchorHit {
@@ -176,6 +177,7 @@ private:
 	bool isReader(const Netlist::Instance *inst, const PortBit &at) const;
 	bool passBarrier(const Netlist::Instance *scope, const PortBit &at, WalkTarget target, CutWalk &walk);
 	bool addLeafPin(const Netlist::Pin *pin, const PortBit &at, WalkTarget target, CutWalk &walk);
+	bool passDriverBuffer(const Netlist::Pin *pin, const PortBit &at, CutWalk &walk);
 	bool passCell(const Netlist::Instance *scope, const PortBit &at, WalkTarget target, CutWalk &walk);
 	bool addPinsAbove(const Netlist::Instance *scope, RTLIL::SigBit root, WalkTarget target, CutWalk &walk);
 	bool addPinsBelow(const Netlist::Instance *inst, const PortBit &at, WalkTarget target, CutWalk &walk);

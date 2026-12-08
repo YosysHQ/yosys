@@ -25,6 +25,26 @@ static void addAnd2(Module *module, const char *name, const SigSpec &a, const Si
 	gate->setPort(ID(Y), y);
 }
 
+static Cell *addBuffer(Module *module, const char *name, const SigSpec &a, const SigSpec &y)
+{
+	Cell *buffer = module->addCell(name, ID($_BUF_));
+	buffer->setPort(ID::A, a);
+	buffer->setPort(ID::Y, y);
+	return buffer;
+}
+
+// u_inv0 becomes a new driver with a new buffer on the old wire
+static std::pair<Cell *, Cell *> replaceWithBufferedDriver(Module *top, Cell *u_inv0)
+{
+	Wire *new_y = top->addWire("\\new_y");
+	Cell *new_driver = top->addCell("\\new_driver", ID(INV));
+	new_driver->setPort(ID(A), u_inv0->getPort(ID(A)));
+	new_driver->setPort(ID(Y), new_y);
+	Cell *buffer = addBuffer(top, "\\insbuf", new_y, u_inv0->getPort(ID(Y)));
+	top->remove(u_inv0);
+	return {new_driver, buffer};
+}
+
 static Cell *addBidiCell(Design *design, Module *parent, const SigSpec &signal)
 {
 	Module *bidi = design->addModule("\\BIDI");
@@ -99,7 +119,6 @@ static void expectKept(const TrackedRef &ref, const Netlist::Instance *kept, boo
 
 TEST_F(NetProtectTest, unprotectKeepsTheAnchors)
 {
-	ensurePasses();
 	TrackedView t(d);
 	TrackedRef cell{.kind = TrackedRef::Kind::Instance, .instances = {t.child(u_inv2)}};
 	TrackedRef pin = pinRef({t.child(u_inv2)->pins[0]});
@@ -725,7 +744,6 @@ TEST_F(NetProtectTest, publicCutWireNamesNoNet)
 // unprotect undoes a cut wire chain, keeps the net name and init
 static void expectCutWireChainUnprotected(Design *d, Module *top, Cell *u_inv0, Cell *u_sub, bool sorted)
 {
-	ensurePasses();
 	Wire *hidden = top->addWire("$hidden");
 	hidden->attributes[ID::init] = State::S1;
 	u_inv0->setPort(ID(Y), hidden);
@@ -1084,7 +1102,6 @@ TEST_F(NetProtectTest, driverPinOfACellThatBecameAWireIsLost)
 
 TEST_F(NetProtectTest, initOfACutDriverMovesToTheCutWire)
 {
-	ensurePasses();
 	d0->attributes[ID::init] = State::S1;
 	TrackedView t(d);
 	TrackedRef ref = pinRef({t.child(u_inv0)->pins[1]});
@@ -1112,6 +1129,69 @@ TEST_F(NetProtectTest, constantPassesAChainOfBarriers)
 	t.checkpoint({&driver, &input});
 	EXPECT_EQ(barriersOf(top).size(), 1u); // at the driver input, see protectDriver
 	EXPECT_EQ(load->getPort(ID(A)), SigSpec(State::S0));
+}
+
+// a load that a pass moved off its barrier stays itself, a driver is lost
+TEST_F(NetProtectTest, pinMovedOffItsBarrier)
+{
+	TrackedView t(d);
+	TrackedRef load = pinRef({t.child(u_inv2)->pins[0]});
+	TrackedRef driver = pinRef({t.child(u_inv0)->pins[1]});
+	t.checkpoint({&load, &driver});
+	u_inv2->setPort(ID(A), in); // connect -port
+	detachPort(u_inv0, ID(Y), "\\dangling");
+	t.next({&load, &driver});
+	EXPECT_EQ(load.pins, Pins{t.child(u_inv2)->pins[0]});
+	EXPECT_TRUE(driver.gone);
+}
+
+// a retyped load off its barrier is lost, see isOwnPin
+TEST_F(NetProtectTest, retypedLoadPinOffItsBarrierIsLost)
+{
+	TrackedView t(d);
+	TrackedRef ref = pinRef({t.child(u_inv2)->pins[0]});
+	t.checkpoint({&ref});
+	u_inv2->type = inv2->name;
+	u_inv2->setPort(ID(A), in);
+	t.next({&ref});
+	EXPECT_TRUE(ref.gone);
+}
+
+// abc -dff then insbuf, the ref moves behind the buffer
+TEST_F(NetProtectTest, driverPinPassesANewBufferToTheNewDriver)
+{
+	TrackedView t(d);
+	TrackedRef ref = pinRef({t.child(u_inv0)->pins[1]});
+	t.checkpoint({&ref});
+	Cell *new_driver = replaceWithBufferedDriver(top, u_inv0).first;
+	t.next({&ref});
+	EXPECT_EQ(ref.pins, Pins{t.child(new_driver)->findPin("Y", 0)});
+}
+
+// a map replaced the driver with buffers, the ref stays on the last one
+TEST_F(NetProtectTest, driverPinReplacedByBuffersStaysOnTheLastBuffer)
+{
+	TrackedView t(d);
+	TrackedRef ref = pinRef({t.child(u_inv0)->pins[1]});
+	t.checkpoint({&ref});
+	Wire *between = top->addWire("\\between");
+	addBuffer(top, "\\first", u_inv0->getPort(ID(A)), between);
+	Cell *last = addBuffer(top, "\\last", between, u_inv0->getPort(ID(Y)));
+	top->remove(u_inv0);
+	t.next({&ref});
+	EXPECT_EQ(ref.pins, Pins{t.child(last)->findPin("Y", 0)});
+}
+
+// the new driver has another load, so the buffer stays the ref
+TEST_F(NetProtectTest, driverPinStaysOnANewBufferWithOtherLoadsBehind)
+{
+	TrackedView t(d);
+	TrackedRef ref = pinRef({t.child(u_inv0)->pins[1]});
+	t.checkpoint({&ref});
+	auto [new_driver, buffer] = replaceWithBufferedDriver(top, u_inv0);
+	top->addCell("\\other", ID(INV))->setPort(ID(A), new_driver->getPort(ID(Y)));
+	t.next({&ref});
+	EXPECT_EQ(ref.pins, Pins{t.child(buffer)->findPin("Y", 0)});
 }
 
 YOSYS_NAMESPACE_END

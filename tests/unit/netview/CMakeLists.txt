@@ -6,7 +6,6 @@ yosys_gtest(netview
 	COMPONENTS
 		design
 		flatten
-		optbarriers
 		rename
 		splitnets
 		submod
