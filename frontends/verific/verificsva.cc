@@ -2237,7 +2237,7 @@ private:
 		return {clock_expr, body_net};
 	}
 
-	property_ir::ClkSeqExpr parse_sequence(Net *net)
+	property_ir::ClkSeqExpr parse_sequence(Net *net, bool reject_at = true)
 	{
 		log_assert(net != nullptr);
 		auto type = PRIM_END;
@@ -2248,6 +2248,16 @@ private:
 		// TODO figure out how to recognise named sequence blocks
 		using namespace property_ir;
 		switch (type) {
+			case PRIM_SVA_AT:
+			{
+				if (reject_at)
+					// TODO distinguish between unsupported
+					// and illegal (this is illegal)
+					parser_error(inst);
+
+				auto [clock_expr, body_net] = parse_clock(inst);
+				return clk_seq_clocked(clock_expr, parse_sequence(body_net));
+			}
 			case PRIM_GND:
 				return clk_seq_bool(constant(false));
 			case PRIM_PWR:
@@ -2255,15 +2265,15 @@ private:
 			case PRIM_SVA_SEQ_CONCAT:
 			{
 				auto range = get_sva_range(inst);
-				auto second = parse_sequence(inst->GetInput2());
+				auto second = parse_sequence(inst->GetInput2(), false);
 				if (is_input1_const_true(inst) && range.single(0))
 					return second;
 				else if (is_input1_const_true(inst))
 					return clk_seq_delay(range, parse_sequence(inst->GetInput2()));
 				else if (range.single(0))
-					return clk_seq_fusion(parse_sequence(inst->GetInput1()), second);
+					return clk_seq_fusion(parse_sequence(inst->GetInput1(), false), second);
 				else {
-					auto first = parse_sequence(inst->GetInput1());
+					auto first = parse_sequence(inst->GetInput1(), false);
 					if (!range.single(1))
 						second = clk_seq_delay(range, second);
 					return clk_seq_concat(first, second);
@@ -2353,10 +2363,11 @@ private:
 				return clk_prop_clocked(clock_expr, parse_property(body_net));
 			}
 			case PRIM_SVA_OVERLAPPED_IMPLICATION:
-				return clk_prop_overlapped_implication(parse_sequence(inst->GetInput1()), parse_property(inst->GetInput2()));
+				return clk_prop_overlapped_implication(parse_sequence(inst->GetInput1(), false), parse_property(inst->GetInput2()));
 			case PRIM_SVA_NON_OVERLAPPED_IMPLICATION:
-				return clk_prop_non_overlapped_implication(parse_sequence(inst->GetInput1()), parse_property(inst->GetInput2()));
+				return clk_prop_non_overlapped_implication(parse_sequence(inst->GetInput1(), false), parse_property(inst->GetInput2()));
 			case PRIM_SVA_OVERLAPPED_FOLLOWED_BY:
+				// TODO can followed by take a (multi)clocked sequence?
 				return clk_prop_overlapped_followed_by(parse_sequence(inst->GetInput1()), parse_property(inst->GetInput2()));
 			case PRIM_SVA_NON_OVERLAPPED_FOLLOWED_BY:
 				return clk_prop_non_overlapped_followed_by(parse_sequence(inst->GetInput1()), parse_property(inst->GetInput2()));
@@ -2376,10 +2387,10 @@ private:
 				return clk_prop_strong_nexttime(get_sva_int(inst), parse_property(inst->GetInput()));
 			case PRIM_SVA_STRONG:
 				// TODO consider unwrapping if it's just a clk-seq-bool
-				return clk_prop_strong(parse_sequence(inst->GetInput()));
+				return clk_prop_strong(parse_sequence(inst->GetInput(), false));
 			case PRIM_SVA_WEAK:
 				// TODO consider unwrapping if it's just a clk-seq-bool
-				return clk_prop_weak(parse_sequence(inst->GetInput()));
+				return clk_prop_weak(parse_sequence(inst->GetInput(), false));
 			case PRIM_SVA_IF:
 			{
 				if (is_input1_const_true(inst))
