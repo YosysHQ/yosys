@@ -269,9 +269,7 @@ struct EquivSimpleWorker : public EquivWorker<EquivSimpleConfig>
 	}
 	void construct_ezsat(const pool<SigBit>& input_bits, int step)
 	{
-		log("ezsat\n");
 		if (cfg.set_assumes) {
-			log("yep assume\n");
 			if (cfg.verbose && step == cfg.max_seq) {
 				RTLIL::SigSpec assumes_a, assumes_en;
 				satgen.getAssumes(assumes_a, assumes_en, step+1);
