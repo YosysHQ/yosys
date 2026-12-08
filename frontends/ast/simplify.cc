@@ -5269,7 +5269,8 @@ void AstNode::expand_genblock(const std::string &prefix)
 					} else if (flag_autowire || identifier_str == "\\$global_clock") {
 						auto auto_wire = std::make_unique<AstNode>(child->location, AST_AUTOWIRE);
 						auto_wire->str = identifier_str;
-						children.push_back(std::move(auto_wire));
+						prefix_node(auto_wire.get());
+						current_ast_mod->children.push_back(std::move(auto_wire));
 					} else {
 						input_error("Identifier `%s' is implicitly declared and `default_nettype is set to none.\n", identifier_str.c_str());
 					}

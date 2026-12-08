@@ -1,0 +1,25 @@
+read_verilog -sv <<EOT
+module top(input wire [31:0] i, output wire [31:0] z);
+  function automatic [31:0] b;
+    inputb = i * 5;
+  endfunction
+  assign z = b(i);
+endmodule
+EOT
+hierarchy -check
+proc
+opt
+design -reset
+
+logger -expect error "Failed to detect width for parameter .*p4!" 1
+read_verilog -sv <<EOT
+module top(input [7:0] in, output [7:0] out);
+  function [7:0] f;
+    input [7:0] i;
+    parameter p4 = ppx;
+    f = i + p4;
+  endfunction
+  assign out = f(in);
+endmodule
+EOT
+logger -check-expected
