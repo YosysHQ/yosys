@@ -1,0 +1,18 @@
+read_rtlil <<EOT
+module \sub
+  wire input 1 \a
+end
+module \top
+  wire input 1 \a
+  wire output 2 \y
+  attribute \blackbox 1
+  cell $not \sub
+    parameter \A_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A \a
+    connect \Y \y
+  end
+end
+EOT
+check -assert
