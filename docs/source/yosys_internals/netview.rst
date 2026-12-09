@@ -23,8 +23,8 @@ The view looks through `$connect` and `$barrier` cells, and gives them,
 ``Netlist::CellLibrary`` you pass to the constructor, else from a blackbox
 module, else from the Yosys cell types. The view does not follow the design.
 ``upToDate()`` turns false when the module list, the top, or the cells, wires
-or connections of a module in the view change. It misses cell parameters and
-attributes. The RTLIL pointers in the records are only safe while it is true.
+or connections of a module in the view change. The RTLIL pointers in the
+records are only safe while it is true.
 The caller checks it, and ``checkpoint()`` asserts it.
 
 ``NetTracker`` (:file:`kernel/netview/nettrack.h`) finds the objects of an old
@@ -37,10 +37,8 @@ turned into.
 Usage
 ~~~~~
 
-The design needs a top module and no processes, so run `hierarchy -top` and
-`proc` first. ``NetView::buildable()`` tells you why a design has no view.
-The constructor can still fail with ``log_cmd_error`` on a leaf type with no
-known ports.
+Run `hierarchy -top` and `proc` first. ``NetView::buildable()`` tells you why
+a design has no view.
 
 Put the objects you want to follow in a ``TrackedRef``. A ref holds pins,
 instances or nets, one kind per ref, and never the top instance.
@@ -98,37 +96,32 @@ every pin of a leaf ref cell and at the leaf drivers of a ref net. Leaf ref
 cells get ``keep`` and scope ref cells get ``keep_hierarchy``. So does a
 scope with a private name above a ref, because `flatten` only keeps scope
 names below public ones, and the scope of a hierarchical pin ref and each scope
-a net ref is in or touches, so `flatten` dissolves no ref. A ref on a wide net,
-like a clock or a reset, so keeps every scope the net reaches. Inout, constant
+a net ref is in or touches, so `flatten` dissolves no ref. Inout, constant
 and unconnected pins and top ports get no barrier.
 A kept scope keeps its parents.
 
 The view unfolds the hierarchy, so a ref names one instance, and only that
-instance comes back from ``resolve()``. The barriers and keep attributes go
-into the module though, which all its instances share. So the other instances
-get them too and are optimized less. Run `flatten` or `uniquify` first if that
-matters.
+instance comes back from ``resolve()``.
 
 ``unprotect()`` removes only the barriers, keep attributes and cut marks that
 the tracker added. The ids, depths and ``hdlname`` stay, so ``resolve()`` still
-finds cells, leaf pins and nets. A scope pin with a barrier is anchored only by it
-and gets lost, and so does a net on a port of a scope that `flatten` dissolves
-later. Call it before you write the design out.
+finds cells, leaf pins and nets. Call it before you write the design out.
 
 Limits
 ~~~~~~
 
+- A design needs a top module, with no processes in it or below it.
+- The constructor fails with ``log_cmd_error`` on a connected leaf with no port
+  model.
+- A net has one name, so its alias wires are not names of it. A constant net has
+  none.
+- ``upToDate()`` misses changes of cell parameters and attributes.
 - Use one tracker per design, from one thread.
-- If a pass copies a cell with its id and no copy stays at its old place in
-  the hierarchy, ``resolve()`` cannot tell the copies apart. The cell is then
-  ``gone``, and the ref becomes the cells between its barriers, if any.
-- A copy of a cell that kept its attributes can be found in place of the
-  deleted original.
-- Without a barrier, a cell or wire is lost when a pass drops its attributes.
-- `flatten -noscopeinfo` is not supported.
-- A flatten copy is lost if its `$scopeinfo` is gone before ``resolve()``, like
-  after `opt_clean -purge` in `synth_intel`, `synth_gatemate` or
-  `synth_quicklogic`.
-- Twins below a scope with a private name are lost after `flatten`.
-- A new scope, like one from `submod`, adds no level. An object below it that
-  is still found outside it is a copy.
+- ``resolve()`` finds cells and pins by id only. Without a barrier, one is lost
+  when a pass drops its attributes.
+- A driver pin ref that a pass moves off its barrier to another net is lost.
+- A flatten copy is lost if its `$scopeinfo` is gone before ``resolve()``, so
+  `flatten -noscopeinfo` is not supported.
+- `abc9` drops the barrier ids, so a ref on logic that it maps is lost.
+- Barriers keep the neighbor cells of a ref. They go into the module, so every
+  instance of it is optimized less. Run `flatten` or `uniquify` first.
