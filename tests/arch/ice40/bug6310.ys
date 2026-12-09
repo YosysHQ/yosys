@@ -1,0 +1,13 @@
+read_verilog <<EOT
+module top(input clk, input [5:0] a, input [5:0] b, output reg [11:0] p);
+  reg [5:0] ar, br;
+  reg [11:0] m;
+  always @(posedge clk) begin ar <= a; br <= b; m <= ar * br; p <= m; end
+endmodule
+EOT
+proc
+equiv_opt -assert -async2sync -map +/ice40/cells_sim.v synth_ice40 -dsp
+design -load postopt
+cd top
+select -assert-count 1 t:SB_MAC16
+select -assert-none t:SB_MAC16 %% t:* %D
