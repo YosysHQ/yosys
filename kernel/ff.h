@@ -216,6 +216,9 @@ struct FfData : FfTypeData {
 
 	Cell *emit();
 
+	// true if emit() turns this FF into a const driver
+	bool emits_const_driver() const;
+
 	// Removes init attribute from the Q output, but keeps val_init unchanged.
 	// It will be automatically reattached on emit.  Use this before changing sig_q.
 	void remove_init() {

@@ -198,7 +198,7 @@ struct ConstBitsContext
 		std::vector<ConstObligation> obligations;
 
 		for (auto cell : worker.module->selected_cells()) {
-			if (!cell->is_builtin_ff())
+			if (!cell->is_builtin_ff() || cell->has_keep_attr())
 				continue;
 
 			FfData ff(&worker.initvals, cell);
