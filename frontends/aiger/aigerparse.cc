@@ -558,6 +558,7 @@ void AigerReader::parse_xaiger()
 				mapping_cells.push_back(std::move(mapping_cell));
 			}
 
+			ConstEvalAig ce(module);
 			for (unsigned i = 0; i < instanceNum; ++i) {
 				uint32_t cellID = parse_xaiger_literal(f);
 				uint32_t rootNodeID = parse_xaiger_literal(f);
@@ -583,7 +584,7 @@ void AigerReader::parse_xaiger()
 					input_sig.append(input);
 				}
 
-				ConstEvalAig ce(module);
+				ce.clear();
 				bool compute_deps_success = ce.compute_deps</*DEPTH_LIMIT=*/true>(output_sig, input_sig.to_sigbit_pool());
 
 				{
@@ -597,6 +598,8 @@ void AigerReader::parse_xaiger()
 					log_assert(output_cell);
 					module->remove(output_cell);
 				}
+
+				ce.sig2driver.erase(output_sig);
 
 				if (compute_deps_success) {
 					auto sources_pool = pool<int>{};
