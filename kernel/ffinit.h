@@ -54,17 +54,15 @@ struct FfInitVals
 				continue;
 
 			// if this is none, then `bit` aliases a constant
-			// setting an init attr on a constant doesn't make sense,
-			// emitting an error breaks compatability, instead warn and continue
+			// an init value that disagrees with the constant is an error
 			if (bit.wire == nullptr) {
 				if (bit.data == val)
 					continue;
 				auto src = wire->get_src_attribute();
 				if (!src.empty())
 					src += ": ";
-				log_warning("%sSignal %s has init value %s, but is also constant driven by %s.\n",
+				log_error("%sSignal %s has init value %s, but is also constant driven by %s.\n",
 						src, log_signal(SigBit(wire, i)), log_signal(val), log_signal(bit));
-				continue;
 			}
 
 			if (initbits.count(bit)) {
