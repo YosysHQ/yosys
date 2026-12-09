@@ -125,7 +125,7 @@ struct ConstEvalAig
 		if (DEPTH_LIMIT && depth < 0)
 			return false;
 
-		if (sig2driver.count(output) == 0)
+		if (inputs.count(output) || sig2driver.count(output) == 0)
 			return true;
 
 		RTLIL::Cell *cell = sig2driver.at(output);
