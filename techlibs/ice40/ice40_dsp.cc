@@ -272,6 +272,7 @@ void create_ice40_dsp(ice40_dsp_pm &pm)
 	else
 		pm.blacklist(st.mul);
 	pm.autoremove(st.ffFJKG);
+	pm.autoremove(st.ffH);
 	pm.autoremove(st.add);
 }
 
