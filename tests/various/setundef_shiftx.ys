@@ -1,0 +1,25 @@
+# setundef -anyseq gives the out-of-range bits of $shiftx a free value
+read_verilog <<EOT
+module top(input [3:0] v, input [2:0] i, input signed [2:0] k, output o, output [1:0] p);
+	assign o = v[i];
+	assign p = v[k +: 2];
+endmodule
+EOT
+proc
+design -save orig
+
+setundef -zero
+select -assert-count 2 t:$shiftx
+design -load orig
+
+setundef -anyseq
+select -assert-none t:$shiftx
+select -assert-count 2 t:$anyseq
+
+# In range: the bits of v
+sat -set i 2 -set v 4'b0100 -prove o 1 -verify
+sat -set k 2 -set v 4'b1000 -prove p 2'b10 -verify
+# Out of range: free bits
+sat -set i 4 -set v 0 -prove o 0 -falsify
+sat -set k -1 -set v 0 -prove p 0 -falsify
+sat -set k -1 -set v 4'b0001 -prove p[1] 1 -verify

@@ -136,6 +136,8 @@ struct SetundefPass : public Pass {
 		log("    setundef [options] [selection]\n");
 		log("\n");
 		log("This command replaces undef (x) constants with defined (0/1) constants.\n");
+		log("With -anyseq, -anyconst, -allseq and -allconst, it also replaces the undef\n");
+		log("bits that $shiftx cells give for out-of-range shift amounts.\n");
 		log("\n");
 		log("    -undriven\n");
 		log("        also set undriven nets to constant values\n");
@@ -551,6 +553,36 @@ struct SetundefPass : public Pass {
 					}
 					if (changed)
 						mem.emit();
+				}
+			}
+
+			if (worker.formal_mode())
+			{
+				// $shiftx gives x for the output bits whose index falls outside A.
+				// Drive these bits like the other undef bits.
+				for (auto cell : module->selected_cells())
+				{
+					if (cell->type != ID($shiftx) || !should_rewrite_cell(cell))
+						continue;
+
+					SigSpec sig_b = cell->getPort(ID::B);
+					SigSpec sig_y = cell->getPort(ID::Y);
+					int width_a = cell->getParam(ID::A_WIDTH).as_int();
+					int width_y = GetSize(sig_y);
+					bool b_signed = cell->getParam(ID::B_SIGNED).as_bool();
+
+					cell->type = ID($shift);
+					if (!b_signed && GetSize(sig_b) < 30 && (1 << GetSize(sig_b)) - 1 + width_y <= width_a)
+						continue;
+
+					// A shift of all-ones marks the output bits that read A.
+					SigSpec in_range = module->addWire(NEW_ID, width_y);
+					Cell *mask = module->addShift(NEW_ID, SigSpec(State::S1, width_a), sig_b, in_range, false, cell->get_src_attribute());
+					mask->setParam(ID::B_SIGNED, b_signed);
+
+					SigSpec shifted = module->addWire(NEW_ID, width_y);
+					cell->setPort(ID::Y, shifted);
+					module->addBwmux(NEW_ID, worker.formal_driver(module, width_y), shifted, in_range, sig_y, cell->get_src_attribute());
 				}
 			}
 
