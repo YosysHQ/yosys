@@ -1,0 +1,8 @@
+# https://github.com/YosysHQ/yosys/issues/6598
+read_verilog -icells <<EOT
+module top;
+  \$__ICE40_RAM4K_ #(.INIT(4096'b0x000000100000)) ram ();
+endmodule
+EOT
+techmap -map +/ice40/brams_map.v
+select -assert-count 1 t:SB_RAM40_4K r:INIT_0=256'b1000000x000 %i
