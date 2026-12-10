@@ -874,6 +874,8 @@ select -assert-count 1 t:$memrd_v2 r:TRANSPARENCY_MASK=1'b1 r:COLLISION_X_MASK=1
 design -reset
 
 # Test cases for $bmux in read and write data
+# Can be produced by verific part-select through pmux2bmux
+# see examples in tests/verific/partsel.ys
 
 read_verilog -icells << EOT
 

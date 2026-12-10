@@ -965,7 +965,7 @@ struct ShareWorker
 						used_in_a_parts.insert(i / width);
 
 				for (int idx : used_in_a_parts) {
-					// Unlike other muxes, $bmux has a defined output if a selector bit is X as long as all candidate branches agree on the value to take.
+					// Unlike $pmux, $bmux has a defined output if a selector bit is X as long as all candidate branches agree on the value to take.
 					// Omit X selector bits from the pattern (this word is reachable despite them).
 					auto idx_as_const = RTLIL::Const(idx, GetSize(sig_s));
 					SigSpec ctrl;

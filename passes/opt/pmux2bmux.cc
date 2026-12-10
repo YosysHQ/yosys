@@ -6,7 +6,7 @@ USING_YOSYS_NAMESPACE
 PRIVATE_NAMESPACE_BEGIN
 
 struct Pmux2BmuxPass : public Pass {
-	Pmux2BmuxPass() : Pass("pmux2bmux", "transform $shl-decoded $pmux cells to $bmux cells") { }
+	Pmux2BmuxPass() : Pass("pmux2bmux", "transform $shl-decoded $pmux cells to $bmux cells") {}
 
 	void help() override
 	{
@@ -25,17 +25,22 @@ struct Pmux2BmuxPass : public Pass {
 		log_header(design, "Executing PMUX2BMUX pass.\n");
 		extra_args(args, 1, design);
 
-		// Find decoder candidates: cells of the shape (1 << index) as produced by import of verific OPER_DECODER
-		// and $reduce_or cells that might be introduced between the decoder and selection due to opt_reduce
-		for (auto module : design->selected_modules())
-		{
+		// Finds items with kind of shape:
+		//             --------
+		// i -----B--> | $shl |        ---------
+		// 1'b1 --A--> |      | -Y-S-> | $pmux |
+		//             --------        |       | -> Y
+		//     (other ports)  ...  --> |       |
+		//                             ---------
+		// And folds into a single $bmux with i as the select input.
+		// Also traverses $reduce_or cells on the $shl -Y-S-> $pmux path
+		// that are often introduced by opt_reduce
+		for (auto module : design->selected_modules()) {
 			SigMap sigmap(module);
 			dict<SigBit, pair<Cell *, int>> decoders;
 			dict<SigBit, Cell *> reduce_ors;
 
-
-			for (auto cell : module->cells())
-			{
+			for (auto cell : module->cells()) {
 				if (cell->type == ID($reduce_or)) {
 					SigSpec y = sigmap(cell->getPort(ID::Y));
 					if (!y.empty() && y[0].wire)
@@ -62,14 +67,13 @@ struct Pmux2BmuxPass : public Pass {
 				}
 			}
 
-			pool<Cell*> cells_to_remove;
-			for (auto pmux : module->selected_cells())
-			{
+			pool<Cell *> cells_to_remove;
+			for (auto pmux : module->selected_cells()) {
 				if (pmux->type != ID($pmux) || pmux->get_bool_attribute(ID::keep))
 					continue;
 
 				SigSpec s = sigmap(pmux->getPort(ID::S));
-				Cell* shl = nullptr;
+				Cell *shl = nullptr;
 				dict<int, int> decoded_arms;
 				bool valid = true;
 				for (int arm = 0; arm < GetSize(s) && valid; arm++) {
@@ -104,12 +108,12 @@ struct Pmux2BmuxPass : public Pass {
 					new_data.replace(index * width, old_data.extract(arm * width, width));
 				log_debug("replacing $pmux cell %s driven by $shl cell %s with $bmux\n", pmux->name, shl->name);
 				SigSpec y = pmux->getPort(ID::Y);
-				Cell* new_cell = module->addBmux(NEW_ID, new_data, shl->getPort(ID::B), y);
+				Cell *new_cell = module->addBmux(NEW_ID, new_data, shl->getPort(ID::B), y);
 				new_cell->attributes = pmux->attributes;
 				pmux->unsetPort(ID::Y);
 				cells_to_remove.insert(pmux);
 			}
-			for (auto cell: cells_to_remove) {
+			for (auto cell : cells_to_remove) {
 				module->remove(cell);
 			}
 		}

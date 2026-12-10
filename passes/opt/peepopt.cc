@@ -32,7 +32,7 @@ USING_YOSYS_NAMESPACE
 PRIVATE_NAMESPACE_BEGIN
 
 struct PeepoptPass : public Pass {
-	PeepoptPass() : Pass("peepopt", "collection of peephole optimizers") { }
+	PeepoptPass() : Pass("peepopt", "collection of peephole optimizers") {}
 	void help() override
 	{
 		//   |---v---|---v---|---v---|---v---|---v---|---v---|---v---|---v---|---v---|---v---|
@@ -83,8 +83,7 @@ struct PeepoptPass : public Pass {
 		bool formalclk = false;
 
 		size_t argidx;
-		for (argidx = 1; argidx < args.size(); argidx++)
-		{
+		for (argidx = 1; argidx < args.size(); argidx++) {
 			if (args[argidx] == "-formalclk") {
 				formalclk = true;
 				continue;
@@ -98,14 +97,12 @@ struct PeepoptPass : public Pass {
 		// 2x implies there is a constant shift larger than the input-data which should be extremely rare
 		int shiftadd_max_ratio = design->scratchpad_get_int("peepopt.shiftadd.max_data_multiple", 2);
 
-		for (auto module : design->selected_modules())
-		{
+		for (auto module : design->selected_modules()) {
 			bool did_something = true;
 
-			while (did_something)
-			{
+			while (did_something) {
 				MatchContext ctx(module);
-				vector<Cell*> cells = module->selected_cells();
+				vector<Cell *> cells = module->selected_cells();
 
 				if (formalclk) {
 					PeepoptFormalClockgateff formal_clockgateff(ctx, cells);
@@ -128,7 +125,9 @@ struct PeepoptPass : public Pass {
 					bmux.run();
 					muldiv.run();
 					muldiv_c.run();
-					did_something = shiftadd.did_something || shiftmul_right.did_something || shiftmul_left.did_something || shiftpow2.did_something || bmux.did_something || muldiv.did_something || muldiv_c.did_something;
+					did_something = shiftadd.did_something || shiftmul_right.did_something || shiftmul_left.did_something ||
+							shiftpow2.did_something || bmux.did_something || muldiv.did_something ||
+							muldiv_c.did_something;
 				}
 			}
 		}

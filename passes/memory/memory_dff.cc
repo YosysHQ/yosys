@@ -29,7 +29,10 @@
 USING_YOSYS_NAMESPACE
 PRIVATE_NAMESPACE_BEGIN
 
-// For each other branch in a traversed mux, record the S input signal, the value it has for this branch to be taken, and the data bits passed through
+// For each other branch in a traversed mux, record:
+// - the S input signal
+// - the value it has for this branch to be taken
+// - the data bits passed through
 struct OtherBranch {
 	SigSpec sig_s;
 	Const s_val;

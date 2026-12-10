@@ -13,7 +13,6 @@ equiv_opt -assert -undef synth -noabc -verific-partsel
 design -load postopt
 # leave some wiggle room for unrelated changes in cell count: at time of commit this code produces 14 cells with this PR and 136 before.
 select -assert-max 24 t:*
-stat
 
 design -reset
 
@@ -33,7 +32,6 @@ equiv_opt -assert -undef synth -noabc -verific-partsel
 design -load postopt
 # at time of commit this code produces 12 cells
 select -assert-max 22 t:*
-stat
 
 design -reset
 
@@ -47,7 +45,6 @@ verific -import chacha_partsel
 equiv_opt -assert -undef synth -noabc -verific-partsel
 design -load postopt
 select -assert-max 128 t:*
-stat
 
 design -reset
 
