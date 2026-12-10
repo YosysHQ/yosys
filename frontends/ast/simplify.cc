@@ -4298,6 +4298,8 @@ skip_dynamic_range_lvalue_expansion:;
 					newNode = std::make_unique<AstNode>(location, AST_ADD, std::move(newNode), std::move(or_node));
 				}
 
+				// $countbits and $countones return int (IEEE 1800-2017 20.9)
+				newNode = std::make_unique<AstNode>(location, AST_TO_SIGNED, std::move(newNode));
 				goto apply_newNode;
 			}
 
