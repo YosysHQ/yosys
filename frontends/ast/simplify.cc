@@ -970,6 +970,19 @@ static void mark_auto_nosync(AstNode *block, const AstNode *wire)
 	block->set_attribute(auto_nosync_prefix + wire->str, AstNode::mkconst_int(block->location, 1, false));
 }
 
+static void remap_id2ast(AstNode *node, const dict<AstNode*, AstNode*, hashlib::hash_ptr_ops> &remap)
+{
+	if (node->id2ast) {
+		auto it = remap.find(node->id2ast);
+		if (it != remap.end())
+			node->id2ast = it->second;
+	}
+	for (auto &child : node->children)
+		remap_id2ast(child.get(), remap);
+	for (auto &[_, attr] : node->attributes)
+		remap_id2ast(attr.get(), remap);
+}
+
 // block names can be prefixed with an explicit scope during elaboration
 static bool is_autonamed_block(const std::string &str) {
 	size_t last_dot = str.rfind('.');
@@ -1319,6 +1332,8 @@ bool AstNode::simplify(bool const_fold, int stage, int width_hint, bool sign_hin
 				}
 			}
 		}
+		dict<AstNode*, AstNode*, hashlib::hash_ptr_ops> merged_wires = {};
+		std::vector<std::unique_ptr<AstNode>> erased_wires = {};
 		for (size_t i = 0; i < children.size(); i++) {
 			AstNode* node = children[i].get();
 
@@ -1373,6 +1388,8 @@ bool AstNode::simplify(bool const_fold, int stage, int width_hint, bool sign_hin
 					for (auto &it : node->attributes) {
 						first_node->set_attribute(it.first, it.second->clone());
 					}
+					merged_wires[node] = first_node;
+					erased_wires.push_back(std::move(children[i]));
 					children.erase(children.begin()+(i--));
 					did_something = true;
 					continue;
@@ -1401,8 +1418,12 @@ bool AstNode::simplify(bool const_fold, int stage, int width_hint, bool sign_hin
 				}
 			}
 		}
+		if (!merged_wires.empty()) {
+			remap_id2ast(this, merged_wires);
+			erased_wires.clear();
+		}
 		for (size_t i = 0; i < children.size(); i++) {
-			auto& node = children[i];
+			AstNode *node = children[i].get();
 			if (node->type == AST_PARAMETER || node->type == AST_LOCALPARAM || node->type == AST_WIRE || node->type == AST_AUTOWIRE || node->type == AST_MEMORY || node->type == AST_TYPEDEF)
 				while (node->simplify(true, 1, -1, false))
 					did_something = true;
@@ -1689,6 +1710,8 @@ bool AstNode::simplify(bool const_fold, int stage, int width_hint, bool sign_hin
 
 	case AST_PARAMETER:
 	case AST_LOCALPARAM:
+		if (children.empty() || (children.size() == 1 && (children[0]->type == AST_RANGE || children[0]->type == AST_WIRETYPE)))
+			input_error("Parameter `%s' has no default value and has not been overridden!\n", str);
 		// if parameter is implicit type which is the typename of a struct or union,
 		// save information about struct in wiretype attribute
 		if (children[0]->type == AST_IDENTIFIER && current_scope.count(children[0]->str) > 0) {
@@ -5268,7 +5291,8 @@ void AstNode::expand_genblock(const std::string &prefix)
 					} else if (flag_autowire || identifier_str == "\\$global_clock") {
 						auto auto_wire = std::make_unique<AstNode>(child->location, AST_AUTOWIRE);
 						auto_wire->str = identifier_str;
-						children.push_back(std::move(auto_wire));
+						prefix_node(auto_wire.get());
+						current_ast_mod->children.push_back(std::move(auto_wire));
 					} else {
 						input_error("Identifier `%s' is implicitly declared and `default_nettype is set to none.\n", identifier_str.c_str());
 					}

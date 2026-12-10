@@ -1,0 +1,12 @@
+logger -expect error "Parameter `.*p' has no default value and has not been overridden!" 1
+read_verilog -sv <<EOT
+module top(input [7:0] in, output [7:0] out);
+  function [7:0] f;
+    input [7:0] i;
+    parameter p;
+    f = i;
+  endfunction
+  assign out = f(in);
+endmodule
+EOT
+logger -check-expected
