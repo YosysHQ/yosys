@@ -1905,6 +1905,7 @@ public:
 private:
 	RTLIL::SigSpec inputs;
 	std::optional<property_ir::BoolExpr> disable_cond = std::nullopt;
+	std::optional<property_ir::BoolExpr> enable_cond = std::nullopt;
 	property_ir::SExprPrinter *printer;
 
 	[[noreturn]] void parser_error(std::string errmsg)
@@ -1937,6 +1938,13 @@ private:
 				msg, inst->View()->Owner()->Name(), inst->Name()), inst->Linefile());
 	}
 
+	std::pair<Instance*, _prim_type> get_net_driver(Net *net) {
+		log_assert(net != nullptr);
+		auto *inst = net->Driver();
+		if (inst == nullptr || net->IsMultipleDriven())
+			return {inst, PRIM_END};
+		return {inst, inst->Type()};
+	}
 public:
 	void import()
 	{
@@ -1997,7 +2005,7 @@ public:
 		// option parsing
 		property_ir::option::EvaluationScope eval_scope(scope);
 		property_ir::option::DisableIff disable_iff(disable_cond);
-		// TODO :enable
+		property_ir::option::Enable enable(enable_cond);
 
 		// TODO distinguish live/fair from assert/assume
 		// - uses PropertyType::Safety / PropertyType::Liveness
@@ -2005,25 +2013,25 @@ public:
 		// TODO use $check?
 		switch (root->Type()) {
 			case PRIM_SVA_ASSERT:
-				emit(*printer, assert_property(prop, eval_scope, disable_iff));
+				emit(*printer, assert_property(prop, eval_scope, disable_iff, enable));
 				check_cell = module->addCell(check_name, ID($assert));
 				// TODO autocover
 				break;
 			case PRIM_SVA_ASSUME:
-				emit(*printer, assume_property(prop, eval_scope, disable_iff));
+				emit(*printer, assume_property(prop, eval_scope, disable_iff, enable));
 				check_cell = module->addCell(check_name, ID($assume));
 				break;
 			case PRIM_SVA_COVER:
-				emit(*printer, cover_property(prop, eval_scope, disable_iff));
+				emit(*printer, cover_property(prop, eval_scope, disable_iff, enable));
 				check_cell = module->addCell(check_name, ID($cover));
 				break;
 			case PRIM_SVA_RESTRICT:
-				emit(*printer, restrict_property(prop, eval_scope, disable_iff));
+				emit(*printer, restrict_property(prop, eval_scope, disable_iff, enable));
 				// TODO distinguish between assume and restrict?
 				check_cell = module->addCell(check_name, ID($assume));
 				break;
 			// case PRIM_SVA_TRIGGERED:
-				// emit(*printer, trigger_sequence(prop, eval_scope, disable_iff));
+				// emit(*printer, trigger_sequence(prop, eval_scope, disable_iff, enable));
 			default:
 				parser_error(root);
 		}
@@ -2084,11 +2092,7 @@ private:
 
 	property_ir::BoolId parse_bool(Net *net)
 	{
-		log_assert(net != nullptr);
-		auto type = PRIM_END;
-		auto *inst = net->Driver();
-		if (inst != nullptr && !net->IsMultipleDriven())
-			type = inst->Type();
+		auto [inst, type] = get_net_driver(net);
 
 		if (!verific_sva_prims.count(type))
 			// undriven? x? z?
@@ -2109,11 +2113,7 @@ private:
 
 	property_ir::BoolExpr parse_clock_inner(Net *net, bool edged = true)
 	{
-		log_assert(net != nullptr);
-		auto type = PRIM_END;
-		auto *inst = net->Driver();
-		if (inst != nullptr && !net->IsMultipleDriven())
-			type = inst->Type();
+		auto [inst, type] = get_net_driver(net);
 
 		using namespace property_ir;
 		BoolExpr result = constant(false);
@@ -2240,11 +2240,7 @@ private:
 
 	property_ir::ClkSeqExpr parse_sequence(Net *net, bool reject_at = true)
 	{
-		log_assert(net != nullptr);
-		auto type = PRIM_END;
-		auto *inst = net->Driver();
-		if (inst != nullptr && !net->IsMultipleDriven())
-			type = inst->Type();
+		auto [inst, type] = get_net_driver(net);
 
 		// TODO figure out how to recognise named sequence blocks
 		using namespace property_ir;
@@ -2350,44 +2346,40 @@ private:
 
 	property_ir::ClkPropExpr parse_property_uncached(Net *net)
 	{
-		auto type = PRIM_END;
-		auto *inst = net->Driver();
-		if (inst != nullptr && !net->IsMultipleDriven())
-			type = inst->Type();
+		auto [inst, type] = get_net_driver(net);
 
 		// TODO figure out how to recognise named property blocks
 		using namespace property_ir;
 		switch (type) {
-			case PRIM_SVA_YOSYSHQ_ALWAYS_BODY:
-			{
-				auto *body_net = inst->GetInput();
-
-				auto body_type = PRIM_END;
-				auto *body_inst = body_net->Driver();
-				if (body_inst != nullptr && !body_net->IsMultipleDriven())
-					body_type = body_inst->Type();
-
-				// inherited clock, bypass always
-				if (body_type != PRIM_SVA_AT) {
-					// TODO check legality?
-					return parse_property(body_net);
-				}
-
-				// TODO check matching clock? would need to be
-				// on the SVA_AT that called this, since we no
-				// longer have the clocking context at this
-				// point
-
-				// wrap always body
-				ClkPropId body_id("always");
-				auto body = parse_property(body_net);
-				emit(*printer, declare(body_id, body));
-				return body_id;
-			}
 			case PRIM_SVA_AT:
 			{
 				auto [clock_expr, body_net] = parse_clock(inst);
-				return clk_prop_clocked(clock_expr, parse_property(body_net));
+				auto [body_inst, body_type] = get_net_driver(body_net);
+
+				// no always block
+				if (body_type != PRIM_SVA_YOSYSHQ_ALWAYS_BODY) {
+					return clk_prop_clocked(clock_expr, parse_property(body_net));
+				}
+
+				// TODO do other clocks need to check for demuxing, or just this one?
+				auto *inner_net = body_inst->GetInput();
+				clock_expr = demux_clock_body(clock_expr, inner_net);
+				auto [inner_inst, inner_type] = get_net_driver(inner_net);
+
+				// inherited clock, bypass always
+				if (inner_type != PRIM_SVA_AT) {
+					// TODO check legality?
+					return clk_prop_clocked(clock_expr, parse_property(inner_net));
+				}
+
+				// TODO check matching clock?
+
+				// pop clock to :enable
+				if (enable_cond.has_value())
+					parser_error("Can't nest 'always'!", inst);
+				enable_cond = clock_expr;
+
+				return parse_property(inner_net);
 			}
 			case PRIM_SVA_OVERLAPPED_IMPLICATION:
 				return clk_prop_overlapped_implication(parse_sequence(inst->GetInput1(), false), parse_property(inst->GetInput2()));
