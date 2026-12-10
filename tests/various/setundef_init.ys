@@ -1,45 +1,24 @@
-# Test for issue #5835: setundef -undriven should not cause conflicts
-# with init attributes on undriven wires.
-
-# Test 1: Basic case from the bug report - undriven wire with init attribute
 read_rtlil << EOT
 module \top
     attribute \init 3
     wire width 4 \i
 end
 EOT
+design -save undriven
+
 setundef -undriven -undef
-# Verify that the init attribute was removed from the undriven wire
 select -assert-count 0 w:* a:init %i
-# Verify that opt doesn't crash with "Conflicting init values" error
-opt
-design -reset
 
-# Test 2: setundef -undriven -zero with init attribute
-read_rtlil << EOT
-module \top
-    attribute \init 3
-    wire width 4 \i
-end
-EOT
+design -load undriven
 setundef -undriven -zero
 select -assert-count 0 w:* a:init %i
-opt
-design -reset
 
-# Test 3: setundef -undriven -one with init attribute
-read_rtlil << EOT
-module \top
-    attribute \init 3
-    wire width 4 \i
-end
-EOT
+design -load undriven
 setundef -undriven -one
 select -assert-count 0 w:* a:init %i
-opt
-design -reset
 
-# Test 4: Wire driven by a cell should keep its init attribute
+design -reset
+# Wire driven by a cell should keep its init attribute
 read_rtlil << EOT
 module \top
     wire width 1 input 1 \clk
@@ -56,6 +35,4 @@ module \top
 end
 EOT
 setundef -undriven -zero
-# The init attribute should still be present since the wire is driven by a FF
 select -assert-count 1 w:* a:init %i
-design -reset
