@@ -175,7 +175,7 @@ struct EqBitsContext
 
 		// Collect FF bits eligible for merging
 		for (auto cell : worker.module->selected_cells()) {
-			if (!cell->is_builtin_ff())
+			if (!worker.can_optimize_ff(cell))
 				continue;
 
 			FfData ff(&worker.initvals, cell);
