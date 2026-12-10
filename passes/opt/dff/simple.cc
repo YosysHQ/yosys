@@ -276,13 +276,13 @@ struct SimpleContext
 
 		// Check for constant Set/Clear inputs
 		for (int i = 0; i < ff.width; i++) {
-			if (worker.is_always_active(ff.sig_clr[i], ff.pol_clr)) {
+			if (worker.is_always_active(ff.sig_clr[i], ff.pol_clr) && !cell->has_keep_attr()) {
 				worker.initvals.remove_init(ff.sig_q[i]);
 				worker.module->connect(ff.sig_q[i], State::S0);
 				log("Handling always-active CLR at position %d on %s (%s) from module %s (changing to const driver).\n",
 						i, cell, cell->type.unescape(), worker.module);
 				sr_removed = true;
-			} else if (worker.is_always_active(ff.sig_set[i], ff.pol_set)) {
+			} else if (worker.is_always_active(ff.sig_set[i], ff.pol_set) && !cell->has_keep_attr()) {
 				worker.initvals.remove_init(ff.sig_q[i]);
 				if (!ff.pol_clr)
 					worker.module->connect(ff.sig_q[i], ff.sig_clr[i]);
@@ -374,7 +374,7 @@ struct SimpleContext
 			return false;
 		}
 
-		if (worker.is_active(ff.sig_aload, ff.pol_aload)) {
+		if (worker.is_active(ff.sig_aload, ff.pol_aload) && !cell->has_keep_attr()) {
 			// ALOAD always active
 			log("Handling always-active async load on %s (%s) from module %s (changing to combinatorial circuit).\n",
 					cell, cell->type.unescape(), worker.module);
@@ -432,7 +432,7 @@ struct SimpleContext
 					cell, cell->type.unescape(), worker.module);
 			ff.has_arst = false;
 			changed = true;
-		} else if (worker.is_always_active(ff.sig_arst, ff.pol_arst)) {
+		} else if (worker.is_always_active(ff.sig_arst, ff.pol_arst) && !cell->has_keep_attr()) {
 			log("Handling always-active ARST on %s (%s) from module %s (changing to const driver).\n",
 					cell, cell->type.unescape(), worker.module);
 			ff.remove();
@@ -534,6 +534,26 @@ struct SimpleContext
 		}
 	}
 
+	bool finish_split(FfData &ff, Cell *cell, Cell *new_cell, const std::vector<int> &remaining_indices, bool &changed)
+	{
+		if (remaining_indices.empty()) {
+			if (new_cell && cell->has_keep_attr())
+				worker.module->swap_names(cell, new_cell);
+			worker.module->remove(cell);
+			return true;
+		}
+
+		if (GetSize(remaining_indices) != ff.width) {
+			ff = ff.slice(remaining_indices);
+			ff.cell = cell;
+			if (cell->has_keep_attr())
+				ff.name = cell->name;
+			changed = true;
+		}
+
+		return false;
+	}
+
 	bool try_merge_srst(FfData &ff, Cell *cell, bool &changed)
 	{
 		std::map<ctrls_t, std::vector<int>> groups;
@@ -586,6 +606,7 @@ struct SimpleContext
 
 		Const val_srst = val_srst_builder.build();
 
+		Cell *new_cell = nullptr;
 		for (auto &it : groups) {
 			FfData new_ff = ff.slice(it.second);
 			Const::Builder new_val_srst_builder(new_ff.width);
@@ -601,7 +622,7 @@ struct SimpleContext
 			if (new_ff.has_ce)
 				new_ff.ce_over_srst = true;
 
-			Cell *new_cell = new_ff.emit();
+			new_cell = new_ff.emit();
 			if (new_cell)
 				dff_cells.push_back(new_cell);
 
@@ -610,18 +631,7 @@ struct SimpleContext
 					log_signal(new_ff.sig_d), log_signal(new_ff.sig_q), log_signal(new_ff.val_srst));
 		}
 
-		if (remaining_indices.empty()) {
-			worker.module->remove(cell);
-			return true;
-		}
-
-		if (GetSize(remaining_indices) != ff.width) {
-			ff = ff.slice(remaining_indices);
-			ff.cell = cell;
-			changed = true;
-		}
-
-		return false;
+		return finish_split(ff, cell, new_cell, remaining_indices, changed);
 	}
 
 	bool try_merge_ce(FfData &ff, Cell *cell, bool &changed)
@@ -689,6 +699,7 @@ struct SimpleContext
 			}
 		}
 
+		Cell *new_cell = nullptr;
 		for (auto &it : groups) {
 			FfData new_ff = ff.slice(it.second);
 			ctrl_t en = make_patterns_logic(it.first.first, it.first.second, ff.is_fine);
@@ -698,7 +709,7 @@ struct SimpleContext
 			new_ff.pol_ce = en.second;
 			new_ff.ce_over_srst = false;
 
-			Cell *new_cell = new_ff.emit();
+			new_cell = new_ff.emit();
 			if (new_cell)
 				dff_cells.push_back(new_cell);
 
@@ -707,18 +718,7 @@ struct SimpleContext
 					log_signal(new_ff.sig_d), log_signal(new_ff.sig_q));
 		}
 
-		if (remaining_indices.empty()) {
-			worker.module->remove(cell);
-			return true;
-		}
-
-		if (GetSize(remaining_indices) != ff.width) {
-			ff = ff.slice(remaining_indices);
-			ff.cell = cell;
-			changed = true;
-		}
-
-		return false;
+		return finish_split(ff, cell, new_cell, remaining_indices, changed);
 	}
 
 	bool run()
@@ -796,6 +796,11 @@ struct SimpleContext
 					did_something = true;
 					continue;
 				}
+			}
+
+			if (changed && cell->has_keep_attr() && ff.emits_const_driver()) {
+				log("Not removing kept %s (%s) from module %s.\n", cell, cell->type.unescape(), worker.module);
+				continue;
 			}
 
 			if (changed) {

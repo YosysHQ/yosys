@@ -621,19 +621,20 @@ void FfData::unmap_srst() {
 	has_srst = false;
 }
 
+bool FfData::emits_const_driver() const {
+	return !has_aload && !has_clk && !has_gclk && !has_sr && !has_arst;
+}
+
 Cell *FfData::emit() {
 	remove();
 	if (!width)
 		return nullptr;
+	if (emits_const_driver()) {
+		module->connect(sig_q, val_init);
+		return nullptr;
+	}
 	if (!has_aload && !has_clk && !has_gclk && !has_sr) {
-		if (has_arst) {
-			// Convert this case to a D latch.
-			arst_to_aload();
-		} else {
-			// No control inputs left.  Turn into a const driver.
-			module->connect(sig_q, val_init);
-			return nullptr;
-		}
+		arst_to_aload();
 	}
 	if (initvals && !is_anyinit)
 		initvals->set_init(sig_q, val_init);
