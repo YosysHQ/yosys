@@ -37,12 +37,10 @@ endfunction
 
 // INIT_P[idx*256 +: 256] equals what slice_init(idx) used to return.
 // Bit reversal of the 4-bit position inside every 16-bit group, done as two
-// delta swaps (index bits 0<->3, then 1<->2) on the whole 4096-bit vector.
+// masked swaps (index bits 0<->3, then 1<->2) on the whole 4096-bit vector.
 localparam [4095:0] INIT_X0 = INIT;
-localparam [4095:0] INIT_T1 = ((INIT_X0 >> 7) ^ INIT_X0) & {256{16'h00AA}};
-localparam [4095:0] INIT_X1 = INIT_X0 ^ INIT_T1 ^ (INIT_T1 << 7);
-localparam [4095:0] INIT_T2 = ((INIT_X1 >> 2) ^ INIT_X1) & {256{16'h0C0C}};
-localparam [4095:0] INIT_P  = INIT_X1 ^ INIT_T2 ^ (INIT_T2 << 2);
+localparam [4095:0] INIT_X1 = (INIT_X0 & {256{16'hAA55}}) | ((INIT_X0 >> 7) & {256{16'h00AA}}) | ((INIT_X0 << 7) & {256{16'h5500}});
+localparam [4095:0] INIT_P  = (INIT_X1 & {256{16'hC3C3}}) | ((INIT_X1 >> 2) & {256{16'h0C0C}}) | ((INIT_X1 << 2) & {256{16'h3030}});
 
 `define INSTANCE(type, rclk, wclk) \
 	type #( \
