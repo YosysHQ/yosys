@@ -1,0 +1,38 @@
+read_rtlil <<EOT
+module \top
+  wire input 1 \a
+  wire input 2 \b
+  wire output 3 \y
+  wire \sum
+  wire \output_alias
+  wire \unconnected
+  attribute \keep 1
+  wire \kept
+  attribute \first 1
+  attribute \second 1
+  wire \kept_source
+  cell $xor \gate
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A \a
+    connect \B \b
+    connect \Y \sum
+  end
+  connect \y \sum
+  connect \output_alias \sum
+  connect \kept \kept_source
+end
+EOT
+design -save initial
+
+opt_clean
+select -assert-count 4 top/w:sum top/w:output_alias top/w:kept top/w:kept_source
+select -assert-count 0 top/w:unconnected
+
+design -load initial
+opt_clean -purge
+select -assert-count 1 top/w:kept
+select -assert-count 0 top/w:sum top/w:output_alias top/w:kept_source top/w:unconnected

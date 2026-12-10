@@ -73,7 +73,7 @@ struct OptMuxtreeWorker
 	};
 	struct bitinfo_t {
 		// Is bit directly used by non-mux cells or ports?
-		bool seen_non_mux;
+		bool seen_non_mux = false;
 		pool<struct MuxPort> mux_users;
 		std::optional<int> mux_driver;
 	};
@@ -83,7 +83,6 @@ struct OptMuxtreeWorker
 
 	struct portinfo_t {
 		int ctrl_sig = -1; // No associated control signal by default
-		pool<int> input_sigs = {};
 		pool<int> input_muxes = {};
 		bool const_activated = false;
 		bool const_deactivated = false;
@@ -105,7 +104,6 @@ struct OptMuxtreeWorker
 		portinfo_t portinfo = {};
 		for (int bit_idx : sig2bits(sig)) {
 			bit2info[bit_idx].mux_users.insert({mux_idx, port_idx});
-			portinfo.input_sigs.insert(bit_idx);
 		}
 		return portinfo;
 	}
@@ -117,7 +115,6 @@ struct OptMuxtreeWorker
 		//	.mux_driver
 		// Populate mux2info[].ports[]:
 		//	.ctrl_sig
-		//	.input_sigs
 		//	.const_activated
 		//	.const_deactivated
 		RTLIL::SigSpec sig_a = cell->getPort(ID::A);
@@ -138,14 +135,14 @@ struct OptMuxtreeWorker
 			portinfo.ctrl_sig = sig2bits(ctrl_sig, false).front();
 			portinfo.const_activated = ctrl_sig.is_fully_const() && ctrl_sig.as_bool();
 			portinfo.const_deactivated = ctrl_sig.is_fully_const() && !ctrl_sig.as_bool();
-			muxinfo.ports.push_back(portinfo);
+			muxinfo.ports.push_back(std::move(portinfo));
 		}
 
 		// Analyze port A
 		muxinfo.ports.push_back(used_port_bit(sig_a, this_mux_idx, -1));
 
 		// push before the y port scan so self-conflicts can be reported too
-		mux2info.push_back(muxinfo);
+		mux2info.push_back(std::move(muxinfo));
 
 		for (int idx : sig2bits(sig_y)) {
 			if (bit2info[idx].mux_driver)
@@ -157,32 +154,24 @@ struct OptMuxtreeWorker
 			bit2info[idx].seen_non_mux = true;
 	}
 
-	void see_non_mux_cell(Cell* cell) {
-		for (auto &it : cell->connections()) {
-			for (int idx : sig2bits(it.second))
+	void mark_non_mux_use(const SigSpec &sig) {
+		for (auto bit : sig) {
+			if (!bit.is_wire())
+				continue;
+			int idx = bit2num.at(assign_map(bit), -1);
+			if (idx >= 0)
 				bit2info[idx].seen_non_mux = true;
 		}
 	}
 
-	void see_non_mux_wires() {
-		for (auto wire : module->wires()) {
-			if (wire->port_output || wire->get_bool_attribute(ID::keep))
-				for (int idx : sig2bits(RTLIL::SigSpec(wire)))
-					bit2info[idx].seen_non_mux = true;
-		}
-	}
-
-	// Populate mux2info[].ports[]:
-	//	.input_muxes
 	void fixup_input_muxes() {
-		// bit2info knows the mux users and mux drivers of bits
-		// use this to tell mux2info ports about what muxes are driven by it
-		for (int i = 0; i < GetSize(bit2info); i++)
-		for (auto muxport : bit2info[i].mux_users) {
-			for (auto &p : mux2info[muxport.mux].ports) {
-				if (p.input_sigs.count(i))
-					if (bit2info[i].mux_driver)
-						p.input_muxes.insert(*bit2info[i].mux_driver);
+		for (const auto &bit : bit2info) {
+			if (!bit.mux_driver)
+				continue;
+			for (const auto &user : bit.mux_users) {
+				auto &ports = mux2info[user.mux].ports;
+				auto &port = user.port < 0 ? ports.back() : ports[user.port];
+				port.input_muxes.insert(*bit.mux_driver);
 			}
 		}
 	}
@@ -243,18 +232,21 @@ struct OptMuxtreeWorker
 		log("  Creating internal representation of mux trees.\n");
 
 		for (auto cell : module->cells())
-		{
 			if (cell->type.in(ID($mux), ID($pmux)))
 				track_mux(cell);
-			else
-				see_non_mux_cell(cell);
-		}
-		see_non_mux_wires();
 
 		if (mux2info.empty()) {
 			log("  No muxes found in this module.\n");
 			return;
 		}
+
+		for (auto cell : module->cells())
+			if (!cell->type.in(ID($mux), ID($pmux)))
+				for (const auto &conn : cell->connections())
+					mark_non_mux_use(conn.second);
+		for (auto wire : module->wires())
+			if (wire->port_output || wire->get_bool_attribute(ID::keep))
+				mark_non_mux_use(wire);
 
 		fixup_input_muxes();
 
@@ -359,13 +351,10 @@ struct OptMuxtreeWorker
 		assign_map.apply(sig);
 		for (auto &bit : sig)
 			if (bit.wire != NULL) {
-				if (bit2num.count(bit) == 0) {
-					bitinfo_t info;
-					info.seen_non_mux = false;
-					bit2num.expect(bit, GetSize(bit2info));
-					bit2info.push_back(info);
-				}
-				results.push_back(bit2num.at(bit));
+				int idx = bit2num(bit);
+				if (idx == GetSize(bit2info))
+					bit2info.emplace_back();
+				results.push_back(idx);
 			} else if (!skip_non_wires)
 				results.push_back(-1);
 		return results;

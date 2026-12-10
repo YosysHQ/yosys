@@ -125,6 +125,11 @@ struct OptDffPass : public Pass {
 		bool did_something = false;
 		for (auto mod : design->selected_modules()) {
 			OptDffWorker worker(opt, mod);
+			auto cells = mod->cells();
+			if (std::none_of(cells.begin(), cells.end(), [&](Cell *cell) {
+				return cell->is_builtin_ff() && design->selected(mod, cell);
+			}))
+				continue;
 			if (worker.run())
 				did_something = true;
 			// constbits also runs without -sat: it folds bits with all-constant

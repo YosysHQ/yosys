@@ -319,29 +319,26 @@ struct DeferredUpdates {
 	DeferredUpdates(ParallelDispatchThreadPool::Subpool &subpool) : update_connections(subpool), initialized_wires(subpool) {}
 };
 struct UsedSignals {
-	// here, "connected" means "driven or driving something"
-	// sigmapped
-	ShardedSigPool connected;
-	// pre-sigmapped
+	ShardedSigPool alias_targets;
 	ShardedSigPool raw_connected;
 
 	void clear(ParallelDispatchThreadPool::Subpool &subpool) {
 		subpool.run([this](const ParallelDispatchThreadPool::RunCtx &ctx) {
-			connected.clear(ctx);
+			alias_targets.clear(ctx);
 			raw_connected.clear(ctx);
 		});
 	}
 };
 
-DeferredUpdates analyse_connectivity(UsedSignals& used, SigConnKinds& sig_analysis, const AnalysisContext& actx) {
+DeferredUpdates analyse_connectivity(UsedSignals& used, SigConnKinds& sig_analysis, const AnalysisContext& actx, bool purge_mode) {
 	DeferredUpdates deferred(actx.subpool);
-	ShardedSigPool::Builder conn_builder(actx.subpool);
+	ShardedSigPool::Builder alias_builder(actx.subpool);
 	ShardedSigPool::Builder raw_conn_builder(actx.subpool);
 
 	// gather the usage information for cells and update cell connections with the altered sigmap
 	// also gather the usage information for ports, wires with `keep`
 	// also gather init bits
-	actx.subpool.run([&deferred, &conn_builder, &raw_conn_builder, &sig_analysis, &actx](const ParallelDispatchThreadPool::RunCtx &ctx) {
+	actx.subpool.run([&deferred, &alias_builder, &raw_conn_builder, &sig_analysis, &actx, purge_mode](const ParallelDispatchThreadPool::RunCtx &ctx) {
 		// Parallel destruction of these sharded structures
 		sig_analysis.clear(ctx);
 
@@ -352,7 +349,6 @@ DeferredUpdates analyse_connectivity(UsedSignals& used, SigConnKinds& sig_analys
 				if (spec != sig)
 					deferred.update_connections.insert(ctx, {cell, port, spec});
 				add_spec(raw_conn_builder, ctx, spec);
-				add_spec(conn_builder, ctx, spec);
 			}
 		}
 		for (int i : ctx.item_range(actx.mod->wires_size())) {
@@ -360,24 +356,26 @@ DeferredUpdates analyse_connectivity(UsedSignals& used, SigConnKinds& sig_analys
 			if (wire->port_id > 0) {
 				RTLIL::SigSpec sig = RTLIL::SigSpec(wire);
 				add_spec(raw_conn_builder, ctx, sig);
-				actx.assign_map.apply(sig);
-				add_spec(conn_builder, ctx, sig);
+				if (!purge_mode) {
+					actx.assign_map.apply(sig);
+					add_spec(alias_builder, ctx, sig);
+				}
 			}
-			if (wire->get_bool_attribute(ID::keep)) {
+			if (!purge_mode && wire->get_bool_attribute(ID::keep)) {
 				RTLIL::SigSpec sig = RTLIL::SigSpec(wire);
 				actx.assign_map.apply(sig);
-				add_spec(conn_builder, ctx, sig);
+				add_spec(alias_builder, ctx, sig);
 			}
 			auto it = wire->attributes.find(ID::init);
 			if (it != wire->attributes.end())
 				deferred.initialized_wires.insert(ctx, wire);
 		}
 	});
-	actx.subpool.run([&conn_builder, &raw_conn_builder](const ParallelDispatchThreadPool::RunCtx &ctx) {
-		conn_builder.process(ctx);
+	actx.subpool.run([&alias_builder, &raw_conn_builder](const ParallelDispatchThreadPool::RunCtx &ctx) {
+		alias_builder.process(ctx);
 		raw_conn_builder.process(ctx);
 	});
-	used = {conn_builder, raw_conn_builder};
+	used = {alias_builder, raw_conn_builder};
 	return deferred;
 }
 
@@ -394,17 +392,20 @@ struct WireDeleter {
 		actx.subpool.run([&actx, purge_mode, &del_wires, &used_sig_analysis, this](const ParallelDispatchThreadPool::RunCtx &ctx) {
 			for (int i : ctx.item_range(actx.mod->wires_size())) {
 				RTLIL::Wire *wire = actx.mod->wire_at(i);
-				SigSpec s1 = SigSpec(wire), s2 = actx.assign_map(s1);
+				const SigSpec s1(wire);
+				SigSpec s2 = actx.assign_map(s1);
 				log_assert(GetSize(s1) == GetSize(s2));
 
 				Const initval;
-				bool has_init_attribute = wire->attributes.count(ID::init);
+				auto init = wire->attributes.find(ID::init);
+				bool has_init_attribute = init != wire->attributes.end();
 				bool init_changed = false;
-				if (has_init_attribute)
-					initval = wire->attributes.at(ID::init);
-				if (GetSize(initval) != GetSize(wire)) {
-					initval.resize(GetSize(wire), State::Sx);
-					init_changed = true;
+				if (has_init_attribute) {
+					initval = init->second;
+					if (GetSize(initval) != GetSize(wire)) {
+						initval.resize(GetSize(wire), State::Sx);
+						init_changed = true;
+					}
 				}
 
 				if (GetSize(wire) == 0) {
@@ -415,7 +416,7 @@ struct WireDeleter {
 				if (wire->port_id != 0 || wire->get_bool_attribute(ID::keep) || !initval.is_fully_undef()) {
 					// do not delete anything with "keep" or module ports or initialized wires
 				} else
-				if (!purge_mode && check_public_name(wire) && (check_any(used_sig_analysis.raw_connected, s1) || check_any(used_sig_analysis.connected, s2) || s1 != s2)) {
+				if (!purge_mode && check_public_name(wire) && (s1 != s2 || check_any(used_sig_analysis.alias_targets, s2))) {
 					// do not get rid of public names unless in purge mode or if the wire is entirely unused, not even aliased
 				} else
 				if (!check_any(used_sig_analysis.raw_connected, s1)) {
@@ -433,7 +434,7 @@ struct WireDeleter {
 					RTLIL::SigSig new_conn;
 					for (int i = 0; i < GetSize(s1); i++)
 						if (s1[i] != s2[i]) {
-							if (s2[i] == State::Sx && (initval[i] == State::S0 || initval[i] == State::S1)) {
+							if (has_init_attribute && s2[i] == State::Sx && (initval[i] == State::S0 || initval[i] == State::S1)) {
 								s2[i] = initval[i];
 								initval.set(i, State::Sx);
 								init_changed = true;
@@ -505,7 +506,7 @@ bool rmunused_module_signals(RTLIL::Module *module, ParallelDispatchThreadPool::
 	module->connections_.clear();
 
 	UsedSignals used;
-	DeferredUpdates deferred = analyse_connectivity(used, conn_kinds, actx);
+	DeferredUpdates deferred = analyse_connectivity(used, conn_kinds, actx, clean_ctx.flags.purge);
 	fixup_cell_ports(deferred.update_connections);
 	// Rip up and re-apply init attributes onto representative wires with x-bits
 	// in place of unset init bits

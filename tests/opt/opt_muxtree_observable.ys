@@ -1,0 +1,16 @@
+read_verilog <<EOT
+module top(input a, b, c, d, s, output y, used);
+    wire inner = s ? a : b;
+    wire alias_inner = inner;
+    (* keep *) wire kept = s ? c : d;
+    assign y = s ? alias_inner : kept;
+    assign used = inner ^ kept;
+endmodule
+EOT
+proc
+copy top gold
+opt_muxtree top
+equiv_make gold top miter
+hierarchy -top miter
+equiv_simple
+equiv_status -assert
