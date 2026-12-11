@@ -1,0 +1,9 @@
+read_verilog -formal <<EOT
+module top(input [1:0] i, input [2:0] v);
+	always @* if (i == 2'd3) assert (v[i] == 1'b0);
+endmodule
+EOT
+prep -formal -top top
+select -assert-none t:$shiftx
+select -assert-min 1 t:$anyseq
+sat -prove-asserts -falsify
