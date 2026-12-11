@@ -417,9 +417,9 @@ with open(outfile, "w") as f:
 
     for v, n in sorted(ids.items()):
         if n[0] == "\\":
-            print("  IdString {}{{ID::{}}};".format(v, n[1:]), file=f)
+            print("  static constexpr IdString {} = ID::{};".format(v, n[1:]), file=f)
         else:
-            print("  IdString {}{{ID::{}}};".format(v, n), file=f)
+            print("  static constexpr IdString {} = ID::{};".format(v, n), file=f)
     print("", file=f)
 
     print("  void add_siguser(const SigSpec &sig, Cell *cell) {", file=f)

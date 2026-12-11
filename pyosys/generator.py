@@ -133,6 +133,7 @@ global_denylist = frozenset(
 		"builtin_ff_cell_types",
 		# no implementation
 		"set_verific_logging",
+		"attribute_not_stored_in_dictionary",
 		## function pointers
 		"log_error_atexit",
 		"log_verific_callback",
@@ -198,7 +199,24 @@ pyosys_headers = [
 				string_expr="s.as_string()",
 				denylist=frozenset({"bits", "bitvectorize"}),
 			),
-			PyosysClass("AttrObject", denylist=frozenset({"get_blackbox_attribute", "attributes", "AttrObject"})),
+			PyosysClass(
+				"AttrObject",
+				denylist=frozenset(
+					{
+						"get_blackbox_attribute",
+						"attributes",
+						"AttrObject",
+						"has_attribute",
+						"set_bool_attribute",
+						"get_bool_attribute",
+						"set_string_attribute",
+						"get_string_attribute",
+						"get_strpool_attribute",
+						"set_intvec_attribute",
+						"get_intvec_attribute",
+					}
+				),
+			),
 			PyosysClass("ModuleChild", flatten_only=True),
 			PyosysClass("Selection"),
 			# PyosysClass("Monitor"), # Virtual methods, manually bridged

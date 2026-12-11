@@ -1062,8 +1062,7 @@ void prep_box(RTLIL::Design *design)
 		if (!box)
 			continue;
 
-		auto r = module->attributes.insert(ID::abc9_box_id);
-		r.first->second = abc9_box_id++;
+		module->attributes[ID::abc9_box_id] = abc9_box_id++;
 
 		if (module->get_bool_attribute(ID::abc9_flop)) {
 			int num_inputs = 0, num_outputs = 0;
@@ -1075,7 +1074,7 @@ void prep_box(RTLIL::Design *design)
 			}
 			log_assert(num_outputs == 1);
 
-			ss << module->name.unescape() << " " << r.first->second.as_int();
+			ss << module->name.unescape() << " " << module->attributes.at(ID::abc9_box_id).as_int();
 			log_assert(module->get_bool_attribute(ID::whitebox));
 			ss << " " << "1";
 			ss << " " << num_inputs << " " << num_outputs << std::endl;

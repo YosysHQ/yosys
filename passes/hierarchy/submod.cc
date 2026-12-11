@@ -184,7 +184,7 @@ struct SubmodWorker
 						continue;
 					auto it = sig[i].wire->attributes.find(ID::init);
 					if (it != sig[i].wire->attributes.end()) {
-						auto jt = new_wire->attributes.insert(std::make_pair(ID::init, Const(State::Sx, GetSize(sig)))).first;
+						auto jt = new_wire->attributes.emplace(ID::init, Const(State::Sx, GetSize(sig))).first;
 						jt->second.set(i, it->second[sig[i].offset]);
 						it->second.set(sig[i].offset, State::Sx);
 					}

@@ -1441,7 +1441,10 @@ RTLIL::SigSpec AstNode::genRTLIL(int width_hint, bool sign_hint)
 			wire->is_signed = children[0]->is_signed;
 
 			set_src(wire, this);
-			wire->attributes[type == AST_PARAMETER ? ID::parameter : ID::localparam] = 1;
+			if (type == AST_PARAMETER)
+				wire->attributes[ID::parameter] = 1;
+			else
+				wire->attributes[ID::localparam] = 1;
 
 			import_ast_attributes(wire, this);
 		}

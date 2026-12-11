@@ -455,6 +455,54 @@ namespace pyosys {
 		cls.def_property("attributes", [](Owner &self) { return AttributesView{&self}; }, [](Owner &self, py::object source) { AttributesView{&self}.assign(source); });
 	}
 
+	template<typename Owner, typename PyClass>
+	static void def_attribute_helpers(PyClass &&cls)
+	{
+		cls.def("has_attribute", [](Owner &self, const NameArg &name) {
+			return export_attribute(&self, resolve_name(self, name, false)).has_value();
+		}, py::arg("name"));
+		cls.def("get_bool_attribute", [](Owner &self, const NameArg &name) {
+			std::optional<RTLIL::Const> value = export_attribute(&self, resolve_name(self, name, false));
+			return value && value->as_bool();
+		}, py::arg("name"));
+		cls.def("set_bool_attribute", [](Owner &self, const NameArg &name, bool value) {
+			if (value)
+				import_attribute(&self, resolve_name(self, name, true), RTLIL::Const(1));
+			else
+				remove_attribute(&self, resolve_name(self, name, false));
+		}, py::arg("name"), py::arg("value") = true);
+		cls.def("get_string_attribute", [](Owner &self, const NameArg &name) {
+			std::optional<RTLIL::Const> value = export_attribute(&self, resolve_name(self, name, false));
+			return value ? value->decode_string() : std::string();
+		}, py::arg("name"));
+		cls.def("set_string_attribute", [](Owner &self, const NameArg &name, const std::string &value) {
+			if (value.empty())
+				remove_attribute(&self, resolve_name(self, name, false));
+			else
+				import_attribute(&self, resolve_name(self, name, true), RTLIL::Const(value));
+		}, py::arg("name"), py::arg("value"));
+		cls.def("get_strpool_attribute", [](Owner &self, const NameArg &name) {
+			pool<std::string> data;
+			if (std::optional<RTLIL::Const> value = export_attribute(&self, resolve_name(self, name, false)))
+				for (auto &token : split_tokens(value->decode_string(), "|"))
+					data.insert(token);
+			return data;
+		}, py::arg("name"));
+		cls.def("get_intvec_attribute", [](Owner &self, const NameArg &name) {
+			std::vector<int> data;
+			if (std::optional<RTLIL::Const> value = export_attribute(&self, resolve_name(self, name, false)))
+				for (auto &token : split_tokens(value->decode_string()))
+					data.push_back(std::stoi(token));
+			return data;
+		}, py::arg("name"));
+		cls.def("set_intvec_attribute", [](Owner &self, const NameArg &name, const std::vector<int> &data) {
+			std::string text;
+			for (int i : data)
+				text += (text.empty() ? "" : " ") + std::to_string(i);
+			import_attribute(&self, resolve_name(self, name, true), RTLIL::Const(text));
+		}, py::arg("name"), py::arg("data"));
+	}
+
 	// Trampolines for Classes with Python-Overridable Virtual Methods
 	// https://pybind11.readthedocs.io/en/stable/advanced/classes.html#overriding-virtual-functions-in-python
 	class PassTrampoline : public Pass {
@@ -703,6 +751,7 @@ namespace pyosys {
 
 		auto module_cls = py::reinterpret_borrow<py::class_<RTLIL::Module>>(m.attr("Module"));
 		def_attributes_view<RTLIL::Module>(module_cls);
+		def_attribute_helpers<RTLIL::Module>(module_cls);
 		def_name_dict<RTLIL::Module>(module_cls, "wires_", &RTLIL::Module::wires_, false);
 		def_name_dict<RTLIL::Module>(module_cls, "cells_", &RTLIL::Module::cells_, false);
 		def_name_dict<RTLIL::Module>(module_cls, "memories", &RTLIL::Module::memories, false);
@@ -717,22 +766,28 @@ namespace pyosys {
 
 		auto cell_cls = py::reinterpret_borrow<py::class_<RTLIL::Cell>>(m.attr("Cell"));
 		def_attributes_view<RTLIL::Cell>(cell_cls);
+		def_attribute_helpers<RTLIL::Cell>(cell_cls);
 		def_name_dict<RTLIL::Cell>(cell_cls, "parameters", &RTLIL::Cell::parameters, true);
 		def_name_dict<RTLIL::Cell>(cell_cls, "connections_", &RTLIL::Cell::connections_, false);
 		cell_cls.def("srcs", &RTLIL::Cell::srcs, py::return_value_policy::reference_internal);
 
 		auto wire_cls = py::reinterpret_borrow<py::class_<RTLIL::Wire>>(m.attr("Wire"));
 		def_attributes_view<RTLIL::Wire>(wire_cls);
+		def_attribute_helpers<RTLIL::Wire>(wire_cls);
 		wire_cls.def("srcs", &RTLIL::Wire::srcs, py::return_value_policy::reference_internal);
 		auto memory_cls = py::reinterpret_borrow<py::class_<RTLIL::Memory>>(m.attr("Memory"));
 		def_attributes_view<RTLIL::Memory>(memory_cls);
+		def_attribute_helpers<RTLIL::Memory>(memory_cls);
 		memory_cls.def("srcs", &RTLIL::Memory::srcs, py::return_value_policy::reference_internal);
 		auto process_cls = py::reinterpret_borrow<py::class_<RTLIL::Process>>(m.attr("Process"));
 		def_attributes_view<RTLIL::Process>(process_cls);
+		def_attribute_helpers<RTLIL::Process>(process_cls);
 		process_cls.def("srcs", &RTLIL::Process::srcs, py::return_value_policy::reference_internal);
 		auto case_rule_cls = py::reinterpret_borrow<py::class_<RTLIL::CaseRule>>(m.attr("CaseRule"));
 		def_attributes_view<RTLIL::CaseRule>(case_rule_cls);
+		def_attribute_helpers<RTLIL::CaseRule>(case_rule_cls);
 		auto switch_rule_cls = py::reinterpret_borrow<py::class_<RTLIL::SwitchRule>>(m.attr("SwitchRule"));
 		def_attributes_view<RTLIL::SwitchRule>(switch_rule_cls);
+		def_attribute_helpers<RTLIL::SwitchRule>(switch_rule_cls);
 	};
 };
