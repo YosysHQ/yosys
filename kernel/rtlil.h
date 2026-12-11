@@ -25,6 +25,7 @@
 #include "kernel/twine.h"
 #include "kernel/srcpool.h"
 
+#include <concepts>
 #include <deque>
 #include <string_view>
 #include <unordered_map>
@@ -648,7 +649,16 @@ namespace RTLIL {
 			if (is_specialized_attribute(id))
 				attribute_not_stored_in_dictionary(); // Use src() and set_src(), or import_attribute and export_attribute.
 		}
+
+	private:
+		friend struct Attributes;
+		friend struct AttrObject;
+		struct RuntimeChecked {};
+		ConstantPlainAttributeName(RuntimeChecked, const IdString &name) : id(name) { log_assert(!is_specialized_attribute(id)); }
 	};
+
+	template<typename T>
+	concept RuntimeAttributeName = std::convertible_to<T, IdString> && !std::is_const_v<std::remove_reference_t<T>>;
 }
 
 struct RTLIL::Attributes
@@ -662,6 +672,7 @@ struct RTLIL::Attributes
 	Attributes(Attributes &&) = default;
 	Attributes &operator=(const Attributes &) = delete;
 	Attributes &operator=(Attributes &&) = delete;
+	[[deprecated("Use import_attributes or transfer_attributes.")]]
 	Attributes &operator=(Dict entries) { entries_ = std::move(entries); return *this; }
 
 	RTLIL::Const &operator[](ConstantPlainAttributeName name) { return entries_[name.id]; }
@@ -674,6 +685,36 @@ struct RTLIL::Attributes
 	int erase(ConstantPlainAttributeName name) { return entries_.erase(name.id); }
 	iterator erase(iterator it) { return entries_.erase(it); }
 	std::pair<iterator, bool> emplace(ConstantPlainAttributeName name, RTLIL::Const value) { return entries_.emplace(name.id, std::move(value)); }
+
+	template<RuntimeAttributeName Name>
+	[[deprecated("Use a constant name like ID::keep, or import_attribute for a name held in a variable.")]]
+	RTLIL::Const &operator[](Name &&name) { return (*this)[{ConstantPlainAttributeName::RuntimeChecked{}, name}]; }
+	template<RuntimeAttributeName Name>
+	[[deprecated("Use a constant name like ID::keep, or export_attribute for a name held in a variable.")]]
+	RTLIL::Const &at(Name &&name) { return at({ConstantPlainAttributeName::RuntimeChecked{}, name}); }
+	template<RuntimeAttributeName Name>
+	[[deprecated("Use a constant name like ID::keep, or export_attribute for a name held in a variable.")]]
+	const RTLIL::Const &at(Name &&name) const { return at({ConstantPlainAttributeName::RuntimeChecked{}, name}); }
+	template<RuntimeAttributeName Name>
+	[[deprecated("Use a constant name like ID::keep, or export_attribute for a name held in a variable.")]]
+	const RTLIL::Const &at(Name &&name, const RTLIL::Const &defval) const { return at({ConstantPlainAttributeName::RuntimeChecked{}, name}, defval); }
+	template<RuntimeAttributeName Name>
+	[[deprecated("Use a constant name like ID::keep, or export_attribute for a name held in a variable.")]]
+	int count(Name &&name) const { return count({ConstantPlainAttributeName::RuntimeChecked{}, name}); }
+	template<RuntimeAttributeName Name>
+	[[deprecated("Use a constant name like ID::keep, or export_attribute for a name held in a variable.")]]
+	iterator find(Name &&name) { return find({ConstantPlainAttributeName::RuntimeChecked{}, name}); }
+	template<RuntimeAttributeName Name>
+	[[deprecated("Use a constant name like ID::keep, or export_attribute for a name held in a variable.")]]
+	const_iterator find(Name &&name) const { return find({ConstantPlainAttributeName::RuntimeChecked{}, name}); }
+	template<RuntimeAttributeName Name>
+	[[deprecated("Use a constant name like ID::keep, or remove_attribute for a name held in a variable.")]]
+	int erase(Name &&name) { return erase({ConstantPlainAttributeName::RuntimeChecked{}, name}); }
+	template<RuntimeAttributeName Name>
+	[[deprecated("Use a constant name like ID::keep, or import_attribute for a name held in a variable.")]]
+	std::pair<iterator, bool> emplace(Name &&name, RTLIL::Const value) { return emplace({ConstantPlainAttributeName::RuntimeChecked{}, name}, std::move(value)); }
+	[[deprecated("Use emplace with a constant name like ID::keep, or import_attribute for a name held in a variable.")]]
+	std::pair<iterator, bool> insert(const std::pair<RTLIL::IdString, RTLIL::Const> &entry) { return emplace({ConstantPlainAttributeName::RuntimeChecked{}, entry.first}, entry.second); }
 
 	iterator begin() { return entries_.begin(); }
 	iterator end() { return entries_.end(); }
@@ -730,6 +771,31 @@ struct RTLIL::AttrObject
 
 	void set_intvec_attribute(ConstantPlainAttributeName name, const vector<int> &data);
 	vector<int> get_intvec_attribute(ConstantPlainAttributeName name) const;
+
+	template<RuntimeAttributeName Name>
+	[[deprecated("Use a constant name like ID::keep, or export_attribute for a name held in a variable.")]]
+	bool has_attribute(Name &&name) const { return has_attribute({ConstantPlainAttributeName::RuntimeChecked{}, name}); }
+	template<RuntimeAttributeName Name>
+	[[deprecated("Use a constant name like ID::keep, or import_attribute for a name held in a variable.")]]
+	void set_bool_attribute(Name &&name, bool value=true) { set_bool_attribute({ConstantPlainAttributeName::RuntimeChecked{}, name}, value); }
+	template<RuntimeAttributeName Name>
+	[[deprecated("Use a constant name like ID::keep, or export_attribute for a name held in a variable.")]]
+	bool get_bool_attribute(Name &&name) const { return get_bool_attribute({ConstantPlainAttributeName::RuntimeChecked{}, name}); }
+	template<RuntimeAttributeName Name>
+	[[deprecated("Use a constant name like ID::keep, or import_attribute for a name held in a variable.")]]
+	void set_string_attribute(Name &&name, string value) { set_string_attribute({ConstantPlainAttributeName::RuntimeChecked{}, name}, std::move(value)); }
+	template<RuntimeAttributeName Name>
+	[[deprecated("Use a constant name like ID::keep, or export_attribute for a name held in a variable.")]]
+	string get_string_attribute(Name &&name) const { return get_string_attribute({ConstantPlainAttributeName::RuntimeChecked{}, name}); }
+	template<RuntimeAttributeName Name>
+	[[deprecated("Use a constant name like ID::keep, or export_attribute for a name held in a variable.")]]
+	pool<string> get_strpool_attribute(Name &&name) const { return get_strpool_attribute({ConstantPlainAttributeName::RuntimeChecked{}, name}); }
+	template<RuntimeAttributeName Name>
+	[[deprecated("Use a constant name like ID::keep, or import_attribute for a name held in a variable.")]]
+	void set_intvec_attribute(Name &&name, const vector<int> &data) { set_intvec_attribute({ConstantPlainAttributeName::RuntimeChecked{}, name}, data); }
+	template<RuntimeAttributeName Name>
+	[[deprecated("Use a constant name like ID::keep, or export_attribute for a name held in a variable.")]]
+	vector<int> get_intvec_attribute(Name &&name) const { return get_intvec_attribute({ConstantPlainAttributeName::RuntimeChecked{}, name}); }
 
 private:
 	SrcRef src_ = SrcRef::Null;
