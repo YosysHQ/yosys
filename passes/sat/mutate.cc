@@ -425,6 +425,17 @@ void database_reduce(std::vector<mutate_t> &database, const mutate_opts_t &opts,
 	log("Covered %d/%d wire bits (%.2f%%).\n", covered_wirebit_cnt, GetSize(coverdb.wirebit_db), 100.0 * covered_wirebit_cnt / GetSize(coverdb.wirebit_db));
 }
 
+bool mem_fixed_bit(Cell *cell, IdString port, int bit)
+{
+	if (cell->type.in(ID($meminit), ID($meminit_v2)))
+		return true;
+	if (cell->type.in(ID($memrd), ID($memrd_v2)))
+		return port.in(ID::EN, ID::ARST, ID::SRST) && !cell->getParam(ID::CLK_ENABLE).as_bool();
+	if (cell->type.in(ID($mem), ID($mem_v2)))
+		return port.in(ID::RD_EN, ID::RD_ARST, ID::RD_SRST) && cell->getParam(ID::RD_CLK_ENABLE)[bit] != State::S1;
+	return false;
+}
+
 void mutate_list(Design *design, const mutate_opts_t &opts, const string &filename, const string &srcsfile, int N)
 {
 	pool<string> sources;
@@ -484,6 +495,9 @@ void mutate_list(Design *design, const mutate_opts_t &opts, const string &filena
 			for (auto &conn : cell->connections())
 			{
 				for (int i = 0; i < GetSize(conn.second); i++) {
+					if (mem_fixed_bit(cell, conn.first, i))
+						continue;
+
 					mutate_t entry;
 					entry.module = module->name;
 					entry.cell = cell->name;

@@ -1,0 +1,39 @@
+! mkdir -p temp
+read_verilog <<EOT
+module top(input [2:0] a, output reg [2:0] y);
+	always @*
+		case (a)
+			0: y = 3;
+			1: y = 6;
+			2: y = 1;
+			3: y = 4;
+			4: y = 7;
+			5: y = 2;
+			6: y = 5;
+			7: y = 0;
+		endcase
+endmodule
+EOT
+proc
+select -assert-count 1 t:$memrd_v2
+select -assert-count 1 t:$meminit
+design -save rom
+
+mutate -list 1000 -o temp/mutate_mem_proc.txt
+script temp/mutate_mem_proc.txt
+select -assert-min 1 t:$not
+memory_collect
+
+design -load rom
+mutate -list 1000 -ctrl mutsel 8 0 -o temp/mutate_mem_ctrl.txt
+script temp/mutate_mem_ctrl.txt
+select -assert-count 1 w:mutsel
+memory_collect
+
+design -load rom
+memory_collect
+select -assert-count 1 t:$mem_v2
+mutate -list 1000 -ctrl mutsel 8 0 -o temp/mutate_mem_collect.txt
+script temp/mutate_mem_collect.txt
+select -assert-count 1 w:mutsel
+memory_collect
