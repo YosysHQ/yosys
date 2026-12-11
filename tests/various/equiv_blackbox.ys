@@ -1,0 +1,36 @@
+read_verilog <<EOT
+(* blackbox *)
+module BB (input CLK, input EN, input [7:0] DI, output [7:0] DO);
+endmodule
+
+module gold (input clk, input en, input [7:0] d, output reg [7:0] q);
+  reg [7:0] r;
+  wire [7:0] o;
+  always @(posedge clk) r <= d + 8'd1;
+  BB u (.CLK(clk), .EN(en), .DI(r), .DO(o));
+  always @(posedge clk) q <= o ^ r;
+endmodule
+
+module gate (input clk, input en, input [7:0] d, output reg [7:0] q);
+  reg [7:0] r;
+  wire [7:0] o;
+  always @(posedge clk) r <= 8'd1 + d;
+  BB u (.CLK(clk), .EN(en), .DI(r), .DO(o));
+  always @(posedge clk) q <= r ^ o;
+endmodule
+EOT
+proc
+equiv_make gold gate eq
+hierarchy -top eq
+design -save prep
+
+equiv_simple -ignore-unknown-cells
+equiv_status -assert
+
+design -load prep
+equiv_induct -ignore-unknown-cells
+equiv_status -assert
+
+design -load prep
+logger -expect error "No SAT model available for cell u \(BB\)\.  Use -ignore-unknown-cells" 1
+equiv_simple
