@@ -582,6 +582,8 @@ void AigerReader::parse_xaiger()
 					RTLIL::Wire *input = createWireIfNotExists(module, nodeID);
 					cell->setPort(mapping_cell.ins.at(j), input);
 					input_sig.append(input);
+					if (auto it = aiger_wires.find(nodeID ^ 1); it != aiger_wires.end())
+						input_sig.append(it->second);
 				}
 
 				ce.clear();
