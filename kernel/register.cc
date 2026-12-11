@@ -720,6 +720,18 @@ struct SimHelper {
 	string group;
 	string ver;
 	string tags;
+	struct Param {
+		string name;
+		string default_value; // e.g. "1'b1"
+		bool is_signed;
+	};
+	vector<Param> params;
+	struct Port {
+		string name;
+		string direction;
+		string width;
+	};
+	vector<Port> port_info;
 };
 
 static bool is_code_getter(string name) {
@@ -1073,6 +1085,22 @@ struct HelpPass : public Pass {
 			auto final_tag = ch.tags.substr(last);
 			if (final_tag.size()) properties.push_back(final_tag);
 			json.name("properties"); json.value(properties);
+			json.name("params"); json.begin_object();
+			for (auto &param : ch.params) {
+				json.name(param.name.c_str()); json.begin_object();
+				json.name("default"); json.value(param.default_value);
+				json.name("signed"); json.value(param.is_signed);
+				json.end_object();
+			}
+			json.end_object();
+			json.name("port_info"); json.begin_object();
+			for (auto &port : ch.port_info) {
+				json.name(port.name.c_str()); json.begin_object();
+				json.name("direction"); json.value(port.direction);
+				json.name("width"); json.value(port.width);
+				json.end_object();
+			}
+			json.end_object();
 			json.end_object();
 		}
 		json.end_object();
