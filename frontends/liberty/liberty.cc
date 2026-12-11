@@ -19,6 +19,7 @@
 
 #include "passes/techmap/libparse.h"
 #include "kernel/register.h"
+#include "kernel/attributes.h"
 #include "kernel/log.h"
 #include <array>
 
@@ -578,7 +579,7 @@ struct LibertyFrontend : public Frontend {
 				module->attributes[ID::area] = area->value;
 
 			for (auto &attr : attributes)
-				module->attributes[design->twines().add(attr)] = 1;
+				import_attribute(module, design->twines().add(attr), 1);
 
 			bool simple_comb_cell = true, has_inputs = false, has_outputs = false;
 

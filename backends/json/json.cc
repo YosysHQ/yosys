@@ -17,6 +17,7 @@
  *
  */
 
+#include "kernel/attributes.h"
 #include "kernel/rtlil.h"
 #include "kernel/register.h"
 #include "kernel/sigtools.h"
@@ -145,13 +146,11 @@ struct JsonWriter
 			write_parameter(first, for_module, param.first, param.second);
 	}
 
-	void write_attributes(const RTLIL::AttrObject *obj, bool for_module=false)
+	void write_attributes(AttrSource obj, bool for_module=false)
 	{
 		bool first = true;
-		if (obj->has_src())
-			write_parameter(first, for_module, ID::src, Const(design->srcs().str(obj->src())));
-		for (auto &attr : obj->attributes)
-			write_parameter(first, for_module, attr.first, attr.second);
+		for (auto &[name, value] : ExportedAttributes(obj))
+			write_parameter(first, for_module, name, value);
 	}
 
 	void write_module(Module *module_)

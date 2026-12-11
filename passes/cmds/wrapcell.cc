@@ -17,6 +17,7 @@
  *
  */
 #include "kernel/yosys.h"
+#include "kernel/attributes.h"
 #include "kernel/celltypes.h"
 #include "kernel/sigtools.h"
 #include "kernel/unused_bits.h"
@@ -175,8 +176,6 @@ struct WrapcellPass : Pass {
 		for (argidx = 1; argidx < args.size(); argidx++) {
 			if (args[argidx] == "-setattr" && argidx+1 < args.size()) {
 				IdString id = d->twines().add(RTLIL::escape_id(args[++argidx]));
-				if (RTLIL::Design::is_metadata(id))
-					log_cmd_error("-setattr can't set metadata, use -formatattr.\n");
 				attributes.emplace_back(id, "");
 			} else if (args[argidx] == "-formatattr" && argidx+2 < args.size()) {
 				IdString id = d->twines().add(RTLIL::escape_id(args[++argidx]));
@@ -267,7 +266,7 @@ struct WrapcellPass : Pass {
 
 				for (auto rule : attributes) {
 					if (rule.value_fmt.empty()) {
-						subm->set_bool_attribute(rule.name);
+						import_attribute(subm, rule.name, RTLIL::Const(1));
 					} else {
 						std::optional<std::string> value = format_with_params(d->twines(), rule.value_fmt, cell->parameters, context);
 
@@ -275,10 +274,10 @@ struct WrapcellPass : Pass {
 							log_error("Formatting error when processing cell '%s' in module '%s'\n",
 									  cell, module);
 
-						if (RTLIL::Design::is_metadata(rule.name))
-							d->set_metadata_string(subm, rule.name, RTLIL::Const(value.value()));
+						if (value->empty())
+							remove_attribute(subm, rule.name);
 						else
-							subm->set_string_attribute(rule.name, value.value());
+							import_attribute(subm, rule.name, RTLIL::Const(value.value()));
 					}
 				}
 

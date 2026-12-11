@@ -22,6 +22,7 @@
 #include <ctype.h>
 
 #include "kernel/yosys.h"
+#include "kernel/attributes.h"
 #include "kernel/sigtools.h"
 #include "kernel/mem.h"
 #include "kernel/qcsat.h"
@@ -487,42 +488,46 @@ void MemMapping::dump_config(MemConfig &cfg) {
 	}
 }
 
-std::pair<bool, Const> search_for_attribute(Mem mem, IdString attr) {
+std::optional<Const> search_for_attribute(const Mem &mem, IdString attr) {
 	// priority of attributes:
 	// 1. attributes on memory itself
 	// 2. attributes on a read or write port
 	// 3. attributes on data signal of a read or write port
 	// 4. attributes on address signal of a read or write port
 
-	if (mem.has_attribute(attr))
-		return std::make_pair(true, mem.attributes.at(attr));
+	if (auto value = export_attribute(&mem, attr))
+		return value;
 
 	for (auto &port: mem.rd_ports)
-		if (port.has_attribute(attr))
-			return std::make_pair(true, port.attributes.at(attr));
+		if (auto value = export_attribute({mem.module, &port}, attr))
+			return value;
 	for (auto &port: mem.wr_ports)
-		if (port.has_attribute(attr))
-			return std::make_pair(true, port.attributes.at(attr));
+		if (auto value = export_attribute({mem.module, &port}, attr))
+			return value;
 
 	for (auto &port: mem.rd_ports)
 		for (SigBit bit: port.data)
-			if (bit.is_wire() && bit.wire->has_attribute(attr))
-				return std::make_pair(true, bit.wire->attributes.at(attr));
+			if (bit.is_wire())
+				if (auto value = export_attribute(bit.wire, attr))
+					return value;
 	for (auto &port: mem.wr_ports)
 		for (SigBit bit: port.data)
-			if (bit.is_wire() && bit.wire->has_attribute(attr))
-				return std::make_pair(true, bit.wire->attributes.at(attr));
+			if (bit.is_wire())
+				if (auto value = export_attribute(bit.wire, attr))
+					return value;
 
 	for (auto &port: mem.rd_ports)
 		for (SigBit bit: port.addr)
-			if (bit.is_wire() && bit.wire->has_attribute(attr))
-				return std::make_pair(true, bit.wire->attributes.at(attr));
+			if (bit.is_wire())
+				if (auto value = export_attribute(bit.wire, attr))
+					return value;
 	for (auto &port: mem.wr_ports)
 		for (SigBit bit: port.addr)
-			if (bit.is_wire() && bit.wire->has_attribute(attr))
-				return std::make_pair(true, bit.wire->attributes.at(attr));
+			if (bit.is_wire())
+				if (auto value = export_attribute(bit.wire, attr))
+					return value;
 
-	return std::make_pair(false, Const());
+	return std::nullopt;
 }
 
 // Go through memory attributes to determine user-requested mapping style.
@@ -530,15 +535,15 @@ void MemMapping::determine_style() {
 	kind = RamKind::Auto;
 	style = "";
 	auto find_attr = search_for_attribute(mem, ID::lram);
-	if (find_attr.first && find_attr.second.as_bool()) {
+	if (find_attr && find_attr->as_bool()) {
 		kind = RamKind::Huge;
 		log("found attribute 'lram' on memory %s.%s, forced mapping to huge RAM\n", mem.module, mem.memid.unescape());
 		return;
 	}
 	for (auto attr: {ID::ram_block, ID::rom_block, ID::ram_style, ID::rom_style, ID::ramstyle, ID::romstyle, ID::syn_ramstyle, ID::syn_romstyle}) {
 		find_attr = search_for_attribute(mem, attr);
-		if (find_attr.first) {
-			Const val = find_attr.second;
+		if (find_attr) {
+			Const val = *find_attr;
 			if (val == 1) {
 				kind = RamKind::NotLogic;
 				log("found attribute '%s = 1' on memory %s.%s, disabled mapping to FF\n", ID::unescaped_str(attr), mem.module, mem.memid.unescape());
@@ -574,7 +579,7 @@ void MemMapping::determine_style() {
 	}
 	for (auto attr: {ID::logic_block, ID::no_ram}){
 		find_attr = search_for_attribute(mem, attr);
-		if (find_attr.first && find_attr.second.as_bool())
+		if (find_attr && find_attr->as_bool())
 			kind = RamKind::Logic;
 	}
 }

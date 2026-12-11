@@ -293,7 +293,7 @@ void VerificImporter::import_attributes(RTLIL::AttrObject *target, DesignObj *ob
 
 	MapIter mi;
 	Att *attr;
-	dict<RTLIL::IdString, RTLIL::Const> &attributes = target->attributes;
+	auto &attributes = target->attributes;
 
 	if (obj->Linefile())
 		target->set_src(src_location(module->srcs(), obj->Linefile()));
@@ -303,12 +303,7 @@ void VerificImporter::import_attributes(RTLIL::AttrObject *target, DesignObj *ob
 			continue;
 		RTLIL::Const value = verific_const(nullptr, attr->Value(), obj);
 		IdString name = module->twines().add(RTLIL::escape_id(attr->Key()));
-		if (RTLIL::Design::is_metadata(name)) {
-			if (!module->design->set_metadata_string(target, name, value))
-				log_error("%sAttribute '%s' on '%s' must be a string, got '%s'.\n", announce_src_location(obj), attr->Key(), obj->Name(), attr->Value());
-			continue;
-		}
-		attributes[name] = std::move(value);
+		import_attribute({module, target}, name, value);
 	}
 
 	if (nl) {
@@ -353,7 +348,7 @@ void VerificImporter::import_attributes(RTLIL::AttrObject *target, DesignObj *ob
 			if (nl->IsFromVerilog()) {
 				auto const value = verific_const(type_name, v, nl, false);
 
-				attributes.emplace(module->twines().add(stringf("\\enum_value_%s", value.as_string())), RTLIL::escape_id(k));
+				import_attribute({module, target}, module->twines().add(stringf("\\enum_value_%s", value.as_string())), RTLIL::escape_id(k));
 			}
 #ifdef VERIFIC_VHDL_SUPPORT
 			else if (nl->IsFromVhdl()) {
@@ -366,7 +361,7 @@ void VerificImporter::import_attributes(RTLIL::AttrObject *target, DesignObj *ob
 						strncpy(q, p, l);
 						q[l] = '\0';
 						for(char *ptr = q; *ptr; ++ptr )*ptr = tolower(*ptr);
-						attributes.emplace(module->twines().add(stringf("\\enum_value_%s", q)), RTLIL::escape_id(k));
+						import_attribute({module, target}, module->twines().add(stringf("\\enum_value_%s", q)), RTLIL::escape_id(k));
 					} else {
 						auto *q = p+1;
 						for (; *q != '"'; q++)
@@ -383,7 +378,7 @@ void VerificImporter::import_attributes(RTLIL::AttrObject *target, DesignObj *ob
 							auto q = (char*)malloc(l+1-2);
 							strncpy(q, p+1, l-2);
 							q[l-2] = '\0';
-							attributes.emplace(module->twines().add(stringf("\\enum_value_%s", q)), RTLIL::escape_id(k));
+							import_attribute({module, target}, module->twines().add(stringf("\\enum_value_%s", q)), RTLIL::escape_id(k));
 							free(q);
 						}
 					}

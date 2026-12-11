@@ -19,6 +19,7 @@
 
 #include "kernel/rtlil.h"
 #include "kernel/yosys.h"
+#include "kernel/attributes.h"
 #include "kernel/celltypes.h"
 #include "kernel/log_help.h"
 
@@ -154,23 +155,23 @@ struct ShowWorker
 				return stringf("color=\"%s\", fontcolor=\"%s\"", s.first, s.first);
 			}
 
-		RTLIL::Const colorattr_value;
 		RTLIL::Cell *cell = member_ref != IdString::Null ? module->cell(member_ref) : nullptr;
 		RTLIL::Wire *wire = member_ref != IdString::Null ? module->wire(member_ref) : nullptr;
 
-		if (cell && cell->attributes.count(colorattr))
-			colorattr_value = cell->attributes.at(colorattr);
-		else if (wire && wire->attributes.count(colorattr))
-			colorattr_value = wire->attributes.at(colorattr);
-		else
+		std::optional<RTLIL::Const> colorattr_value;
+		if (cell)
+			colorattr_value = export_attribute(cell, colorattr);
+		if (!colorattr_value && wire)
+			colorattr_value = export_attribute(wire, colorattr);
+		if (!colorattr_value)
 			return "";
 
-		if (colorattr_cache.count(colorattr_value) == 0) {
+		if (colorattr_cache.count(*colorattr_value) == 0) {
 			int next_id = GetSize(colorattr_cache);
-			colorattr_cache[colorattr_value] = (next_id % 8) + 1;
+			colorattr_cache[*colorattr_value] = (next_id % 8) + 1;
 		}
 
-		return stringf("colorscheme=\"dark28\", color=\"%d\", fontcolor=\"%d\"", colorattr_cache.at(colorattr_value), colorattr_cache.at(colorattr_value));
+		return stringf("colorscheme=\"dark28\", color=\"%d\", fontcolor=\"%d\"", colorattr_cache.at(*colorattr_value), colorattr_cache.at(*colorattr_value));
 	}
 
 	const char *findLabel(std::string member_name)

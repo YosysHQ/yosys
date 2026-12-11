@@ -18,6 +18,7 @@
  */
 
 #include "kernel/register.h"
+#include "kernel/attributes.h"
 #include "kernel/sigtools.h"
 #include "kernel/log.h"
 #include "libs/subcircuit/subcircuit.h"
@@ -40,11 +41,12 @@ public:
 	{
 	}
 
-	bool compareAttributes(const std::set<RTLIL::IdString> &attr, const dict<RTLIL::IdString, RTLIL::Const> &needleAttr, const dict<RTLIL::IdString, RTLIL::Const> &haystackAttr)
+	bool compareAttributes(const std::set<RTLIL::IdString> &attr, const RTLIL::detail::ModuleChild *needle, const RTLIL::detail::ModuleChild *haystack)
 	{
 		for (auto &it : attr) {
-			size_t nc = needleAttr.count(it), hc = haystackAttr.count(it);
-			if (nc != hc || (nc > 0 && needleAttr.at(it) != haystackAttr.at(it)))
+			std::optional<RTLIL::Const> needle_value = needle ? export_attribute(needle, it) : std::nullopt;
+			std::optional<RTLIL::Const> haystack_value = haystack ? export_attribute(haystack, it) : std::nullopt;
+			if (needle_value != haystack_value)
 				return false;
 		}
 		return true;
@@ -117,14 +119,13 @@ public:
 				return false;
 		}
 
-		if (cell_attr.size() > 0 && !compareAttributes(cell_attr, needleCell->attributes, haystackCell->attributes))
+		if (cell_attr.size() > 0 && !compareAttributes(cell_attr, needleCell, haystackCell))
 			return false;
 
 		if (wire_attr.size() > 0)
 		{
 			RTLIL::Wire *lastNeedleWire = nullptr;
 			RTLIL::Wire *lastHaystackWire = nullptr;
-			dict<RTLIL::IdString, RTLIL::Const> emptyAttr;
 
 			for (auto &conn : needleCell->connections())
 			{
@@ -134,7 +135,7 @@ public:
 				for (int i = 0; i < min(needleSig.size(), haystackSig.size()); i++) {
 					RTLIL::Wire *needleWire = needleSig[i].wire, *haystackWire = haystackSig[i].wire;
 					if (needleWire != lastNeedleWire || haystackWire != lastHaystackWire)
-						if (!compareAttributes(wire_attr, needleWire ? needleWire->attributes : emptyAttr, haystackWire ? haystackWire->attributes : emptyAttr))
+						if (!compareAttributes(wire_attr, needleWire, haystackWire))
 							return false;
 					lastNeedleWire = needleWire, lastHaystackWire = haystackWire;
 				}

@@ -18,6 +18,7 @@
  */
 
 #include "kernel/yosys.h"
+#include "kernel/attributes.h"
 
 YOSYS_NAMESPACE_BEGIN
 
@@ -287,7 +288,7 @@ void json_parse_attr_param(RTLIL::Design *design, dict<IdString, Const> &results
 	}
 }
 
-void json_parse_attributes(RTLIL::Design *design, RTLIL::AttrObject *obj, JsonNode *node)
+void json_parse_attributes(RTLIL::Design *design, AttrTarget target, JsonNode *node)
 {
 	if (node->type != 'D')
 		log_error("JSON attributes or parameters node is not a dictionary.\n");
@@ -296,11 +297,7 @@ void json_parse_attributes(RTLIL::Design *design, RTLIL::AttrObject *obj, JsonNo
 	{
 		IdString key = design->twines().add(RTLIL::escape_id(it.first));
 		Const value = json_parse_attr_param_value(it.second);
-		if (RTLIL::Design::is_metadata(key)) {
-			if (!design->set_metadata_string(obj, key, value))
-				log_error("JSON attribute `%s' must be a string.\n", it.first);
-		} else
-			obj->attributes[key] = value;
+		import_attribute(target, key, value);
 	}
 }
 

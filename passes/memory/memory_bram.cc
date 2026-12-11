@@ -18,6 +18,7 @@
  */
 
 #include "kernel/yosys.h"
+#include "kernel/attributes.h"
 #include "kernel/mem.h"
 #include "kernel/ffinit.h"
 
@@ -751,8 +752,8 @@ grow_read_ports:;
 				bool exists = std::get<0>(term);
 				IdString key = std::get<1>(term);
 				const Const &value = std::get<2>(term);
-				auto it = mem.attributes.find(key);
-				if (it == mem.attributes.end()) {
+				std::optional<Const> attr = export_attribute(&mem, key);
+				if (!attr) {
 					if (exists)
 						continue;
 					found = true;
@@ -760,7 +761,7 @@ grow_read_ports:;
 				}
 				else if (!exists)
 					continue;
-				if (rules.map_case(it->second) != value)
+				if (rules.map_case(*attr) != value)
 					continue;
 				found = true;
 				break;
@@ -1129,8 +1130,8 @@ void handle_memory(Mem &mem, const rules_t &rules, FfInitVals *initvals)
 					bool exists = std::get<0>(term);
 					IdString key = std::get<1>(term);
 					const Const &value = std::get<2>(term);
-					auto it = mem.attributes.find(key);
-					if (it == mem.attributes.end()) {
+					std::optional<Const> attr = export_attribute(&mem, key);
+					if (!attr) {
 						if (exists)
 							continue;
 						found = true;
@@ -1138,7 +1139,7 @@ void handle_memory(Mem &mem, const rules_t &rules, FfInitVals *initvals)
 					}
 					else if (!exists)
 						continue;
-					if (rules.map_case(it->second) != value)
+					if (rules.map_case(*attr) != value)
 						continue;
 					found = true;
 					break;

@@ -18,6 +18,7 @@
  */
 
 #include "kernel/yosys.h"
+#include "kernel/attributes.h"
 #include "kernel/utils.h"
 #include "kernel/sigtools.h"
 #include "kernel/ffinit.h"
@@ -331,20 +332,16 @@ struct FlattenWorker
 			scopeinfo = module->addCell(NEW_ID, ID($scopeinfo));
 			scopeinfo->setParam(ID::TYPE, RTLIL::Const("module"));
 
-			for (auto const &attr : cell->attributes)
+			for (auto &[name, value] : ExportedAttributes(cell))
 			{
-				if (attr.first == ID::hdlname)
-					scopeinfo->attributes.insert(attr);
+				if (name == ID::hdlname)
+					scopeinfo->attributes[ID::hdlname] = value;
 				else
-					scopeinfo->attributes.emplace(design->twines().add(stringf("\\cell_%s", design->twines().unescaped_str(attr.first))), attr.second);
+					import_attribute(scopeinfo, design->twines().add(stringf("\\cell_%s", design->twines().unescaped_str(name))), value);
 			}
-			if (cell->has_src())
-				scopeinfo->attributes.emplace(design->twines().add(std::string("\\cell_src")), RTLIL::Const(cell->srcs().str(cell->src())));
 
-			for (auto const &attr : tpl->attributes)
-				scopeinfo->attributes.emplace(design->twines().add(stringf("\\module_%s", design->twines().unescaped_str(attr.first))), attr.second);
-			if (tpl->has_src())
-				scopeinfo->attributes.emplace(design->twines().add("\\module_src"), RTLIL::Const(tpl->srcs().str(tpl->src())));
+			for (auto &[name, value] : ExportedAttributes(tpl))
+				import_attribute(scopeinfo, design->twines().add(stringf("\\module_%s", design->twines().unescaped_str(name))), value);
 
 			scopeinfo->attributes.emplace(ID::module, RTLIL::Const(tpl->name.unescape()));
 		}

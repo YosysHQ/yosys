@@ -26,6 +26,7 @@
 #define RTLIL_BACKEND_H
 
 #include "kernel/yosys.h"
+#include "kernel/attributes.h"
 #include <stdio.h>
 
 YOSYS_NAMESPACE_BEGIN
@@ -33,7 +34,7 @@ YOSYS_NAMESPACE_BEGIN
 namespace RTLIL_BACKEND {
 	enum class DumpMode { Replayable, Readable, Small };
 
-	void dump_attributes(std::ostream &f, std::string indent, const RTLIL::AttrObject *obj, const RTLIL::Design *design = nullptr, DumpMode mode = DumpMode::Replayable);
+	void dump_attributes(std::ostream &f, std::string indent, AttrSource obj, const RTLIL::Design *design = nullptr, DumpMode mode = DumpMode::Replayable);
 
 	void dump_metadata(std::ostream &f, const RTLIL::Design *design, const pool<IdString> &used_twines, const SrcPool::Marks &used_srcs);
 	void dump_const(std::ostream &f, const RTLIL::Const &data, int width = -1, int offset = 0, bool autoint = true);
@@ -44,7 +45,7 @@ namespace RTLIL_BACKEND {
 	void dump_cell(std::ostream &f, std::string indent, const RTLIL::Cell *cell, const RTLIL::Design *design = nullptr, DumpMode mode = DumpMode::Replayable);
 	void dump_proc_case_body(std::ostream &f, std::string indent, const RTLIL::CaseRule *cs, const RTLIL::Design *design = nullptr, DumpMode mode = DumpMode::Replayable);
 	void dump_proc_switch(std::ostream &f, std::string indent, const RTLIL::SwitchRule *sw, const RTLIL::Design *design = nullptr, DumpMode mode = DumpMode::Replayable);
-	void dump_proc_sync(std::ostream &f, std::string indent, const RTLIL::SyncRule *sy, const RTLIL::Design *design = nullptr, DumpMode mode = DumpMode::Replayable);
+	void dump_proc_sync(std::ostream &f, std::string indent, const RTLIL::SyncRule *sy, const RTLIL::Module *module, const RTLIL::Design *design = nullptr, DumpMode mode = DumpMode::Replayable);
 	void dump_proc(std::ostream &f, std::string indent, const RTLIL::Process *proc, const RTLIL::Design *design = nullptr, DumpMode mode = DumpMode::Replayable);
 	void dump_conn(std::ostream &f, std::string indent, const RTLIL::SigSpec &left, const RTLIL::SigSpec &right, DumpMode mode = DumpMode::Replayable);
 	void dump_module(std::ostream &f, std::string indent, RTLIL::Module *module, RTLIL::Design *design, bool only_selected, bool flag_m = true, bool flag_n = false, DumpMode mode = DumpMode::Replayable);

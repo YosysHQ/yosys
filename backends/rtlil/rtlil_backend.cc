@@ -24,6 +24,7 @@
 
 #include "rtlil_backend.h"
 #include "kernel/yosys.h"
+#include "kernel/attributes.h"
 #include "kernel/utils.h"
 #include <errno.h>
 #include <iterator>
@@ -126,35 +127,40 @@ void RTLIL_BACKEND::dump_const(std::ostream &f, const RTLIL::Const &data, int wi
 	}
 }
 
-void RTLIL_BACKEND::dump_attributes(std::ostream &f, std::string indent, const RTLIL::AttrObject *obj, const RTLIL::Design *design, DumpMode mode)
+static void dump_attribute(std::ostream &f, const std::string &indent, const RTLIL::Design *design, IdString name, const RTLIL::Const &value, DumpMode mode)
 {
-	SrcRef id = obj->src();
-	if (id != SrcRef::Null) {
+	f << stringf("%s" "attribute %s ", indent, twine_ref(design, name, mode));
+	RTLIL_BACKEND::dump_const(f, value);
+	f << stringf("\n");
+}
+
+void RTLIL_BACKEND::dump_attributes(std::ostream &f, std::string indent, AttrSource source, const RTLIL::Design *design, DumpMode mode)
+{
+	const RTLIL::AttrObject *obj = source.object;
+	if (mode == DumpMode::Readable) {
+		for (IdString id : RTLIL::specialized_attributes)
+			if (std::optional<RTLIL::Const> value = export_attribute(source, id))
+				dump_attribute(f, indent, design, id, *value, mode);
+	} else if (obj->has_src()) {
+		SrcRef id = obj->src();
 		f << stringf("%s" "attribute \\src ", indent);
-		if (mode == DumpMode::Readable) {
-			dump_const(f, RTLIL::Const(design->srcs().str(obj->src())));
+		const std::vector<IdString> &members = source.owner->srcs().locations(id);
+		if (emitted_twines != nullptr)
+			for (IdString member : members)
+				emitted_twines->insert(member);
+		if (members.size() == 1) {
+			dump_const(f, RTLIL::Const(stringf("@%zu", members[0].raw())));
 		} else {
-			const std::vector<IdString> &members = design->srcs().locations(id);
-			if (emitted_twines != nullptr)
-				for (IdString member : members)
-					emitted_twines->insert(member);
-			if (members.size() == 1) {
-				dump_const(f, RTLIL::Const(stringf("@%zu", members[0].raw())));
-			} else {
-				if (emitted_srcs != nullptr)
-					emitted_srcs->insert(id);
-				dump_const(f, RTLIL::Const(stringf("$%zu", SrcPoolIo::index(design->srcs(), id))));
-			}
-			if (mode == DumpMode::Replayable)
-				f << stringf("  # %s", design->srcs().str(id));
+			if (emitted_srcs != nullptr)
+				emitted_srcs->insert(id);
+			dump_const(f, RTLIL::Const(stringf("$%zu", SrcPoolIo::index(source.owner->srcs(), id))));
 		}
+		if (mode == DumpMode::Replayable)
+			f << stringf("  # %s", source.owner->srcs().str(id));
 		f << stringf("\n");
 	}
-	for (const auto& [name, value] : reversed(obj->attributes)) {
-		f << stringf("%s" "attribute %s ", indent, twine_ref(design, name, mode));
-		dump_const(f, value);
-		f << stringf("\n");
-	}
+	for (const auto& [name, value] : reversed(obj->attributes))
+		dump_attribute(f, indent, design, name, value, mode);
 }
 
 static void dump_twines(std::ostream &f, const RTLIL::Design *design, const pool<IdString> &used)
@@ -363,7 +369,7 @@ void RTLIL_BACKEND::dump_proc_switch(std::ostream &f, std::string indent, const 
 	f << stringf("%s" "end\n", indent);
 }
 
-void RTLIL_BACKEND::dump_proc_sync(std::ostream &f, std::string indent, const RTLIL::SyncRule *sy, const RTLIL::Design *design, DumpMode mode)
+void RTLIL_BACKEND::dump_proc_sync(std::ostream &f, std::string indent, const RTLIL::SyncRule *sy, const RTLIL::Module *module, const RTLIL::Design *design, DumpMode mode)
 {
 	f << stringf("%s" "sync ", indent);
 	switch (sy->type) {
@@ -389,7 +395,7 @@ void RTLIL_BACKEND::dump_proc_sync(std::ostream &f, std::string indent, const RT
 	}
 
 	for (auto &it: sy->mem_write_actions) {
-		dump_attributes(f, indent, &it, design, mode);
+		dump_attributes(f, indent, {module, &it}, design, mode);
 		f << stringf("%s  memwr %s ", indent, twine_ref(design, it.memid, mode));
 		dump_sigspec(f, it.address, true, mode);
 		f << stringf(" ");
@@ -409,7 +415,7 @@ void RTLIL_BACKEND::dump_proc(std::ostream &f, std::string indent, const RTLIL::
 	f << twine_ref(design, proc->name, mode) << twine_cmt(design, proc->name, mode) << "\n";
 	dump_proc_case_body(f, indent + "  ", &proc->root_case, design, mode);
 	for (auto* sync : proc->syncs)
-		dump_proc_sync(f, indent + "  ", sync, design, mode);
+		dump_proc_sync(f, indent + "  ", sync, proc->module, design, mode);
 	f << stringf("%s" "end\n", indent);
 }
 

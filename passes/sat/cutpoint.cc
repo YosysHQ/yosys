@@ -18,6 +18,7 @@
  */
 
 #include "kernel/yosys.h"
+#include "kernel/attributes.h"
 #include "kernel/log_help.h"
 #include "kernel/sigtools.h"
 
@@ -154,12 +155,12 @@ struct CutpointPass : public Pass {
 					auto scopeinfo = module->addCell(NEW_ID, ID($scopeinfo));
 					scopeinfo->setParam(ID::TYPE, RTLIL::Const("blackbox"));
 
-					for (auto const &attr : cell->attributes)
+					for (auto &[name, value] : ExportedAttributes(cell))
 					{
-						if (attr.first == ID::hdlname)
-							scopeinfo->attributes.insert(attr);
+						if (name == ID::hdlname)
+							scopeinfo->attributes[ID::hdlname] = value;
 						else
-							scopeinfo->attributes.emplace(design->twines().add(stringf("\\cell_%s", design->twines().unescaped_str(attr.first))), attr.second);
+							import_attribute(scopeinfo, design->twines().add(stringf("\\cell_%s", design->twines().unescaped_str(name))), value);
 					}
 				}
 

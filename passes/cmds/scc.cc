@@ -22,6 +22,7 @@
 // http://en.wikipedia.org/wiki/Tarjan's_strongly_connected_components_algorithm
 
 #include "kernel/yosys.h"
+#include "kernel/attributes.h"
 #include "kernel/celltypes.h"
 #include "kernel/sigtools.h"
 #include "kernel/log_help.h"
@@ -366,7 +367,7 @@ struct SccPass : public Pass {
 						Const attr_value(attr_valstr);
 
 						for (auto cell : cells)
-							cell->attributes[attr_name] = attr_value;
+							import_attribute(cell, attr_name, attr_value);
 					}
 
 					scc_counter++;

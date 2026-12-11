@@ -631,6 +631,10 @@ public:
 	[[nodiscard]] Hasher hash_into(Hasher h) const;
 };
 
+namespace RTLIL {
+	inline constexpr IdString specialized_attributes[] = {ID::src};
+}
+
 struct RTLIL::AttrObject
 {
 	dict<RTLIL::IdString, RTLIL::Const> attributes;
@@ -1319,13 +1323,6 @@ public:
 	const TwinePool &twines() const { return twines_; }
 	SrcPool &srcs() { return srcs_; }
 	const SrcPool &srcs() const { return srcs_; }
-
-	static const std::vector<RTLIL::IdString> &metadata_names();
-	static bool is_metadata(RTLIL::IdString name);
-	std::string get_metadata_string(const RTLIL::AttrObject *obj, RTLIL::IdString name) const;
-	bool set_metadata_string(RTLIL::AttrObject *obj, RTLIL::IdString name, const RTLIL::Const &value);
-	void transfer_metadata(RTLIL::AttrObject *target, const RTLIL::AttrObject *source);
-	void absorb_metadata(RTLIL::AttrObject *target, const RTLIL::AttrObject *source);
 
 	size_t gc_twines();
 

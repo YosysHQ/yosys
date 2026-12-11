@@ -21,6 +21,7 @@
 // http://web.archive.org/web/20050730021644/http://www.edif.org/documentation/BNF_GRAMMAR/index.html
 
 #include "kernel/rtlil.h"
+#include "kernel/attributes.h"
 #include "kernel/register.h"
 #include "kernel/sigtools.h"
 #include "kernel/newcelltypes.h"
@@ -440,8 +441,8 @@ struct EdifBackend : public Backend {
 				if (wire->width == 1) {
 					*f << stringf("          (port %s (direction %s)", EDIF_DEF(wire->name), dir);
 					if (attr_properties)
-						for (auto &p : wire->attributes)
-							add_prop(p.first, p.second);
+						for (auto &[name, value] : ExportedAttributes(wire))
+							add_prop(name, value);
 					*f << ")\n";
 					RTLIL::SigSpec sig = sigmap(RTLIL::SigSpec(wire));
 					net_join_db[sig].insert(make_pair(stringf("(portRef %s)", EDIF_REF(wire->name)), wire->port_input));
@@ -451,8 +452,8 @@ struct EdifBackend : public Backend {
 					b[wire->upto ? 1 : 0] = wire->start_offset + GetSize(wire) - 1;
 					*f << stringf("          (port (array %s %d) (direction %s)", EDIF_DEFR(wire->name, port_rename, b[0], b[1]), wire->width, dir);
 					if (attr_properties)
-						for (auto &p : wire->attributes)
-							add_prop(p.first, p.second);
+						for (auto &[name, value] : ExportedAttributes(wire))
+							add_prop(name, value);
 
 					*f << ")\n";
 					for (int i = 0; i < wire->width; i++) {
@@ -477,8 +478,8 @@ struct EdifBackend : public Backend {
 				for (auto &p : cell->parameters)
 					add_prop(p.first, p.second);
 				if (attr_properties)
-					for (auto &p : cell->attributes)
-						add_prop(p.first, p.second);
+					for (auto &[name, value] : ExportedAttributes(cell))
+						add_prop(name, value);
 
 				*f << stringf(")\n");
 				for (auto &p : cell->connections()) {
@@ -547,8 +548,8 @@ struct EdifBackend : public Backend {
 				}
 				*f << stringf("            )");
 				if (attr_properties && sig.wire != NULL)
-					for (auto &p : sig.wire->attributes)
-						add_prop(p.first, p.second);
+					for (auto &[name, value] : ExportedAttributes(sig.wire))
+						add_prop(name, value);
 				*f << stringf("\n          )\n");
 			}
 
@@ -581,8 +582,8 @@ struct EdifBackend : public Backend {
 						*f << stringf("            )");
 
 						if (attr_properties && raw_sig.wire != NULL)
-							for (auto &p : raw_sig.wire->attributes)
-								add_prop(p.first, p.second);
+							for (auto &[name, value] : ExportedAttributes(raw_sig.wire))
+								add_prop(name, value);
 
 						*f << stringf("\n          )\n");
 					}

@@ -18,6 +18,7 @@
  */
 
 #include "kernel/yosys.h"
+#include "kernel/attributes.h"
 #include "kernel/sigtools.h"
 
 USING_YOSYS_NAMESPACE
@@ -106,33 +107,24 @@ struct AttrmvcpPass : public Pass {
 			}
 
 			for (auto wire : module->selected_wires())
+			for (auto name : attrnames)
 			{
-				dict<IdString, Const> new_attributes;
+				std::optional<Const> value = export_attribute(wire, name);
+				if (!value)
+					continue;
 
-				for (auto attr : wire->attributes)
-				{
-					bool did_something = false;
+				bool did_something = false;
+				for (auto bit : sigmap(wire))
+					if (net2cells.count(bit))
+						for (auto cell : net2cells.at(bit)) {
+							log("Moving attribute %s=%s from %s.%s to %s.%s.\n", PooledName(design, name).unescape(), log_const(*value),
+									module, wire, module, cell);
+							import_attribute(cell, name, *value);
+							did_something = true;
+						}
 
-					if (!attrnames.count(attr.first)) {
-						new_attributes[attr.first] = attr.second;
-						continue;
-					}
-
-					for (auto bit : sigmap(wire))
-						if (net2cells.count(bit))
-							for (auto cell : net2cells.at(bit)) {
-								log("Moving attribute %s=%s from %s.%s to %s.%s.\n", PooledName(design, attr.first).unescape(), log_const(attr.second),
-										module, wire, module, cell);
-								cell->attributes[attr.first] = attr.second;
-								did_something = true;
-							}
-
-					if (!purge_mode && !did_something)
-						new_attributes[attr.first] = attr.second;
-				}
-
-				if (!copy_mode)
-					wire->attributes.swap(new_attributes);
+				if (!copy_mode && (purge_mode || did_something))
+					remove_attribute(wire, name);
 			}
 		}
 	}

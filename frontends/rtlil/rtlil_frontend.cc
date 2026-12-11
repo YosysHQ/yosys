@@ -21,6 +21,7 @@
  *
  */
 
+#include "kernel/attributes.h"
 #include "kernel/register.h"
 #include "kernel/log.h"
 #include "kernel/rtlil.h"
@@ -519,19 +520,23 @@ struct RTLILFrontendWorker {
 	{
 		IdString id = parse_twine();
 		RTLIL::Const c = parse_const();
-		if (id == ID::src) {
-			if (!(c.flags & RTLIL::CONST_FLAG_STRING))
-				error("Attribute `src' must be a string");
-			pending_src = parse_src(c.decode_string());
-		} else
+		if (is_src_ref(id, c))
+			pending_src = parse_src_ref(c.decode_string());
+		else
 			attrbuf.insert({std::move(id), std::move(c)});
 		expect_eol();
 	}
 
-	SrcRef parse_src(const std::string &text)
+	static bool is_src_ref(RTLIL::IdString id, const RTLIL::Const &c)
 	{
-		if (text.empty() || (text[0] != '@' && text[0] != '$'))
-			return design->srcs().add_parsed(text);
+		if (id != ID::src || !(c.flags & RTLIL::CONST_FLAG_STRING))
+			return false;
+		std::string text = c.decode_string();
+		return !text.empty() && (text[0] == '@' || text[0] == '$');
+	}
+
+	SrcRef parse_src_ref(const std::string &text)
+	{
 		size_t file_id = 0;
 		auto [ptr, ec] = std::from_chars(text.data() + 1, text.data() + text.size(), file_id);
 		if (ec != std::errc() || ptr != text.data() + text.size())
@@ -544,9 +549,11 @@ struct RTLILFrontendWorker {
 
 	void apply_attrs(RTLIL::AttrObject *obj)
 	{
-		obj->set_src(pending_src);
+		import_attributes({current_module, obj}, std::move(attrbuf));
+		if (!obj->has_src())
+			obj->set_src(pending_src);
 		pending_src = SrcRef::Null;
-		obj->attributes = std::move(attrbuf);
+		attrbuf.clear();
 	}
 
 	// Heuristic

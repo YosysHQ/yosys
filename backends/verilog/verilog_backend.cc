@@ -21,6 +21,7 @@
  *
  */
 
+#include "kernel/attributes.h"
 #include "kernel/register.h"
 #include "kernel/celltypes.h"
 #include "kernel/log.h"
@@ -462,19 +463,13 @@ struct VerilogWriter
 			return;
 		if (config.attr2comment)
 			as_comment = true;
-		if (obj->has_src()) {
-			f << stringf("%s" "%s %s", indent, as_comment ? "/*" : "(*", id(ID::str(ID::src)));
+		for (auto &[name, value] : ExportedAttributes({active_module, obj})) {
+			if (name == ID::single_bit_vector) continue;
+			if (name == ID::init && regattr) continue;
+			f << stringf("%s" "%s %s", indent, as_comment ? "/*" : "(*", id_of(name));
 			f << stringf(" = ");
-			dump_const(f, RTLIL::Const(active_module->design->srcs().str(obj->src())), ConstKind::Attr, -1, 0, as_comment);
-			f << stringf(" %s%s", as_comment ? "*/" : "*)", term);
-		}
-		for (auto it = obj->attributes.begin(); it != obj->attributes.end(); ++it) {
-			if (it->first == ID::single_bit_vector) continue;
-			if (it->first == ID::init && regattr) continue;
-			f << stringf("%s" "%s %s", indent, as_comment ? "/*" : "(*", id_of(it->first));
-			f << stringf(" = ");
-			ConstKind kind = it->first.in(ID::init, ID::defaultvalue) ? ConstKind::SizedAttr : ConstKind::Attr;
-			dump_const(f, it->second, kind, -1, 0, as_comment);
+			ConstKind kind = name.in(ID::init, ID::defaultvalue) ? ConstKind::SizedAttr : ConstKind::Attr;
+			dump_const(f, value, kind, -1, 0, as_comment);
 			f << stringf(" %s%s", as_comment ? "*/" : "*)", term);
 		}
 	}

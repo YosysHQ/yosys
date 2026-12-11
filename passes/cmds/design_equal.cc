@@ -19,6 +19,7 @@
 
 #include "kernel/yosys.h"
 #include "kernel/rtlil.h"
+#include "kernel/attributes.h"
 
 YOSYS_NAMESPACE_BEGIN
 
@@ -83,16 +84,16 @@ public:
 
 	std::string compare_attributes(const RTLIL::AttrObject *a, const RTLIL::AttrObject *b)
 	{
-		for (const auto &it : a->attributes) {
-			IdString in_b = bridge.a_to_b(it.first);
-			if (b->attributes.count(in_b) == 0)
-				return "missing attribute " + std::string(mod_a->twines().unescaped_str(it.first)) + " in second design";
-			if (it.second != b->attributes.at(in_b))
-				return "attribute " + std::string(mod_a->twines().unescaped_str(it.first)) + " mismatch: " + log_const(it.second) + " != " + log_const(b->attributes.at(in_b));
+		for (auto &[name, value] : ExportedAttributes({mod_a, a})) {
+			std::optional<RTLIL::Const> in_b = export_attribute({mod_b, b}, bridge.a_to_b(name));
+			if (!in_b)
+				return "missing attribute " + std::string(mod_a->twines().unescaped_str(name)) + " in second design";
+			if (value != *in_b)
+				return "attribute " + std::string(mod_a->twines().unescaped_str(name)) + " mismatch: " + log_const(value) + " != " + log_const(*in_b);
 		}
-		for (const auto &it : b->attributes)
-			if (a->attributes.count(bridge.b_to_a(it.first)) == 0)
-				return "missing attribute " + std::string(mod_b->twines().unescaped_str(it.first)) + " in first design";
+		for (auto &[name, value] : ExportedAttributes({mod_b, b}))
+			if (!export_attribute({mod_a, a}, bridge.b_to_a(name)))
+				return "missing attribute " + std::string(mod_b->twines().unescaped_str(name)) + " in first design";
 		return "";
 	}
 

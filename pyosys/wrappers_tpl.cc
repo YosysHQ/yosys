@@ -24,6 +24,7 @@
 // duplicates for LSPs
 #include "kernel/register.h"
 #include "kernel/yosys_common.h"
+#include "kernel/attributes.h"
 
 #include "pyosys/hashlib.h"
 
@@ -374,6 +375,86 @@ namespace pyosys {
 			cls.def_property_readonly(name, getter);
 	}
 
+	struct AttributesView {
+		AttrTarget target;
+
+		RTLIL::IdString name(const NameArg &arg, bool create) const { return resolve_name(twine_pool(target.owner->design), arg, create); }
+		AttrSource source() const { return {target.owner, target.object}; }
+
+		RTLIL::Const at(const NameArg &arg) const
+		{
+			std::optional<RTLIL::Const> value = export_attribute(source(), name(arg, false));
+			if (!value)
+				throw py::key_error(arg.is_text ? arg.text : name_repr(arg.name));
+			return *value;
+		}
+
+		py::list keys() const
+		{
+			py::list out;
+			for (auto &[id, value] : ExportedAttributes(source()))
+				out.append(py::cast(PyName(target.owner->design, id)));
+			return out;
+		}
+
+		py::list values() const
+		{
+			py::list out;
+			for (auto &[id, value] : ExportedAttributes(source()))
+				out.append(py::cast(value));
+			return out;
+		}
+
+		py::list items() const
+		{
+			py::list out;
+			for (auto &[id, value] : ExportedAttributes(source()))
+				out.append(py::make_tuple(PyName(target.owner->design, id), py::cast(value)));
+			return out;
+		}
+
+		void assign(py::handle source)
+		{
+			dict<RTLIL::IdString, RTLIL::Const> fresh;
+			py::object pairs = py::hasattr(source, "items") ? source.attr("items")() : py::reinterpret_borrow<py::object>(source);
+			for (py::handle pair : pairs) {
+				py::tuple kv = py::reinterpret_borrow<py::tuple>(pair);
+				fresh[name(kv[0].cast<NameArg>(), true)] = kv[1].cast<RTLIL::Const>();
+			}
+			import_attributes(target, std::move(fresh));
+		}
+	};
+
+	static void bind_attributes_view(py::module &m)
+	{
+		using View = AttributesView;
+		py::class_<View>(m, "AttributesView")
+			.def("__getitem__", &View::at)
+			.def("get", [](const View &v, const NameArg &key, py::object fallback) {
+				std::optional<RTLIL::Const> value = export_attribute(v.source(), v.name(key, false));
+				return value ? py::cast(*value) : fallback;
+			}, py::arg("name"), py::arg("default") = py::none())
+			.def("__contains__", [](const View &v, const NameArg &key) { return export_attribute(v.source(), v.name(key, false)).has_value(); })
+			.def("__contains__", [](const View &, py::object) { return false; })
+			.def("__len__", [](const View &v) { return ExportedAttributes(v.source()).size(); })
+			.def("__iter__", [](const View &v) { return py::iter(v.keys()); })
+			.def("keys", &View::keys)
+			.def("values", &View::values)
+			.def("items", &View::items)
+			.def("__repr__", [](const View &v) { return "<" + std::string(py::str(py::dict(v.items()))) + ">"; })
+			.def("__setitem__", [](View &v, const NameArg &key, const RTLIL::Const &value) { import_attribute(v.target, v.name(key, true), value); })
+			.def("__delitem__", [](View &v, const NameArg &key) {
+				v.at(key);
+				remove_attribute(v.target, v.name(key, false));
+			});
+	}
+
+	template<typename Owner, typename PyClass>
+	static void def_attributes_view(PyClass &&cls)
+	{
+		cls.def_property("attributes", [](Owner &self) { return AttributesView{&self}; }, [](Owner &self, py::object source) { AttributesView{&self}.assign(source); });
+	}
+
 	// Trampolines for Classes with Python-Overridable Virtual Methods
 	// https://pybind11.readthedocs.io/en/stable/advanced/classes.html#overriding-virtual-functions-in-python
 	class PassTrampoline : public Pass {
@@ -604,6 +685,7 @@ namespace pyosys {
 		// <!-- generated pymod-level code -->
 
 		bind_name_map_view<RTLIL::Const>(m, "NameConstView", true);
+		bind_attributes_view(m);
 		bind_name_map_view<RTLIL::SigSpec>(m, "NameSigSpecView", false);
 		bind_name_map_view<RTLIL::Module *>(m, "NameModuleView", false);
 		bind_name_map_view<RTLIL::Wire *>(m, "NameWireView", false);
@@ -620,7 +702,7 @@ namespace pyosys {
 			.def("srcs", py::overload_cast<>(&RTLIL::Design::srcs), py::return_value_policy::reference_internal);
 
 		auto module_cls = py::reinterpret_borrow<py::class_<RTLIL::Module>>(m.attr("Module"));
-		def_name_dict<RTLIL::Module>(module_cls, "attributes", &RTLIL::Module::attributes, true);
+		def_attributes_view<RTLIL::Module>(module_cls);
 		def_name_dict<RTLIL::Module>(module_cls, "wires_", &RTLIL::Module::wires_, false);
 		def_name_dict<RTLIL::Module>(module_cls, "cells_", &RTLIL::Module::cells_, false);
 		def_name_dict<RTLIL::Module>(module_cls, "memories", &RTLIL::Module::memories, false);
@@ -634,19 +716,23 @@ namespace pyosys {
 		module_cls.def("srcs", &RTLIL::Module::srcs, py::return_value_policy::reference_internal);
 
 		auto cell_cls = py::reinterpret_borrow<py::class_<RTLIL::Cell>>(m.attr("Cell"));
-		def_name_dict<RTLIL::Cell>(cell_cls, "attributes", &RTLIL::Cell::attributes, true);
+		def_attributes_view<RTLIL::Cell>(cell_cls);
 		def_name_dict<RTLIL::Cell>(cell_cls, "parameters", &RTLIL::Cell::parameters, true);
 		def_name_dict<RTLIL::Cell>(cell_cls, "connections_", &RTLIL::Cell::connections_, false);
 		cell_cls.def("srcs", &RTLIL::Cell::srcs, py::return_value_policy::reference_internal);
 
 		auto wire_cls = py::reinterpret_borrow<py::class_<RTLIL::Wire>>(m.attr("Wire"));
-		def_name_dict<RTLIL::Wire>(wire_cls, "attributes", &RTLIL::Wire::attributes, true);
+		def_attributes_view<RTLIL::Wire>(wire_cls);
 		wire_cls.def("srcs", &RTLIL::Wire::srcs, py::return_value_policy::reference_internal);
 		auto memory_cls = py::reinterpret_borrow<py::class_<RTLIL::Memory>>(m.attr("Memory"));
-		def_name_dict<RTLIL::Memory>(memory_cls, "attributes", &RTLIL::Memory::attributes, true);
+		def_attributes_view<RTLIL::Memory>(memory_cls);
 		memory_cls.def("srcs", &RTLIL::Memory::srcs, py::return_value_policy::reference_internal);
 		auto process_cls = py::reinterpret_borrow<py::class_<RTLIL::Process>>(m.attr("Process"));
-		def_name_dict<RTLIL::Process>(process_cls, "attributes", &RTLIL::Process::attributes, true);
+		def_attributes_view<RTLIL::Process>(process_cls);
 		process_cls.def("srcs", &RTLIL::Process::srcs, py::return_value_policy::reference_internal);
+		auto case_rule_cls = py::reinterpret_borrow<py::class_<RTLIL::CaseRule>>(m.attr("CaseRule"));
+		def_attributes_view<RTLIL::CaseRule>(case_rule_cls);
+		auto switch_rule_cls = py::reinterpret_borrow<py::class_<RTLIL::SwitchRule>>(m.attr("SwitchRule"));
+		def_attributes_view<RTLIL::SwitchRule>(switch_rule_cls);
 	};
 };

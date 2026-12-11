@@ -681,54 +681,6 @@ string RTLIL::AttrObject::get_string_attribute(RTLIL::IdString id) const
 	return value;
 }
 
-const std::vector<RTLIL::IdString> &RTLIL::Design::metadata_names()
-{
-	static const std::vector<RTLIL::IdString> names = {ID::src};
-	return names;
-}
-
-bool RTLIL::Design::is_metadata(RTLIL::IdString name)
-{
-	for (RTLIL::IdString metadata_name : metadata_names())
-		if (name == metadata_name)
-			return true;
-	return false;
-}
-
-std::string RTLIL::Design::get_metadata_string(const RTLIL::AttrObject *obj, RTLIL::IdString name) const
-{
-	log_assert(is_metadata(name));
-	if (name == ID::src)
-		return srcs_.str(obj->src());
-	else
-		log_assert(false);
-	return ""; // unreachable
-}
-
-bool RTLIL::Design::set_metadata_string(RTLIL::AttrObject *obj, RTLIL::IdString name, const RTLIL::Const &value)
-{
-	log_assert(is_metadata(name));
-	if (!(value.flags & RTLIL::CONST_FLAG_STRING))
-		return false;
-	if (name == ID::src)
-		obj->set_src(srcs_.add_parsed(value.decode_string()));
-	else
-		log_assert(false);
-	return true;
-}
-
-void RTLIL::Design::transfer_metadata(RTLIL::AttrObject *target, const RTLIL::AttrObject *source)
-{
-	target->set_src(source->src());
-}
-
-void RTLIL::Design::absorb_metadata(RTLIL::AttrObject *target, const RTLIL::AttrObject *source)
-{
-	SrcRef merged = srcs_.merge(target->src(), source->src());
-	if (merged != SrcRef::Null)
-		target->set_src(merged);
-}
-
 namespace {
 	template<typename F>
 	void walk_process_attr_objects(RTLIL::Process *process, F visit) {

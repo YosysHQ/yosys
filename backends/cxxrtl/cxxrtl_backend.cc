@@ -18,6 +18,7 @@
  */
 
 #include "kernel/rtlil.h"
+#include "kernel/attributes.h"
 #include "kernel/register.h"
 #include "kernel/sigtools.h"
 #include "kernel/utils.h"
@@ -926,14 +927,14 @@ struct CxxrtlWorker {
 		return stringf("tmp_%d", temporary++);
 	}
 
-	void dump_attrs(const RTLIL::AttrObject *object)
+	void dump_attrs(AttrSource source)
 	{
-		for (auto attr : object->attributes) {
-			f << indent << "// " << design->twines().str(attr.first) << ": ";
-			if (attr.second.flags & RTLIL::CONST_FLAG_STRING) {
-				f << attr.second.decode_string();
+		for (auto &[name, value] : ExportedAttributes(source)) {
+			f << indent << "// " << design->twines().str(name) << ": ";
+			if (value.flags & RTLIL::CONST_FLAG_STRING) {
+				f << value.decode_string();
 			} else {
-				f << attr.second.as_int(/*is_signed=*/attr.second.flags & RTLIL::CONST_FLAG_SIGNED);
+				f << value.as_int(/*is_signed=*/value.flags & RTLIL::CONST_FLAG_SIGNED);
 			}
 			f << "\n";
 		}
@@ -1263,7 +1264,7 @@ struct CxxrtlWorker {
 			f << indent << "if (performer) {\n";
 			inc_indent();
 				f << indent << "static const metadata_map attributes = ";
-				dump_metadata_map(cell->attributes);
+				dump_metadata_map(ExportedAttributes(cell).to_dict());
 				f << ";\n";
 				f << indent << "performer->on_print(formatter, attributes);\n";
 			dec_indent();
@@ -1320,7 +1321,7 @@ struct CxxrtlWorker {
 			f << indent << "if (performer) {\n";
 			inc_indent();
 				f << indent << "static const metadata_map attributes = ";
-				dump_metadata_map(cell->attributes);
+				dump_metadata_map(ExportedAttributes(cell).to_dict());
 				f << ";\n";
 				if (cell->type == ID($print)) {
 					f << indent << "performer->on_print(formatter, attributes);\n";
@@ -1833,7 +1834,7 @@ struct CxxrtlWorker {
 	void dump_mem_rdport(const Mem *mem, int portidx, bool for_debug = false)
 	{
 		auto &port = mem->rd_ports[portidx];
-		dump_attrs(&port);
+		dump_attrs({mem->module, &port});
 		f << indent << "// memory " << mem->memid.str() << " read port " << portidx << "\n";
 		if (port.clk_enable) {
 			log_assert(!for_debug);
@@ -1980,7 +1981,7 @@ struct CxxrtlWorker {
 		log_assert(!for_debug);
 		for (int portidx = 0; portidx < GetSize(mem->wr_ports); portidx++) {
 			auto &port = mem->wr_ports[portidx];
-			dump_attrs(&port);
+			dump_attrs({mem->module, &port});
 			f << indent << "// memory " << mem->memid.str() << " write port " << portidx << "\n";
 			if (port.clk_enable) {
 				RTLIL::SigBit clk_bit = port.clk[0];
@@ -2127,7 +2128,7 @@ struct CxxrtlWorker {
 				for (auto &init : mem.inits) {
 					if (init.removed)
 						continue;
-					dump_attrs(&init);
+					dump_attrs({mem.module, &init});
 					int words = GetSize(init.data) / mem.width;
 					f << indent << "static const value<" << mem.width << "> ";
 					f << "mem_init_" << ++mem_init_idx << "[" << words << "] {";
@@ -2359,9 +2360,9 @@ struct CxxrtlWorker {
 		}
 	}
 
-	void dump_debug_attrs(const RTLIL::AttrObject *object, bool serialize = true)
+	void dump_debug_attrs(AttrSource source, bool serialize = true)
 	{
-		dict<RTLIL::IdString, RTLIL::Const> attributes = object->attributes;
+		dict<RTLIL::IdString, RTLIL::Const> attributes = ExportedAttributes(source).to_dict();
 		// Inherently necessary to get access to the object, so a waste of space to emit.
 		attributes.erase(ID::hdlname);
 		// Internal Yosys attribute that should be removed but isn't.
@@ -2699,7 +2700,7 @@ struct CxxrtlWorker {
 						f << "::create(" << escape_cxx_string(get_hdl_name(cell)) << ", ";
 						dump_metadata_map(cell->parameters);
 						f << ", ";
-						dump_metadata_map(cell->attributes);
+						dump_metadata_map(ExportedAttributes(cell).to_dict());
 						f << ");\n";
 					} else {
 						f << indent << mangle(cell_module) << " " << mangle(cell) << " {interior()};\n";

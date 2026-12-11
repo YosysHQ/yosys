@@ -18,6 +18,7 @@
  */
 
 #include "kernel/yosys.h"
+#include "kernel/attributes.h"
 #include "kernel/sigtools.h"
 
 USING_YOSYS_NAMESPACE
@@ -118,7 +119,7 @@ struct AttrmapRemove : AttrmapAction {
 	}
 };
 
-void attrmap_apply(RTLIL::Design *design, string objname, vector<std::unique_ptr<AttrmapAction>> &actions, dict<IdString, RTLIL::Const> &attributes)
+dict<IdString, RTLIL::Const> attrmap_apply(RTLIL::Design *design, string objname, vector<std::unique_ptr<AttrmapAction>> &actions, const dict<IdString, RTLIL::Const> &attributes)
 {
 	dict<RTLIL::IdString, RTLIL::Const> new_attributes;
 
@@ -143,7 +144,12 @@ void attrmap_apply(RTLIL::Design *design, string objname, vector<std::unique_ptr
 			log("Removed attribute on %s: %s=%s\n", objname, RTLIL::unescape_id(old_name), log_const(attr.second));
 	}
 
-	attributes.swap(new_attributes);
+	return new_attributes;
+}
+
+void attrmap_apply(RTLIL::Design *design, string objname, vector<std::unique_ptr<AttrmapAction>> &actions, AttrTarget target)
+{
+	import_attributes(target, attrmap_apply(design, objname, actions, ExportedAttributes({target.owner, target.object}).to_dict()));
 }
 
 void log_attrmap_paramap_options()
@@ -267,14 +273,14 @@ struct AttrmapPass : public Pass {
 		if (modattr_mode)
 		{
 			for (auto module : design->all_selected_whole_modules())
-				attrmap_apply(design, stringf("%s", module), actions, module->attributes);
+				attrmap_apply(design, stringf("%s", module), actions, module);
 		}
 		else
 		{
 			for (auto module : design->all_selected_modules())
 			{
 				for (auto memb : module->selected_members())
-					attrmap_apply(design, stringf("%s.%s", module, memb.name.str()), actions, memb.obj->attributes);
+					attrmap_apply(design, stringf("%s.%s", module, memb.name.str()), actions, {module, memb.obj});
 
 				// attrmap already applied to process itself during above loop, but not its children
 				for (auto proc : module->selected_processes())
@@ -283,10 +289,10 @@ struct AttrmapPass : public Pass {
 					while (!all_cases.empty()) {
 						RTLIL::CaseRule *cs = all_cases.back();
 						all_cases.pop_back();
-						attrmap_apply(design, stringf("%s.%s (case)", module, proc), actions, cs->attributes);
+						attrmap_apply(design, stringf("%s.%s (case)", module, proc), actions, cs);
 
 						for (auto &sw : cs->switches) {
-							attrmap_apply(design, stringf("%s.%s (switch)", module, proc), actions, sw->attributes);
+							attrmap_apply(design, stringf("%s.%s (switch)", module, proc), actions, sw);
 							all_cases.insert(all_cases.end(), sw->cases.begin(), sw->cases.end());
 						}
 					}
@@ -331,7 +337,7 @@ struct ParamapPass : public Pass {
 
 		for (auto module : design->selected_modules())
 		for (auto cell : module->selected_cells())
-			attrmap_apply(design, stringf("%s.%s", module, cell), actions, cell->parameters);
+			cell->parameters = attrmap_apply(design, stringf("%s.%s", module, cell), actions, cell->parameters);
 	}
 } ParamapPass;
 

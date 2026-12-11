@@ -18,6 +18,7 @@
  */
 
 #include "kernel/yosys.h"
+#include "kernel/attributes.h"
 #include "kernel/rtlil.h"
 #include "libs/json11/json11.hpp"
 
@@ -278,30 +279,25 @@ static int tcl_get_attr(ClientData, Tcl_Interp *interp, int argc, const char *ar
 	if (!obj)
 		ERROR("object not found")
 
-	IdString attr_twine = yosys_design->twines().find(attr_id);
+	std::optional<RTLIL::Const> value = export_attribute({mod, obj}, yosys_design->twines().find(attr_id));
 
-	if (RTLIL::Design::is_metadata(attr_twine)) {
-		if (!string_flag)
-			ERROR("metadata can only be read with -string")
-		Tcl_SetObjResult(interp, Tcl_NewStringObj(yosys_design->get_metadata_string(obj, attr_twine).c_str(), -1));
-	} else if (string_flag) {
-		Tcl_SetObjResult(interp, Tcl_NewStringObj(obj->get_string_attribute(attr_twine).c_str(), -1));
+	if (string_flag) {
+		Tcl_SetObjResult(interp, Tcl_NewStringObj(value ? value->decode_string().c_str() : "", -1));
 	} else if (int_flag || uint_flag || sint_flag) {
-		if (!obj->has_attribute(attr_twine))
+		if (!value)
 			ERROR("attribute missing (required for -int)");
-		RTLIL::Const &value = obj->attributes.at(attr_twine);
 
 		mp_int value_mp;
-		if (!const_to_mp_int(value, &value_mp, sint_flag, uint_flag))
+		if (!const_to_mp_int(*value, &value_mp, sint_flag, uint_flag))
 			ERROR("bignum manipulation failed");
 		Tcl_SetObjResult(interp, Tcl_NewBignumObj(&value_mp));
 	} else if (bool_flag) {
-		Tcl_SetObjResult(interp, Tcl_NewBooleanObj(obj->get_bool_attribute(attr_twine)));
+		Tcl_SetObjResult(interp, Tcl_NewBooleanObj(value && value->as_bool()));
 	} else {
-		if (!obj->has_attribute(attr_twine))
+		if (!value)
 			ERROR("attribute missing (required unless -bool or -string)")
 
-		Tcl_SetObjResult(interp, Tcl_NewStringObj(obj->attributes.at(attr_twine).as_string().c_str(), -1));
+		Tcl_SetObjResult(interp, Tcl_NewStringObj(value->as_string().c_str(), -1));
 	}
 
 	return TCL_OK;
@@ -349,10 +345,17 @@ static int tcl_has_attr(ClientData, Tcl_Interp *interp, int argc, const char *ar
 	if (!obj)
 		ERROR("object not found")
 
-	IdString attr_twine = yosys_design->twines().find(attr_id);
-	bool has = RTLIL::Design::is_metadata(attr_twine) ? !yosys_design->get_metadata_string(obj, attr_twine).empty() : obj->has_attribute(attr_twine);
+	bool has = export_attribute({mod, obj}, yosys_design->twines().find(attr_id)).has_value();
 	Tcl_SetObjResult(interp, Tcl_NewStringObj(std::to_string(has).c_str(), -1));
 	return TCL_OK;
+}
+
+static void set_bool(AttrTarget target, IdString id, bool value)
+{
+	if (value)
+		import_attribute(target, id, RTLIL::Const(1));
+	else
+		remove_attribute(target, id);
 }
 
 static int tcl_set_attr(ClientData, Tcl_Interp *interp, int objc, Tcl_Obj *const objv[])
@@ -408,12 +411,12 @@ static int tcl_set_attr(ClientData, Tcl_Interp *interp, int objc, Tcl_Obj *const
 
 	IdString attr_twine = yosys_design->twines().add(attr_id);
 
-	if (RTLIL::Design::is_metadata(attr_twine)) {
-		if (!string_flag)
-			ERROR("metadata can only be set with -string")
-		yosys_design->set_metadata_string(obj, attr_twine, RTLIL::Const(std::string(Tcl_GetString(objv[i++]))));
-	} else if (string_flag) {
-		obj->set_string_attribute(attr_twine, Tcl_GetString(objv[i++]));
+	if (string_flag) {
+		std::string value = Tcl_GetString(objv[i++]);
+		if (value.empty())
+			remove_attribute({mod, obj}, attr_twine);
+		else
+			import_attribute({mod, obj}, attr_twine, RTLIL::Const(value));
 	} else if (sint_flag || uint_flag) {
 		RTLIL::Const const_;
 		mp_int value_mp;
@@ -433,15 +436,15 @@ static int tcl_set_attr(ClientData, Tcl_Interp *interp, int objc, Tcl_Obj *const
 				const_.extu(32);
 		}
 
-		obj->attributes[attr_twine] = const_;
+		import_attribute({mod, obj}, attr_twine, const_);
 	} else if (bool_flag) {
-		obj->set_bool_attribute(attr_twine, atoi(Tcl_GetString(objv[i++])) != 0);
+		set_bool({mod, obj}, attr_twine, atoi(Tcl_GetString(objv[i++])) != 0);
 	} else if (true_flag) {
-		obj->set_bool_attribute(attr_twine, true);
+		set_bool({mod, obj}, attr_twine, true);
 	} else if (false_flag) {
-		obj->set_bool_attribute(attr_twine, false);
+		set_bool({mod, obj}, attr_twine, false);
 	} else {
-		obj->attributes[attr_twine] = Const::from_string(std::string(Tcl_GetString(objv[i++])));
+		import_attribute({mod, obj}, attr_twine, Const::from_string(std::string(Tcl_GetString(objv[i++]))));
 	}
 
 	return TCL_OK;

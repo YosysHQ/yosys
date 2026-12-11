@@ -11,9 +11,10 @@ builds a new, longer string. Such attributes are instead interned per
 ``Design`` and stored outside the ``attributes`` dictionary, behind a small
 handle. So far the only one is ``src``. Commands and frontends that take
 attribute names from users or files, such as `select`, `setattr`, the Tcl
-attribute commands and the JSON frontend, recognize such names with
-``Design::is_metadata`` and read and write their values as strings with
-``Design::get_metadata_string`` and ``Design::set_metadata_string``.
+attribute commands and the JSON frontend, set, remove and read attributes by
+name with ``import_attribute``, ``remove_attribute`` and
+``ExportedAttributes`` from ``kernel/attributes.h``, which route such names to
+the design.
 
 A ``src`` value is a set of source locations. Each location is an
 ``IdString`` in the design's ``TwinePool``: the file name is a root twine and
@@ -228,8 +229,9 @@ way to build locations yet, so locations are created from strings with
    -module.addAnd("\\and", a, b, y, src=cell->get_src_attribute())
    +module.addAnd("\\and", a, b, y, src=cell->src())
 
-``Design.transfer_metadata`` and ``Design.absorb_metadata`` move metadata
-between two objects of that design.
+Within one design, ``target.set_src(source.src())`` transfers the locations of
+``source`` and ``target.set_src(target.srcs().merge(target.src(), source.src()))``
+absorbs them.
 ``CaseRule`` and ``SwitchRule`` take their module as constructor argument.
 
 RTLIL

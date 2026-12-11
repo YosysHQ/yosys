@@ -17,6 +17,7 @@
  *
  */
 
+#include "kernel/attributes.h"
 #include "kernel/rtlil.h"
 #include "kernel/twine.h"
 #include "kernel/yosys.h"
@@ -104,24 +105,25 @@ static bool match_attr_val(const RTLIL::Const &value, const std::string &pattern
 	log_abort();
 }
 
-static bool match_metadata(const RTLIL::Design *design, const RTLIL::AttrObject *obj, const std::string &name_pat, const std::string &value_pat, char match_op)
+static bool match_specialized(const RTLIL::Design *design, const RTLIL::Module *owner, const RTLIL::AttrObject *obj, const std::string &name_pat, const std::string &value_pat, char match_op)
 {
 	if (obj == nullptr)
 		return false;
-	for (IdString name : RTLIL::Design::metadata_names()) {
-		std::string name_str = design->twines().str(name);
+	for (IdString id : RTLIL::specialized_attributes) {
+		std::string name_str = design->twines().str(id);
 		if (!patmatch(name_pat.c_str(), name_str.c_str()) && !patmatch(name_pat.c_str(), name_str.c_str() + 1))
 			continue;
-		std::string value = design->get_metadata_string(obj, name);
-		if (!value.empty() && match_attr_val(RTLIL::Const(value), value_pat, match_op))
+		std::optional<RTLIL::Const> value = export_attribute({owner, obj}, id);
+		if (value && match_attr_val(*value, value_pat, match_op))
 			return true;
 	}
 	return false;
 }
 
-static bool match_attr(const RTLIL::Design *design, const RTLIL::AttrObject *obj, const dict<IdString, RTLIL::Const> &attributes, const std::string &name_pat, const std::string &value_pat, char match_op)
+template<typename Entries>
+static bool match_attr(const RTLIL::Design *design, const RTLIL::Module *owner, const RTLIL::AttrObject *obj, const Entries &attributes, const std::string &name_pat, const std::string &value_pat, char match_op)
 {
-	if (match_metadata(design, obj, name_pat, value_pat, match_op))
+	if (match_specialized(design, owner, obj, name_pat, value_pat, match_op))
 		return true;
 	const TwinePool &pool = design->twines();
 	if (name_pat.find('*') != std::string::npos || name_pat.find('?') != std::string::npos || name_pat.find('[') != std::string::npos) {
@@ -133,33 +135,31 @@ static bool match_attr(const RTLIL::Design *design, const RTLIL::AttrObject *obj
 				return true;
 		}
 	} else {
-		if (name_pat.size() > 0 && (name_pat[0] == '\\' || name_pat[0] == '$')) {
-			IdString key = pool.find(name_pat);
-			if (key != IdString::Null && attributes.count(key) && match_attr_val(attributes.at(key), value_pat, match_op))
+		IdString escaped = name_pat.size() > 0 && (name_pat[0] == '\\' || name_pat[0] == '$') ? pool.find(name_pat) : IdString::Null;
+		IdString unescaped = pool.find("\\" + name_pat);
+		for (auto &[name, value] : attributes)
+			if ((name == escaped || name == unescaped) && match_attr_val(value, value_pat, match_op))
 				return true;
-		}
-		IdString key = pool.find("\\" + name_pat);
-		if (key != IdString::Null && attributes.count(key) && match_attr_val(attributes.at(key), value_pat, match_op))
-			return true;
 	}
 	return false;
 }
 
-static bool match_attr(const RTLIL::Design *design, const RTLIL::AttrObject *obj, const dict<IdString, RTLIL::Const> &attributes, const std::string &match_expr)
+template<typename Entries>
+static bool match_attr(const RTLIL::Design *design, const RTLIL::Module *owner, const RTLIL::AttrObject *obj, const Entries &attributes, const std::string &match_expr)
 {
 	size_t pos = match_expr.find_first_of("<!=>");
 
 	if (pos != std::string::npos) {
 		if (match_expr.compare(pos, 2, "!=") == 0)
-			return match_attr(design, obj, attributes, match_expr.substr(0, pos), match_expr.substr(pos+2), '!');
+			return match_attr(design, owner, obj, attributes, match_expr.substr(0, pos), match_expr.substr(pos+2), '!');
 		if (match_expr.compare(pos, 2, "<=") == 0)
-			return match_attr(design, obj, attributes, match_expr.substr(0, pos), match_expr.substr(pos+2), '[');
+			return match_attr(design, owner, obj, attributes, match_expr.substr(0, pos), match_expr.substr(pos+2), '[');
 		if (match_expr.compare(pos, 2, ">=") == 0)
-			return match_attr(design, obj, attributes, match_expr.substr(0, pos), match_expr.substr(pos+2), ']');
-		return match_attr(design, obj, attributes, match_expr.substr(0, pos), match_expr.substr(pos+1), match_expr[pos]);
+			return match_attr(design, owner, obj, attributes, match_expr.substr(0, pos), match_expr.substr(pos+2), ']');
+		return match_attr(design, owner, obj, attributes, match_expr.substr(0, pos), match_expr.substr(pos+1), match_expr[pos]);
 	}
 
-	return match_attr(design, obj, attributes, match_expr, std::string(), 0);
+	return match_attr(design, owner, obj, attributes, match_expr, std::string(), 0);
 }
 
 static void select_all(RTLIL::Design *design, RTLIL::Selection &lhs)
@@ -896,7 +896,7 @@ static void select_stmt(RTLIL::Design *design, std::vector<RTLIL::Selection> &wo
 			continue;
 
 		if (arg_mod.compare(0, 2, "A:") == 0) {
-			if (!match_attr(design, mod, mod->attributes, arg_mod.substr(2)))
+			if (!match_attr(design, mod, mod, mod->attributes, arg_mod.substr(2)))
 				continue;
 		} else
 		if (arg_mod.compare(0, 2, "N:") == 0) {
@@ -984,21 +984,21 @@ static void select_stmt(RTLIL::Design *design, std::vector<RTLIL::Selection> &wo
 		} else
 		if (arg_memb.compare(0, 2, "a:") == 0) {
 			for (auto wire : mod->wires())
-				if (match_attr(design, wire, wire->attributes, arg_memb.substr(2)))
+				if (match_attr(design, mod, wire, wire->attributes, arg_memb.substr(2)))
 					sel.selected_members[mod->name].insert(wire->name);
 			for (auto &it : mod->memories)
-				if (match_attr(design, it.second, it.second->attributes, arg_memb.substr(2)))
+				if (match_attr(design, mod, it.second, it.second->attributes, arg_memb.substr(2)))
 					sel.selected_members[mod->name].insert(it.first);
 			for (auto cell : mod->cells())
-				if (match_attr(design, cell, cell->attributes, arg_memb.substr(2)))
+				if (match_attr(design, mod, cell, cell->attributes, arg_memb.substr(2)))
 					sel.selected_members[mod->name].insert(cell->name);
 			for (auto &it : mod->processes)
-				if (match_attr(design, it.second, it.second->attributes, arg_memb.substr(2)))
+				if (match_attr(design, mod, it.second, it.second->attributes, arg_memb.substr(2)))
 					sel.selected_members[mod->name].insert(it.first);
 		} else
 		if (arg_memb.compare(0, 2, "r:") == 0) {
 			for (auto cell : mod->cells())
-				if (match_attr(design, nullptr, cell->parameters, arg_memb.substr(2)))
+				if (match_attr(design, mod, nullptr, cell->parameters, arg_memb.substr(2)))
 					sel.selected_members[mod->name].insert(cell->name);
 		} else {
 			std::string orig_arg_memb = arg_memb;

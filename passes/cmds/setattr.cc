@@ -17,6 +17,7 @@
  *
  */
 
+#include "kernel/attributes.h"
 #include "kernel/register.h"
 #include "kernel/rtlil.h"
 #include "kernel/log.h"
@@ -62,15 +63,13 @@ static void do_setunset(RTLIL::Design *design, dict<IdString, RTLIL::Const> &att
 		do_setunset(design, attrs, item);
 }
 
-static void do_setunset(RTLIL::Design *design, RTLIL::AttrObject *obj, const std::vector<setunset_t> &list)
+static void do_setunset(RTLIL::Design *design, AttrTarget target, const std::vector<setunset_t> &list)
 {
 	for (auto &item : list) {
-		IdString name = design->twines().find(item.name);
-		if (RTLIL::Design::is_metadata(name)) {
-			if (!design->set_metadata_string(obj, name, item.unset ? RTLIL::Const(std::string()) : item.value))
-				log_cmd_error("Attribute `%s' must be a string.\n", RTLIL::unescape_id(item.name));
-		} else
-			do_setunset(design, obj->attributes, item);
+		if (!item.unset)
+			import_attribute(target, design->twines().add(item.name), item.value);
+		else if (IdString id = design->twines().find(item.name); id != IdString::Null)
+			remove_attribute(target, id);
 	}
 }
 
@@ -125,7 +124,7 @@ struct SetattrPass : public Pass {
 			}
 
 			for (auto memb : module->selected_members())
-				do_setunset(design, memb.obj, setunset_list);
+				do_setunset(design, {module, memb.obj}, setunset_list);
 		}
 	}
 } SetattrPass;
