@@ -252,6 +252,7 @@ struct SynthQuickLogicPass : public ScriptPass {
 			run("fsm");
 			run("opt");
 			run("wreduce");
+			run("pmux2bmux");
 			run("peepopt");
 			run("opt_clean");
 			run("share");

@@ -25,13 +25,14 @@
 #include "passes/opt/peepopt_shiftpow2.h"
 #include "passes/opt/peepopt_muldiv.h"
 #include "passes/opt/peepopt_muldiv_c.h"
+#include "passes/opt/peepopt_bmux.h"
 #include "passes/opt/peepopt_formal_clockgateff.h"
 
 USING_YOSYS_NAMESPACE
 PRIVATE_NAMESPACE_BEGIN
 
 struct PeepoptPass : public Pass {
-	PeepoptPass() : Pass("peepopt", "collection of peephole optimizers") { }
+	PeepoptPass() : Pass("peepopt", "collection of peephole optimizers") {}
 	void help() override
 	{
 		//   |---v---|---v---|---v---|---v---|---v---|---v---|---v---|---v---|---v---|---v---|
@@ -65,6 +66,9 @@ struct PeepoptPass : public Pass {
 		log("                Scratchpad: 'peepopt.shiftpow2.max_data_multiple' (default: 2)\n");
 		log("                limits padding for out-of-range select values.\n");
 		log("\n");
+		log("   * bmuxarith - Absorb an $add, $sub or $mul with one constant operand on a\n");
+		log("                 $bmux S port into its data.\n");
+		log("\n");
 		log("If -formalclk is specified it instead employs the following rules:\n");
 		log("\n");
 		log("   * clockgateff - Replace latch based clock gating patterns with a flip-flop\n");
@@ -79,8 +83,7 @@ struct PeepoptPass : public Pass {
 		bool formalclk = false;
 
 		size_t argidx;
-		for (argidx = 1; argidx < args.size(); argidx++)
-		{
+		for (argidx = 1; argidx < args.size(); argidx++) {
 			if (args[argidx] == "-formalclk") {
 				formalclk = true;
 				continue;
@@ -94,14 +97,12 @@ struct PeepoptPass : public Pass {
 		// 2x implies there is a constant shift larger than the input-data which should be extremely rare
 		int shiftadd_max_ratio = design->scratchpad_get_int("peepopt.shiftadd.max_data_multiple", 2);
 
-		for (auto module : design->selected_modules())
-		{
+		for (auto module : design->selected_modules()) {
 			bool did_something = true;
 
-			while (did_something)
-			{
+			while (did_something) {
 				MatchContext ctx(module);
-				vector<Cell*> cells = module->selected_cells();
+				vector<Cell *> cells = module->selected_cells();
 
 				if (formalclk) {
 					PeepoptFormalClockgateff formal_clockgateff(ctx, cells);
@@ -112,6 +113,7 @@ struct PeepoptPass : public Pass {
 					PeepoptShiftmulRight shiftmul_right(ctx, cells);
 					PeepoptShiftmulLeft shiftmul_left(ctx, cells);
 					PeepoptShiftpow2 shiftpow2(ctx, cells);
+					PeepoptBmuxArith bmux(ctx, cells);
 					PeepoptMuldiv muldiv(ctx, cells);
 					PeepoptMuldivC muldiv_c(ctx, cells);
 					shiftadd.shiftadd_max_ratio = shiftadd_max_ratio;
@@ -120,10 +122,11 @@ struct PeepoptPass : public Pass {
 					shiftmul_right.run();
 					shiftmul_left.run();
 					shiftpow2.run();
+					bmux.run();
 					muldiv.run();
 					muldiv_c.run();
-					did_something = shiftadd.did_something || shiftmul_right.did_something ||
-							shiftmul_left.did_something || shiftpow2.did_something || muldiv.did_something ||
+					did_something = shiftadd.did_something || shiftmul_right.did_something || shiftmul_left.did_something ||
+							shiftpow2.did_something || bmux.did_something || muldiv.did_something ||
 							muldiv_c.did_something;
 				}
 			}

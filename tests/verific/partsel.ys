@@ -1,0 +1,105 @@
+verific -sv <<EOF
+module top #(parameter WIDTH = 5, parameter STRIDE = 3, parameter OFFSET = 1) (
+	input [1:0] index,
+	input [(4*WIDTH-1)*(STRIDE-1):0] data,
+	output [WIDTH-1:0] y
+);
+	assign y = data[(index * STRIDE + OFFSET) * WIDTH +: WIDTH];
+endmodule
+EOF
+
+verific -import top
+equiv_opt -assert -undef synth -noabc -verific-partsel
+design -load postopt
+# leave some wiggle room for unrelated changes in cell count: at time of commit this code produces 14 cells with this PR and 136 before.
+select -assert-max 24 t:*
+
+design -reset
+
+verific -sv <<EOF
+module top (
+    input  wire [4:0] sel,
+    input  wire [7:0] b,
+    output wire [7:0] y
+);
+    wire [255:0] choices = {144'b0, b, 104'b0};
+    assign y = choices[sel*8 +: 8];
+endmodule
+EOF
+
+verific -import top
+equiv_opt -assert -undef synth -noabc -verific-partsel
+design -load postopt
+# at time of commit this code produces 12 cells
+select -assert-max 22 t:*
+
+design -reset
+
+verific -sv <<EOF
+module chacha_partsel(input logic [2:0] sel, input logic [127:0] data, output logic [15:0] read_data);
+	assign read_data = data[sel * 16 +: 16];
+endmodule
+EOF
+
+verific -import chacha_partsel
+equiv_opt -assert -undef synth -noabc -verific-partsel
+design -load postopt
+select -assert-max 128 t:*
+
+design -reset
+
+verific -sv <<EOF
+module divider_sharing(input wire [1:0] sel, input wire [7:0] a, b, c, d, input wire [23:0] data, input wire [3:0] flags, output wire [7:0] y, extra, output wire side);
+	wire [31:0] words = {(a / b), data};
+	wire [7:0] guards = {1'b1, flags[3], 1'b0, flags[2], 1'b0, flags[1], 1'b0, flags[0]};
+	wire [1:0] selected_guard = guards[sel * 2 +: 2];
+
+	assign y = words[sel * 8 +: 8];
+	assign extra = selected_guard[1] ? 8'b0 : c / d;
+	assign side = selected_guard[0];
+endmodule
+EOF
+
+verific -import divider_sharing
+synth -top divider_sharing -run begin:fine -verific-partsel
+select -assert-count 2 t:$bmux
+select -assert-count 1 t:$div
+
+design -reset
+
+verific -sv <<EOF
+module ram_feedback(input wire clk, input wire [3:0] wa, ra, input wire [1:0] sel, input wire [7:0] d0, d1, d2, output wire [7:0] q);
+	reg [7:0] mem [0:15];
+	wire [31:0] words = {d2, d1, d0, mem[wa]};
+
+	always @(posedge clk) mem[wa] <= words[sel * 8 +: 8];
+
+	assign q = mem[ra];
+endmodule
+EOF
+
+verific -import ram_feedback
+synth -top ram_feedback -run begin:fine -verific-partsel
+select -assert-count 1 t:$bmux
+select -assert-count 1 t:$mem_v2 r:RD_PORTS=1 %i
+
+design -reset
+
+verific -sv <<EOF
+module ram_read_bypass(input wire clk, input wire [3:0] addr, input wire [1:0] sel, input wire [7:0] d0, d1, d2, d3, output reg [7:0] q);
+	reg [7:0] mem [0:15];
+	wire [35:0] words = {1'b0, d3, 1'b0, d2, 1'b0, d1, 1'b1, d0};
+	wire [8:0] selected = words[sel * 9 +: 9];
+	wire en = selected[8];
+
+	always @(posedge clk) begin
+		if (en) mem[addr] <= selected[7:0];
+		q <= en ? d0 : mem[addr];
+	end
+endmodule
+EOF
+
+verific -import ram_read_bypass
+synth -top ram_read_bypass -run begin:fine -verific-partsel
+select -assert-count 1 t:$bmux
+select -assert-count 1 t:$mem_v2 r:RD_CLK_ENABLE=1'b1 r:RD_TRANSPARENCY_MASK=1'b1 %i %i
