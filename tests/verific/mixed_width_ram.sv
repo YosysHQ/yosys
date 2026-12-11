@@ -60,3 +60,21 @@ module neg_idx(input logic clk, we, d, input logic [1:0] s,
   always_ff @(posedge clk) if (we) m[d] <= din;
   assign dout = m[d][$signed(s)];
 endmodule
+
+module byte_en_24bit(input logic clk, input logic [2:0] we, input logic [3:0] addr,
+                     input logic [23:0] din, output logic [23:0] dout);
+  reg [23:0] m [15:0];
+  always_ff @(posedge clk) begin
+    if (we[0]) m[addr][7:0] <= din[7:0];
+    if (we[1]) m[addr][15:8] <= din[15:8];
+    if (we[2]) m[addr][23:16] <= din[23:16];
+  end
+  assign dout = m[addr];
+endmodule
+
+module signed_byte_en(input logic clk, we, input logic [3:0] addr,
+                      input logic [7:0] din, output logic [15:-16] dout);
+  reg [15:-16] m [15:0];
+  always_ff @(posedge clk) if (we) m[addr][7:0] <= din;
+  assign dout = m[addr];
+endmodule

@@ -1301,12 +1301,12 @@ static std::string sha1_if_contain_spaces(std::string str)
 // This determines how the field maps to word-sized "chunks"
 // The values a dimension takes across chunks.
 // "clipped" = chunks don't fully cover the field
-static dimension_t chunk_dimension(TypeRange *tr, bool clipped, int slice_width)
+static dimension_t chunk_dimension(TypeRange *tr, int word_cut, bool port_cut, int slice_width)
 {
 	// This dimension: [left:right]
-	int left = tr->LeftRangeBound();
-	int right = tr->RightRangeBound();
-	if (clipped) {
+	int left = tr->LeftRangeBound() >> word_cut;
+	int right = tr->RightRangeBound() >> word_cut;
+	if (port_cut) {
 		// Only a part of this field differs between chunks.
 		// Chunks take every value of those bits
 		// instead of the declared range.
@@ -1341,7 +1341,7 @@ static std::vector<RTLIL::SigSpec> ram_chunk_addresses(Instance *inst, Net *ram,
 		int lo = max(pos, port_abits);
 		int hi = min(pos + width, word_abits);
 		if (lo < hi) {
-			dimension_t dim = chunk_dimension(tr, lo != pos || hi != pos + width, hi - lo);
+			dimension_t dim = chunk_dimension(tr, pos + width - hi, lo != pos, hi - lo);
 			addrs = append_dimension(addrs, dim, hi - lo);
 		}
 		pos += width;
