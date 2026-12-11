@@ -1,0 +1,20 @@
+design -reset
+read_verilog -formal -sv <<EOT
+module top(input logic signed [0:0] a, input logic [3:0] b);
+	// IEEE 1800-2017 20.9: $countones and $countbits return int, so the sum
+	// with a signed operand is signed and a = -1 is sign-extended
+	wire [7:0] w1 = a + $countones(b);
+	wire [7:0] w2 = a + $countbits(b, 1'b0);
+
+	// reference values from icarus verilog
+	always @* begin
+		assert(!(a == 1'sb1 && b == 4'd0) || w1 == 8'hFF);
+		assert(!(a == 1'sb1 && b == 4'd3) || w1 == 8'h01);
+		assert(!(a == 1'sb1 && b == 4'hF) || w2 == 8'hFF);
+		assert(!(a == 1'sb0) || w1 == $countones(b));
+	end
+endmodule
+EOT
+prep -top top
+chformal -lower
+sat -verify -enable_undef -set-def-inputs -prove-asserts -show-all
