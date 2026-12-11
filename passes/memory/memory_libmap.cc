@@ -185,6 +185,9 @@ struct MemMapping {
 	double logic_cost;
 	RamKind kind;
 	std::string style;
+	std::string forced_attr;
+	std::string forced_ram;
+	bool forced_ram_found = false;
 	dict<int, int> wr_en_cache;
 	dict<std::pair<int, int>, bool> wr_implies_rd_cache;
 	dict<std::pair<int, int>, bool> wr_excludes_rd_cache;
@@ -206,6 +209,7 @@ struct MemMapping {
 				continue;
 			if (!check_ram_style(rdef))
 				continue;
+			forced_ram_found = true;
 			if (!check_init(rdef))
 				continue;
 			if (rdef.prune_rom && mem.wr_ports.empty()) {
@@ -532,6 +536,8 @@ void MemMapping::determine_style() {
 	auto find_attr = search_for_attribute(mem, ID::lram);
 	if (find_attr.first && find_attr.second.as_bool()) {
 		kind = RamKind::Huge;
+		forced_attr = "lram";
+		forced_ram = "huge RAM";
 		log("found attribute 'lram' on memory %s.%s, forced mapping to huge RAM\n", mem.module, mem.memid.unescape());
 		return;
 	}
@@ -550,6 +556,7 @@ void MemMapping::determine_style() {
 			// Handled in memory_dff.
 			if (val_s == "no_rw_check")
 				continue;
+			forced_attr = stringf("%s = %s", ID::unescaped_str(attr), val_s);
 			if (val_s == "auto") {
 				// Nothing.
 			} else if (val_s == "logic" || val_s == "registers") {
@@ -557,16 +564,20 @@ void MemMapping::determine_style() {
 				log("found attribute '%s = %s' on memory %s.%s, forced mapping to FF\n", ID::unescaped_str(attr), val_s, mem.module, mem.memid.unescape());
 			} else if (val_s == "distributed") {
 				kind = RamKind::Distributed;
+				forced_ram = "distributed RAM";
 				log("found attribute '%s = %s' on memory %s.%s, forced mapping to distributed RAM\n", ID::unescaped_str(attr), val_s, mem.module, mem.memid.unescape());
 			} else if (val_s == "block" || val_s == "block_ram" || val_s == "ebr") {
 				kind = RamKind::Block;
+				forced_ram = "block RAM";
 				log("found attribute '%s = %s' on memory %s.%s, forced mapping to block RAM\n", ID::unescaped_str(attr), val_s, mem.module, mem.memid.unescape());
 			} else if (val_s == "huge" || val_s == "ultra") {
 				kind = RamKind::Huge;
+				forced_ram = "huge RAM";
 				log("found attribute '%s = %s' on memory %s.%s, forced mapping to huge RAM\n", ID::unescaped_str(attr), val_s, mem.module, mem.memid.unescape());
 			} else {
 				kind = RamKind::NotLogic;
 				style = val_s;
+				forced_ram = val_s + " RAM";
 				log("found attribute '%s = %s' on memory %s.%s, forced mapping to %s RAM\n", ID::unescaped_str(attr), val_s, mem.module, mem.memid.unescape(), val_s);
 			}
 			return;
@@ -2259,6 +2270,9 @@ struct MemoryLibMapPass : public Pass {
 					if (map.cfgs.empty()) {
 						log_debug("Rejected candidates for mapping memory %s.%s:\n", module, mem.memid.unescape());
 						log_lines(map.rejected_cfg_debug_msgs, LogSeverity::Debug);
+						if (!map.forced_ram.empty() && !map.forced_ram_found)
+							log_error("no valid mapping found for memory %s.%s: attribute '%s' forces mapping to %s, but the library has no RAM of that kind\n",
+								module, mem.memid.unescape(), map.forced_attr, map.forced_ram);
 						log_error("no valid mapping found for memory %s.%s\n", module, mem.memid.unescape());
 					}
 					idx = 0;
