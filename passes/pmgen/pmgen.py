@@ -5,6 +5,8 @@ import sys
 import pprint
 import getopt
 
+print("Warning: pmgen.py is deprecated and may be removed as soon as Yosys 0.75, write pattern matchers in C++ with kernel/matcher.h instead", file=sys.stderr)
+
 pp = pprint.PrettyPrinter(indent=4)
 
 prefix = None
