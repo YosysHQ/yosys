@@ -1,0 +1,13 @@
+yosys_gtest(netview
+	idpathTest.cc
+	netprotectTest.cc
+	netviewHelpers.h
+	netviewTest.cc
+	COMPONENTS
+		design
+		flatten
+		rename
+		splitnets
+		submod
+		techmap
+)
