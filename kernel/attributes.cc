@@ -22,7 +22,7 @@ void transfer_specialized(AttrTarget target, AttrSource source)
 
 void transfer_attributes(AttrTarget target, AttrSource source)
 {
-	RTLIL::copy_attr_dict(target.object->attributes, source.object->attributes, source.owner->design, target.owner->design);
+	RTLIL::copy_attr_dict(RTLIL::PlainAttributeAccess::of(target.object->attributes), RTLIL::PlainAttributeAccess::of(source.object->attributes), source.owner->design, target.owner->design);
 	transfer_specialized(target, source);
 }
 
@@ -37,7 +37,7 @@ void absorb_attributes(AttrTarget target, AttrSource source)
 {
 	for (auto &[id, value] : source.object->attributes) {
 		RTLIL::IdString target_id = same_pools(target, source) ? id : target.owner->twines().copy_from(source.owner->twines(), id);
-		target.object->attributes.emplace(target_id, value);
+		RTLIL::PlainAttributeAccess::of(target.object->attributes).emplace(target_id, value);
 	}
 	absorb_specialized(target, source);
 }
@@ -64,12 +64,12 @@ void import_attribute(AttrTarget target, RTLIL::IdString id, const RTLIL::Const 
 	if (id == ID::src)
 		import_src(target, value);
 	else
-		target.object->attributes[id] = value;
+		RTLIL::PlainAttributeAccess::of(target.object->attributes)[id] = value;
 }
 
 void import_attributes(AttrTarget target, dict<RTLIL::IdString, RTLIL::Const> attributes)
 {
-	auto &plain = target.object->attributes;
+	auto &plain = RTLIL::PlainAttributeAccess::of(target.object->attributes);
 	target.object->set_src(SrcRef::Null);
 	if (!attributes.count(ID::src)) {
 		plain = std::move(attributes);
@@ -86,7 +86,7 @@ void remove_attribute(AttrTarget target, RTLIL::IdString id)
 	if (id == ID::src)
 		target.object->set_src(SrcRef::Null);
 	else
-		target.object->attributes.erase(id);
+		RTLIL::PlainAttributeAccess::of(target.object->attributes).erase(id);
 }
 
 std::optional<RTLIL::Const> export_attribute(AttrSource source, RTLIL::IdString id)
@@ -96,7 +96,7 @@ std::optional<RTLIL::Const> export_attribute(AttrSource source, RTLIL::IdString 
 			return std::nullopt;
 		return RTLIL::Const(source.owner->srcs().str(source.object->src()));
 	}
-	const auto &plain = source.object->attributes;
+	const auto &plain = RTLIL::PlainAttributeAccess::of(source.object->attributes);
 	auto it = plain.find(id);
 	if (it == plain.end())
 		return std::nullopt;

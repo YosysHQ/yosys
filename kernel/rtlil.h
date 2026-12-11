@@ -102,6 +102,8 @@ namespace RTLIL
 	constexpr int WIDTH_LIMIT = 1 << 30;
 
 	struct Const;
+	struct Attributes;
+	struct PlainAttributeAccess;
 	struct AttrObject;
 	namespace detail { struct ModuleChild; }
 	struct SelectedMember;
@@ -635,14 +637,65 @@ namespace RTLIL {
 	inline constexpr IdString specialized_attributes[] = {ID::src};
 }
 
+struct RTLIL::Attributes
+{
+	using Dict = hashlib::dict<RTLIL::IdString, RTLIL::Const>;
+	using iterator = Dict::iterator;
+	using const_iterator = Dict::const_iterator;
+
+	Attributes() = default;
+	Attributes(const Attributes &) = default;
+	Attributes(Attributes &&) = default;
+	Attributes &operator=(const Attributes &) = delete;
+	Attributes &operator=(Attributes &&) = delete;
+	Attributes &operator=(Dict entries) { entries_ = std::move(entries); return *this; }
+
+	RTLIL::Const &operator[](const RTLIL::IdString &id) { return entries_[id]; }
+	RTLIL::Const &at(const RTLIL::IdString &id) { return entries_.at(id); }
+	const RTLIL::Const &at(const RTLIL::IdString &id) const { return entries_.at(id); }
+	const RTLIL::Const &at(const RTLIL::IdString &id, const RTLIL::Const &defval) const { return entries_.at(id, defval); }
+	int count(const RTLIL::IdString &id) const { return entries_.count(id); }
+	iterator find(const RTLIL::IdString &id) { return entries_.find(id); }
+	const_iterator find(const RTLIL::IdString &id) const { return entries_.find(id); }
+	int erase(const RTLIL::IdString &id) { return entries_.erase(id); }
+	iterator erase(iterator it) { return entries_.erase(it); }
+	template<typename... Args> auto emplace(Args &&...args) { return entries_.emplace(std::forward<Args>(args)...); }
+	template<typename Entry> auto insert(Entry &&entry) { return entries_.insert(std::forward<Entry>(entry)); }
+
+	iterator begin() { return entries_.begin(); }
+	iterator end() { return entries_.end(); }
+	const_iterator begin() const { return entries_.begin(); }
+	const_iterator end() const { return entries_.end(); }
+	auto rbegin() const { return entries_.rbegin(); }
+	auto rend() const { return entries_.rend(); }
+	bool empty() const { return entries_.empty(); }
+	int size() const { return entries_.size(); }
+
+private:
+	friend struct PlainAttributeAccess;
+	Dict entries_;
+};
+
+struct RTLIL::PlainAttributeAccess
+{
+	static Attributes::Dict &of(Attributes &attributes) { return attributes.entries_; }
+	static const Attributes::Dict &of(const Attributes &attributes) { return attributes.entries_; }
+};
+
 struct RTLIL::AttrObject
 {
-	dict<RTLIL::IdString, RTLIL::Const> attributes;
+	RTLIL::Attributes attributes;
+
+	AttrObject() = default;
+	AttrObject(const AttrObject &) = default;
+	AttrObject(AttrObject &&) = default;
+	AttrObject &operator=(const AttrObject &other) { PlainAttributeAccess::of(attributes) = PlainAttributeAccess::of(other.attributes); src_ = other.src_; return *this; }
+	AttrObject &operator=(AttrObject &&other) { PlainAttributeAccess::of(attributes) = std::move(PlainAttributeAccess::of(other.attributes)); src_ = other.src_; return *this; }
 
 	SrcRef src() const { return src_; }
 	void set_src(SrcRef ref) { src_ = ref; }
 	bool has_src() const { return src_ != SrcRef::Null; }
-	void clear_attributes() { attributes.clear(); src_ = SrcRef::Null; }
+	void clear_attributes() { PlainAttributeAccess::of(attributes).clear(); src_ = SrcRef::Null; }
 
 	bool has_attribute(RTLIL::IdString id) const;
 

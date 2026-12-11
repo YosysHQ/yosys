@@ -18,6 +18,7 @@
  *
  */
 
+#include "kernel/attributes.h"
 #include "kernel/register.h"
 #include "kernel/sigtools.h"
 #include "kernel/utils.h"
@@ -430,7 +431,7 @@ void reintegrate(RTLIL::Module *module, bool dff_mode, bool stdcell_mode, std::s
 		if (mapped_cell->type == ID($lut) || mapped_cell->get_bool_attribute(ID::abc9_cell)) {
 			RTLIL::Cell *cell = module->addCell(remap(mapped_cell->name), mapped_cell->type);
 			RTLIL::copy_attr_dict(cell->parameters, mapped_cell->parameters, mapped_mod->design, design);
-			RTLIL::copy_attr_dict(cell->attributes, mapped_cell->attributes, mapped_mod->design, design);
+			transfer_attributes(cell, mapped_cell);
 
 			// Name recovery code will go here, but since it's not ready yet, just remove the source attribute.
 			cell->attributes.erase(ID::abc9_src);
@@ -483,7 +484,7 @@ void reintegrate(RTLIL::Module *module, bool dff_mode, bool stdcell_mode, std::s
 
 			RTLIL::Cell *cell = module->addCell(remap(mapped_cell->name), mapped_cell->type);
 			RTLIL::copy_attr_dict(cell->parameters, existing_cell->parameters, existing_cell->module->design, design);
-			RTLIL::copy_attr_dict(cell->attributes, existing_cell->attributes, existing_cell->module->design, design);
+			transfer_attributes(cell, existing_cell);
 			module->swap_names(cell, existing_cell);
 			boxes.insert(existing_cell);
 

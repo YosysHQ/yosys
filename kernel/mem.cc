@@ -156,7 +156,7 @@ void Mem::emit() {
 		Const::Builder rd_init_value_builder;
 		for (auto &port : rd_ports) {
 			for (auto &[id, value] : port.attributes)
-				cell->attributes.emplace(id, value);
+				RTLIL::PlainAttributeAccess::of(cell->attributes).emplace(id, value);
 			if (!cell->has_src())
 				transfer_specialized(cell, {module, &port});
 			if (port.cell) {
@@ -235,7 +235,7 @@ void Mem::emit() {
 		Const::Builder wr_priority_mask_builder;
 		for (auto &port : wr_ports) {
 			for (auto &[id, value] : port.attributes)
-				cell->attributes.emplace(id, value);
+				RTLIL::PlainAttributeAccess::of(cell->attributes).emplace(id, value);
 			if (!cell->has_src())
 				transfer_specialized(cell, {module, &port});
 			if (port.cell) {
@@ -279,7 +279,7 @@ void Mem::emit() {
 		cell->setPort(ID::WR_DATA, wr_data);
 		for (auto &init : inits) {
 			for (auto &[id, value] : init.attributes)
-				cell->attributes.emplace(id, value);
+				RTLIL::PlainAttributeAccess::of(cell->attributes).emplace(id, value);
 			if (!cell->has_src())
 				transfer_specialized(cell, {module, &init});
 			if (init.cell) {
