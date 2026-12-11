@@ -22,6 +22,7 @@
 // Circuits and Systems (ISCAS), Proceedings of 2010 IEEE International Symposium on , vol., no., pp.2610,2613, May 30 2010-June 2 2010
 // doi: 10.1109/ISCAS.2010.5537093
 
+#include "kernel/attributes.h"
 #include "kernel/log.h"
 #include "kernel/register.h"
 #include "kernel/sigtools.h"
@@ -415,8 +416,7 @@ struct FsmExtractWorker
 		fsm_cell->setPort(ID::CTRL_IN, ctrl_in);
 		fsm_cell->setPort(ID::CTRL_OUT, ctrl_out);
 		fsm_cell->parameters[ID::NAME] = RTLIL::Const(wire->name.str());
-		fsm_cell->attributes = wire->attributes;
-		fsm_cell->set_src(wire->src());
+		transfer_attributes(fsm_cell, wire);
 		if(fsm_cell->attributes.count(ID::hdlname)) {
 			auto hdlname = fsm_cell->get_hdlname_attribute();
 			hdlname.pop_back();

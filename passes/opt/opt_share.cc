@@ -18,6 +18,7 @@
  *
  */
 
+#include "kernel/attributes.h"
 #include "kernel/log.h"
 #include "kernel/register.h"
 #include "kernel/rtlil.h"
@@ -202,7 +203,7 @@ void merge_operators(RTLIL::Module *module, RTLIL::Cell *mux, const std::vector<
 	}
 
 	for (const auto &p : ports)
-		module->design->absorb_metadata(shared_op, p.op);
+		absorb_specialized(shared_op, p.op);
 
 	for (const auto& p : ports) {
 		auto op = p.op;

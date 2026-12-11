@@ -17,6 +17,7 @@
  *
  */
 
+#include "kernel/attributes.h"
 #include "kernel/log.h"
 #include "kernel/register.h"
 #include "kernel/rtlil.h"
@@ -155,10 +156,8 @@ struct QlBramMergeWorker {
 			else
 				log_error("Can't find port %s on cell %s!\n", PooledName(module, it.first).unescape(), bram2);
 		}
-		merged->attributes = bram1->attributes;
-		for (auto attr: bram2->attributes)
-			if (!merged->has_attribute(attr.first))
-				merged->attributes.insert(attr);
+		transfer_attributes(merged, bram1);
+		absorb_attributes(merged, bram2);
 
 		// Remove the old cells
 		module->remove(bram1);

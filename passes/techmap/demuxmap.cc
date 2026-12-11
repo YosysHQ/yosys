@@ -18,6 +18,7 @@
  */
 
 #include "kernel/yosys.h"
+#include "kernel/attributes.h"
 #include "kernel/sigtools.h"
 
 USING_YOSYS_NAMESPACE
@@ -58,17 +59,17 @@ struct DemuxmapPass : public Pass {
 			for (int i = 0; i < 1 << GetSize(sel); i++) {
 				if (width == 1 && data == State::S1) {
 					RTLIL::Cell *eq_cell = module->addEq(NEW_ID, sel, Const(i, GetSize(sel)), out[i]);
-					module->design->absorb_metadata(eq_cell, cell);
+					absorb_specialized(eq_cell, cell);
 				} else {
 					Wire *eq = module->addWire(NEW_ID);
 					RTLIL::Cell *eq_cell = module->addEq(NEW_ID, sel, Const(i, GetSize(sel)), eq);
-					module->design->absorb_metadata(eq_cell, cell);
+					absorb_specialized(eq_cell, cell);
 					RTLIL::Cell *mux = module->addMux(NEW_ID,
 							Const(State::S0, width),
 							data,
 							eq,
 							out.extract(i*width, width));
-					module->design->absorb_metadata(mux, cell);
+					absorb_specialized(mux, cell);
 				}
 			}
 

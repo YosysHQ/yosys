@@ -18,6 +18,7 @@
  */
 
 #include "kernel/yosys.h"
+#include "kernel/attributes.h"
 #include "kernel/sigtools.h"
 
 USING_YOSYS_NAMESPACE
@@ -75,7 +76,7 @@ struct BmuxmapPass : public Pass {
 					module->addEq(NEW_ID, sel, SigSpec(val, GetSize(sel)), new_s[val]);
 				}
 				RTLIL::Cell *pmux = module->addPmux(NEW_ID, new_a, data, new_s, new_data);
-				module->design->absorb_metadata(pmux, cell);
+				absorb_specialized(pmux, cell);
 				data = new_data;
 			}
 			else
@@ -88,7 +89,7 @@ struct BmuxmapPass : public Pass {
 							data.extract(i*2+width, width),
 							sel[idx],
 							new_data.extract(i, width));
-						module->design->absorb_metadata(mux, cell);
+						absorb_specialized(mux, cell);
 					}
 					data = new_data;
 				}

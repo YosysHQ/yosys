@@ -17,6 +17,7 @@
  *
  */
 
+#include "kernel/attributes.h"
 #include "kernel/register.h"
 #include "kernel/bitpattern.h"
 #include "kernel/log.h"
@@ -213,8 +214,9 @@ struct SnippetSwCache
 
 void apply_attrs(RTLIL::Cell *cell, const RTLIL::SwitchRule *sw, const RTLIL::CaseRule *cs)
 {
-	cell->attributes = sw->attributes;
-	cell->set_src(cs->has_src() ? cs->src() : sw->src());
+	transfer_attributes(cell, sw);
+	if (cs->has_src())
+		cell->set_src(cs->src());
 }
 
 struct MuxGenContext
@@ -237,7 +239,7 @@ struct MuxGenContext
 		sstr << "$procmux$" << (mod->twines().next_autoidx());
 
 		RTLIL::Wire *cmp_wire = mod->addWire(sstr.str() + "_CMP", 0);
-		mod->design->absorb_metadata(cmp_wire, sw);
+		absorb_specialized(cmp_wire, sw);
 
 		for (auto comp : *compare)
 		{
@@ -543,7 +545,7 @@ RTLIL::SigSpec signal_to_mux_tree(MuxTreeContext ctx)
 			if (!case_sources.empty())
 				mux->set_src(ctx.mod->srcs().merge(std::span<const SrcRef>{case_sources}));
 			log_assert(mux->getPort(ID::Y).is_wire());
-			ctx.mod->design->transfer_metadata(mux->getPort(ID::Y).as_wire(), mux);
+			transfer_specialized(mux->getPort(ID::Y).as_wire(), mux);
 		}
 	}
 

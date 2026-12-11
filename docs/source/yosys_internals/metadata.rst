@@ -36,27 +36,52 @@ a file name containing ``|`` can't be distinguished from multiple locations.
 Every ``AttrObject`` holds a 32-bit ``SrcRef`` index into that pool, or
 ``SrcRef::Null`` when it has no source location.
 
-Passes move metadata between objects with one of two operations. An object
-that replaces another takes over its metadata and becomes the sole carrier of
-its identity:
+Passes move specialized attributes between objects with one of three
+operations. An object that replaces another takes over its specialized
+attributes and becomes the sole carrier of its identity:
 
 .. code-block:: cpp
 
-   design->transfer_metadata(new_obj, old_obj);
+   transfer_specialized(new_obj, old_obj);
 
-An object that takes in others without replacing them absorbs their metadata
-as a non-unique use, as the cell that `opt_merge` keeps absorbs its removed
-twin:
+An object that takes in others without replacing them absorbs their
+specialized attributes as a non-unique use, as the cell that `opt_merge` keeps
+absorbs its removed twin:
 
 .. code-block:: cpp
-   :caption: Absorbing metadata in `opt_merge`
+   :caption: Absorbing specialized attributes in `opt_merge`
    :name: srcpool_merge
 
-   module->design->absorb_metadata(keep_cell, remove_cell);
+   absorb_specialized(keep_cell, remove_cell);
    module->remove(remove_cell);
 
+An object that replaces some bits of another slices its specialized
+attributes, such as a gate directly driving output bit ``i`` of a cell:
+
+.. code-block:: cpp
+
+   slice_specialized(gate, cell, {i});
+
 For ``src``, a transfer copies the source's locations and absorbing adds them
-to the target's.
+to the target's. Slicing copies them like a transfer.
+
+Each of these has an ``_attributes`` form that also handles the plain
+attributes. ``transfer_attributes`` replaces the target's plain attributes with
+the source's, ``absorb_attributes`` adds the ones the target doesn't have, and
+``slice_attributes`` does every slicing transfer, which so far is only the one
+of the specialized attributes. `simplemap` calls
+``slice_attributes(gate, cell, {i})``.
+
+All of them are declared in ``kernel/attributes.h``. They find the pools
+through the module that owns each object, and re-intern the specialized
+attributes when the two objects belong to different designs. Objects with a
+``module`` member, such as cells, ``Mem`` and ``FfData``, are passed as they
+are. An object without one, such as a memory port, is passed together with its
+module:
+
+.. code-block:: cpp
+
+   transfer_attributes(port.cell, {module, &port});
 
 When a pass builds a new object out of others, it merges their handles
 instead, as `share` does:
@@ -99,12 +124,12 @@ handle instead:
 .. code-block:: diff
 
    -new_cell->set_src_attribute(cell->get_src_attribute());
-   +design->transfer_metadata(new_cell, cell);
+   +transfer_specialized(new_cell, cell);
 
 .. code-block:: diff
 
    -cell->add_strpool_attribute(ID::src, other->get_strpool_attribute(ID::src));
-   +design->absorb_metadata(cell, other);
+   +absorb_specialized(cell, other);
 
 ``set_src_attribute()``, ``get_src_attribute()``, ``set_strpool_attribute()``
 and ``add_strpool_attribute()`` are gone. To set a location from a string,
@@ -146,8 +171,9 @@ The cell-creating ``Module`` helpers take a ``SrcRef`` instead of a string:
 ``Module::addCell(name, other)``, ``addMemory(name, other)``,
 ``addProcess(name, other)`` and ``Module::clone`` copy the source location
 along with the object, so there is no need to copy it again afterwards.
-``FfData`` carries the location of a flip-flop in ``FfData::src``, next to
-``attributes``, and ``FfData::emit`` sets it on the new cell.
+``FfData`` is an ``AttrObject`` like ``Mem``, so it carries the location of a
+flip-flop along with its attributes, and ``FfData::emit`` sets both on the new
+cell.
 
 Inside processes, ``SyncAction::src``, ``CaseRule::compare_src`` and
 ``SwitchRule::signal_src`` are ``SrcRef``\ s too, and ``Process::walk_srcs``
@@ -164,9 +190,9 @@ are constructed with it, and ``clone`` takes the module of the copy:
    -RTLIL::SwitchRule *sw = other_sw->clone();
    +RTLIL::SwitchRule *sw = other_sw->clone(module);
 
-A ``SrcRef`` is valid only in its own ``Design``. ``Module::clone(Design *)``
-re-interns source locations into the target design; elsewhere, use
-``SrcPool::copy_from``:
+A ``SrcRef`` is valid only in its own ``Design``. ``Module::clone(Design *)`` and
+the operations above re-intern source locations into the target design; for a
+bare handle, use ``SrcPool::copy_from``:
 
 .. code-block:: cpp
 
@@ -202,7 +228,8 @@ way to build locations yet, so locations are created from strings with
    -module.addAnd("\\and", a, b, y, src=cell->get_src_attribute())
    +module.addAnd("\\and", a, b, y, src=cell->src())
 
-``Design.transfer_metadata`` and ``Design.absorb_metadata`` work as in C++.
+``Design.transfer_metadata`` and ``Design.absorb_metadata`` move metadata
+between two objects of that design.
 ``CaseRule`` and ``SwitchRule`` take their module as constructor argument.
 
 RTLIL

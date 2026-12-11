@@ -15,6 +15,8 @@ foreach (library simlib simcells)
 endforeach()
 
 yosys_core(kernel
+	attributes.cc
+	attributes.h
 	bitpattern.cc
 	bitpattern.h
 	calc.cc
@@ -123,6 +125,7 @@ yosys_core(kernel
 	DATA_DIR
 		include/kernel
 	DATA_FILES
+		attributes.h
 		bitpattern.h
 		cellaigs.h
 		celledges.h

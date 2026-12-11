@@ -18,6 +18,7 @@
  */
 
 #include "kernel/yosys.h"
+#include "kernel/attributes.h"
 #include "kernel/utils.h"
 #include "kernel/sigtools.h"
 #include "kernel/ffinit.h"
@@ -221,7 +222,7 @@ struct TechmapWorker
 			IdString m_ref = module->twines().add(m_name_id);
 			RTLIL::Memory *m = module->addMemory(m_ref, it.second);
 			if (m->has_src())
-				design->absorb_metadata(m, src_cell);
+				absorb_specialized(m, src_cell);
 			memory_renames[old_m_id] = m_name_id;
 			design->select(module, m);
 		}
@@ -264,11 +265,10 @@ struct TechmapWorker
 				w->port_id = 0;
 				w->attributes.erase(ID::techmap_autopurge);
 				if (tpl_w->get_bool_attribute(ID::_techmap_special_)) {
-					w->attributes.clear();
-					w->set_src(SrcRef::Null);
+					w->clear_attributes();
 				}
 				if (w->has_src())
-					design->absorb_metadata(w, src_cell);
+					absorb_specialized(w, src_cell);
 			}
 			design->select(module, w);
 
@@ -430,14 +430,11 @@ struct TechmapWorker
 				c->setParam(ID::MEMID, Const(memid.c_str()));
 			}
 
-			design->absorb_metadata(c, src_cell);
-
 			if (techmap_replace_cell) {
-				for (auto attr : cell->attributes)
-					if (!c->attributes.count(attr.first))
-						c->attributes[attr.first] = attr.second;
+				absorb_attributes(c, src_cell);
 				c->attributes.erase(ID::reprocess_after);
-			}
+			} else
+				absorb_specialized(c, src_cell);
 		}
 
 		for (auto &it : tpl->connections()) {

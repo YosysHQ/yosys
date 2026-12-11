@@ -17,6 +17,7 @@
  *
  */
 
+#include "kernel/attributes.h"
 #include "kernel/register.h"
 #include "kernel/celltypes.h"
 #include "kernel/rtlil.h"
@@ -61,7 +62,10 @@ struct SplitnetsWorker
 		new_wire->port_output = wire->port_output;
 		new_wire->start_offset = wire->start_offset + offset;
 
-		module->design->transfer_metadata(new_wire, wire);
+		std::vector<int> bits;
+		for (int i = offset; i < offset + width; i++)
+			bits.push_back(i);
+		slice_attributes(new_wire, wire, bits);
 
 		auto it = wire->attributes.find(ID::hdlname);
 		if (it != wire->attributes.end())

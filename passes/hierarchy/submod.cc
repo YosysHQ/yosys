@@ -17,6 +17,7 @@
  *
  */
 
+#include "kernel/attributes.h"
 #include "kernel/register.h"
 #include "kernel/celltypes.h"
 #include "kernel/log.h"
@@ -172,7 +173,7 @@ struct SubmodWorker
 			new_wire->port_input = new_wire_port_input;
 			new_wire->port_output = new_wire_port_output;
 			new_wire->start_offset = wire->start_offset;
-			new_wire->attributes = wire->attributes;
+			transfer_attributes(new_wire, wire);
 			if (!flags.is_int_driven.is_fully_zero()) {
 				new_wire->attributes.erase(ID::init);
 				auto sig = sigmap(wire);

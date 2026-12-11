@@ -16,6 +16,7 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 */
 
+#include "kernel/attributes.h"
 #include "kernel/sigtools.h"
 #include "kernel/yosys.h"
 
@@ -323,7 +324,7 @@ struct MicrochipDffOptPass : public Pass {
 				default:
 					log_assert(!"unknown lut size");
 				}
-				lut_cell->attributes = cell_d->attributes;
+				transfer_attributes(lut_cell, cell_d);
 				Wire *lut_out = module->addWire(NEW_ID);
 				lut_cell->setParam(ID::INIT, final_lut.first);
 				cell->setPort(ID::D, lut_out);

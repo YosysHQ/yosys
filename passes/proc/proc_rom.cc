@@ -17,6 +17,7 @@
  *
  */
 
+#include "kernel/attributes.h"
 #include "kernel/register.h"
 #include "kernel/sigtools.h"
 #include "kernel/log.h"
@@ -155,8 +156,7 @@ struct RomWorker
 		rdata_wire->set_src(sw->src());
 		SigSpec rdata = rdata_wire;
 		Mem mem(module, NEW_ID, GetSize(lhs), 0, 1 << abits);
-		mem.attributes = sw->attributes;
-		module->design->transfer_metadata(&mem, sw);
+		transfer_attributes(&mem, sw);
 
 		Const::Builder builder(mem.size * GetSize(lhs));
 		for (int i = 0; i < mem.size; i++) {

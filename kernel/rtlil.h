@@ -638,6 +638,7 @@ struct RTLIL::AttrObject
 	SrcRef src() const { return src_; }
 	void set_src(SrcRef ref) { src_ = ref; }
 	bool has_src() const { return src_ != SrcRef::Null; }
+	void clear_attributes() { attributes.clear(); src_ = SrcRef::Null; }
 
 	bool has_attribute(RTLIL::IdString id) const;
 

@@ -19,6 +19,7 @@
 
 #include "kernel/rtlil.h"
 #include "kernel/yosys.h"
+#include "kernel/attributes.h"
 #include "kernel/macc.h"
 #include "kernel/newcelltypes.h"
 #include "kernel/sigtools.h"
@@ -729,15 +730,6 @@ void RTLIL::Design::absorb_metadata(RTLIL::AttrObject *target, const RTLIL::Attr
 }
 
 namespace {
-	void copy_src_into(const RTLIL::AttrObject *src, const RTLIL::Design *src_design,
-			RTLIL::AttrObject *dst, RTLIL::Design *dst_design)
-	{
-		if (src_design == nullptr || src_design == dst_design)
-			dst->set_src(src->src());
-		else
-			dst->set_src(dst_design->srcs().copy_from(src_design->srcs(), src->src()));
-	}
-
 	template<typename F>
 	void walk_process_attr_objects(RTLIL::Process *process, F visit) {
 		visit(process);
@@ -2655,8 +2647,7 @@ void RTLIL::Module::cloneInto(RTLIL::Module *new_mod) const
 	for (auto &conn : connections())
 		new_mod->connect(conn);
 
-	RTLIL::copy_attr_dict(new_mod->attributes, attributes, design, new_mod->design);
-	copy_src_into(this, design, new_mod, new_mod->design);
+	transfer_attributes(new_mod, this);
 
 	dict<RTLIL::Wire*, RTLIL::Wire*> wire_map;
 
@@ -3152,11 +3143,7 @@ RTLIL::Wire *RTLIL::Module::addWire(IdString name, const RTLIL::Wire *other)
 	wire->port_output = other->port_output;
 	wire->upto = other->upto;
 	wire->is_signed = other->is_signed;
-	{
-		const RTLIL::Design *src_design = other->module ? other->module->design : nullptr;
-		RTLIL::copy_attr_dict(wire->attributes, other->attributes, src_design, this->design);
-		copy_src_into(other, src_design, wire, this->design);
-	}
+	transfer_attributes(wire, other);
 	return wire;
 }
 
@@ -3181,7 +3168,6 @@ RTLIL::Cell *RTLIL::Module::addCell(IdString name, const RTLIL::Cell *other)
 
 	RTLIL::Cell *cell = addCell(name, type);
 	RTLIL::copy_attr_dict(cell->parameters, other->parameters, src_design, this->design);
-	RTLIL::copy_attr_dict(cell->attributes, other->attributes, src_design, this->design);
 
 	if (!cross_pool)
 		cell->connections_ = other->connections_;
@@ -3190,7 +3176,7 @@ RTLIL::Cell *RTLIL::Module::addCell(IdString name, const RTLIL::Cell *other)
 			auto &c = *other->connections_.element(i);
 			cell->connections_[twines().copy_from(src_design->twines(), c.first)] = c.second;
 		}
-	copy_src_into(other, src_design, cell, this->design);
+	transfer_attributes(cell, other);
 	return cell;
 }
 
@@ -3211,9 +3197,7 @@ RTLIL::Memory *RTLIL::Module::addMemory(IdString name, const RTLIL::Memory *othe
 	mem->width = other->width;
 	mem->start_offset = other->start_offset;
 	mem->size = other->size;
-	RTLIL::copy_attr_dict(mem->attributes, other->attributes,
-			other->module ? other->module->design : nullptr, design);
-	copy_src_into(other, other->module ? other->module->design : nullptr, mem, design);
+	transfer_attributes(mem, other);
 	memories[name] = mem;
 	return mem;
 }
@@ -3238,7 +3222,7 @@ RTLIL::Process *RTLIL::Module::addProcess(RTLIL::IdString name, const RTLIL::Pro
 			dict<IdString, RTLIL::Const> attributes;
 			RTLIL::copy_attr_dict(attributes, obj->attributes, src_design, design);
 			obj->attributes = std::move(attributes);
-			obj->set_src(design->srcs().copy_from(src_design->srcs(), obj->src()));
+			transfer_specialized({this, obj}, {other->module, obj});
 		});
 		proc->walk_srcs([&](SrcRef &src) {
 			src = design->srcs().copy_from(src_design->srcs(), src);

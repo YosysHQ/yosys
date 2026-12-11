@@ -18,6 +18,7 @@
  */
 
 #include "kernel/yosys.h"
+#include "kernel/attributes.h"
 #include "kernel/sigtools.h"
 #include "kernel/modtools.h"
 #include "kernel/ffinit.h"
@@ -511,7 +512,10 @@ struct WreduceWorker
 
 			log("Removed top %d bits (of %d) from wire %s.%s.\n", unused_top_bits, GetSize(w), module, w);
 			Wire *nw = module->addWire(NEW_ID, GetSize(w) - unused_top_bits);
-			module->design->transfer_metadata(nw, w);
+			std::vector<int> bits;
+			for (int i = 0; i < GetSize(nw); i++)
+				bits.push_back(i);
+			slice_attributes(nw, w, bits);
 			module->connect(nw, SigSpec(w).extract(0, GetSize(nw)));
 			module->swap_names(w, nw);
 		}

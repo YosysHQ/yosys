@@ -18,6 +18,7 @@
  */
 
 #include "kernel/yosys.h"
+#include "kernel/attributes.h"
 #include "kernel/sigtools.h"
 #include "kernel/mem.h"
 
@@ -61,7 +62,7 @@ struct MemoryBmux2RomPass : public Pass {
 
 				// Ok, let's do it.
 				Mem mem(module, NEW_ID, width, 0, 1 << abits);
-				mem.attributes = cell->attributes;
+				transfer_attributes(&mem, cell);
 
 				MemInit init;
 				init.addr = 0;

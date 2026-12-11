@@ -18,6 +18,7 @@
  */
 
 #include "kernel/yosys.h"
+#include "kernel/attributes.h"
 #include "kernel/sigtools.h"
 #include "kernel/gzip.h"
 #include "kernel/newcelltypes.h"
@@ -428,16 +429,15 @@ static void dfflibmap(cell_mappings_t &cell_mappings, RTLIL::Design *design, RTL
 		IdString cell_type = cell->type;
 		IdString cell_name = cell->name;
 		auto cell_connections = cell->connections();
-		dict<RTLIL::IdString, RTLIL::Const> attributes = std::move(cell->attributes);
-		SrcRef src = cell->src();
+		RTLIL::AttrObject attributes;
+		transfer_attributes({module, &attributes}, cell);
 
 		module->remove(cell);
 
 		cell_mapping &cm = cell_mappings[cell_type];
 		RTLIL::Cell *new_cell = module->addCell(cell_name, twines.add(cm.cell_name));
 
-		new_cell->attributes = std::move(attributes);
-		new_cell->set_src(src);
+		transfer_attributes(new_cell, {module, &attributes});
 
 		bool has_q = false, has_qn = false;
 		for (auto &port : cm.ports) {

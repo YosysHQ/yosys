@@ -18,6 +18,7 @@
  */
 
 #include "kernel/yosys.h"
+#include "kernel/attributes.h"
 #include "kernel/log_help.h"
 #include "kernel/consteval.h"
 #include "qbfsat.h"
@@ -166,7 +167,7 @@ void allconstify_inputs(RTLIL::Module *module, const pool<std::string> &input_wi
 		RTLIL::Cell *allconst = module->addCell("$allconst$" + n, ID($allconst));
 		allconst->setParam(ID(WIDTH), input->width);
 		allconst->setPort(ID::Y, input);
-		module->design->absorb_metadata(allconst, input);
+		absorb_specialized(allconst, input);
 		input->port_input = false;
 		log("Replaced input %s with $allconst cell.\n", n);
 	}

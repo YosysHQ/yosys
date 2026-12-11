@@ -140,7 +140,7 @@ struct FfTypeData {
 	Const val_srst;
 };
 
-struct FfData : FfTypeData {
+struct FfData : FfTypeData, RTLIL::AttrObject {
 	Module *module;
 	FfInitVals *initvals;
 	Cell *cell;
@@ -169,8 +169,6 @@ struct FfData : FfTypeData {
 	Const val_init;
 	// The FF data width in bits.
 	int width;
-	dict<IdString, Const> attributes;
-	SrcRef src = SrcRef::Null;
 
 	FfData(Module *module = nullptr, FfInitVals *initvals = nullptr, IdString name = IdString()) : module(module), initvals(initvals), cell(nullptr), name(name) {
 		width = 0;
