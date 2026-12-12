@@ -1,0 +1,12 @@
+read_verilog <<EOT
+
+module top(input wire in, output wire out);
+wire [1:0] mid = in ? 2'b10 : 2'b01;
+assign out = (mid == 2'b11);
+endmodule
+EOT
+
+proc
+equiv_opt -assert onehot
+onehot
+select -assert-count 0 t:$eq

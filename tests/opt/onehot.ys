@@ -1,0 +1,87 @@
+# LHS const and RHS const $eq
+read_verilog <<EOT
+
+module onehot(
+  input wire in,
+  output wire eq_11,
+  output wire eq_10_lhs,
+  output wire eq_11_lhs,
+  output wire eq_00
+);
+  wire [1:0] mid = in ? 2'b10 : 2'b01;
+  
+  assign eq_11 = (mid == 2'b11);
+  assign eq_10_lhs = (2'b10 == mid);
+  assign eq_11_lhs = (2'b11 == mid);
+  assign eq_00 = (mid == 2'b00);
+endmodule
+
+EOT
+proc
+equiv_opt -assert onehot
+onehot
+# 11 is const 0, 00 is an inv of mid, 10 is mid[1]
+select -assert-count 0 t:$eq
+design -reset
+
+# pmux onehot
+read_verilog <<EOT
+
+module onehot(
+  input wire [1:0] in,
+  output wire eq_0100,
+  output wire eq_0101,
+  output wire eq_0000
+);
+  reg [3:0] mid;
+
+  always @(*) begin
+    case (in)
+      2'd0: mid = 4'b0001;
+      2'd1: mid = 4'b0010;
+      2'd2: mid = 4'b0100;
+      default: mid = 4'b0000; 
+    endcase
+  end
+
+  assign eq_0100 = (mid == 4'b0100);
+  assign eq_0101 = (mid == 4'b0101);
+  assign eq_0000 = (mid == 4'b0000);
+endmodule
+
+EOT
+proc
+equiv_opt -assert onehot
+onehot
+# 2 $eq for creation of pmux
+select -assert-count 2 t:$eq
+design -reset
+
+# ff onehot
+read_verilog <<EOT
+
+module onehot(
+  input wire clk,
+  input wire we,
+  input wire in,
+  output wire eq_010,
+  output wire eq_110
+);
+  reg [2:0] mid = 3'b001;
+
+  always @(posedge clk) begin
+    if (we)
+      mid <= in ? 3'b010 : 3'b100;
+  end
+
+  assign eq_010 = (mid == 3'b010);
+  assign eq_110 = (mid == 3'b110);
+endmodule
+
+EOT
+proc
+equiv_opt -assert onehot
+onehot
+# 010 is mid[1], 110 is const 0 
+select -assert-count 0 t:$eq
+design -reset
