@@ -262,6 +262,11 @@ std::optional<ConstParser::Parsed> ConstParser::parse(std::string code, char cas
 			}
 		}
 		if (len_in_bits < 0) {
+			// An unsized based literal is an ordinary constant of at least 32 bits. Only
+			// an x or z in its leftmost bit extends to the width of the context
+			// (IEEE 1800-2017 5.7.1), so keep the unsized flag for that case alone.
+			if (!(*(endptr+1) == '0' || *(endptr+1) == '1' || tolower(*(endptr+1)) == 'x' || tolower(*(endptr+1)) == 'z'))
+				is_unsized = data.back() != State::S0 && data.back() != State::S1;
 			if (is_signed && data.back() == State::S1)
 				data.push_back(State::S0);
 		}

@@ -4735,7 +4735,18 @@ replace_fcall_later:;
 		case AST_TO_SIGNED:
 		case AST_TO_UNSIGNED:
 			if (children[0]->type == AST_CONSTANT) {
-				RTLIL::Const y = children[0]->bitsAsConst(width_hint, sign_hint);
+				RTLIL::Const y;
+				if (children[0]->is_unsized) {
+					// The argument is self-determined (IEEE 1800-2017 11.6), so an unsized
+					// literal keeps its own width there and extends like a sized constant.
+					std::vector<RTLIL::State> bits = children[0]->bits;
+					if (width_hint >= 0 && width_hint < GetSize(bits))
+						bits.resize(width_hint);
+					while (width_hint > GetSize(bits))
+						bits.push_back(sign_hint ? bits.back() : RTLIL::State::S0);
+					y = RTLIL::Const(bits);
+				} else
+					y = children[0]->bitsAsConst(width_hint, sign_hint);
 				newNode = mkconst_bits(location, y.to_bits(), type == AST_TO_SIGNED);
 			}
 			break;
