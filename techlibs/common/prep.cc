@@ -234,6 +234,7 @@ struct PrepPass : public ScriptPass
 
 			run("peepopt -formalclk");
 			run("check"); // emit a warning for remaining undriven cellls
+			run("techmap -D KEEPDC -max_iter 1 t:$shiftx"); // (issue 6650)
 			run("setundef -undriven -anyseq");
 			run("check -assert");
 			run("memory_nordff");

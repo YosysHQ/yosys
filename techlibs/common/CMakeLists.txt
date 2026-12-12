@@ -51,19 +51,29 @@ yosys_pass(synth
 yosys_pass(prep
 	prep.cc
 	REQUIRES
+		async2sync
 		check
+		chformal
+		clk2fflogic
 		flatten
+		formalff
 		future
 		hierarchy
 		memory_collect
 		memory_dff
+		memory_map
 		memory_memx
+		memory_nordff
 		opt
 		opt_clean
 		opt_expr
+		optbarriers
+		peepopt
 		proc
+		setundef
 		sort
 		stat
+		techmap
 		wreduce
 )
 
