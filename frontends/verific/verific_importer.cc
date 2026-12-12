@@ -17,14 +17,15 @@
  *
  */
 
-#include "kernel/yosys.h"
 #include "kernel/sigtools.h"
 #include "kernel/celltypes.h"
 #include "kernel/log.h"
 #include "kernel/utils.h"
 #include "libs/sha1/sha1.h"
 
+#include "frontends/common/common.h"
 #include "frontends/verific/verific.h"
+#include <sstream>
 
 #ifdef __clang__
 #pragma clang diagnostic push
@@ -1292,6 +1293,64 @@ static std::string sha1_if_contain_spaces(std::string str)
 	return str;
 }
 
+// A slice of a flat address space address determining one dimension is a "field".
+// "chunks" are word-sized slices of fields.
+// Words are the smallest addressable element
+// as determined by the width of the smallest port.
+
+// This determines how the field maps to word-sized "chunks"
+// The values a dimension takes across chunks.
+// "clipped" = chunks don't fully cover the field
+static dimension_t chunk_dimension(TypeRange *tr, int word_cut, bool port_cut, int slice_width)
+{
+	// This dimension: [left:right]
+	int left = tr->LeftRangeBound() >> word_cut;
+	int right = tr->RightRangeBound() >> word_cut;
+	if (port_cut) {
+		// Only a part of this field differs between chunks.
+		// Chunks take every value of those bits
+		// instead of the declared range.
+		// The rest of this field is the same for all chunks,
+		// so only this part takes every value.
+		bool up = left < right;
+		int top = (1 << slice_width) - 1;
+		left = up ? 0 : top;
+		right = up ? top : 0;
+	}
+	return {min(left, right), abs(left - right) + 1, left < right};
+}
+
+// Every address in addrs, followed by each value of dim.
+static std::vector<RTLIL::SigSpec> append_dimension(const std::vector<RTLIL::SigSpec> &addrs, const dimension_t &dim, int slice_width)
+{
+	std::vector<RTLIL::SigSpec> result = {};
+	for (auto &prefix : addrs)
+		for (int k = 0; k < dim.range_width; k++)
+			result.push_back({prefix, RTLIL::Const(dim.index(k), slice_width)});
+	return result;
+}
+
+static std::vector<RTLIL::SigSpec> ram_chunk_addresses(Instance *inst, Net *ram, int word_abits, int numchunks)
+{
+	int port_abits = inst->Input1Size();
+	std::vector<RTLIL::SigSpec> addrs = {RTLIL::SigSpec()};
+	// Pos and width are dimension bit range
+	int pos = 0;
+	for (TypeRange *tr = ram->GetOrigTypeRange(); tr != nullptr && pos < word_abits; tr = tr->GetNext()) {
+		int width = tr->NumBits();
+		int lo = max(pos, port_abits);
+		int hi = min(pos + width, word_abits);
+		if (lo < hi) {
+			dimension_t dim = chunk_dimension(tr, pos + width - hi, lo != pos, hi - lo);
+			addrs = append_dimension(addrs, dim, hi - lo);
+		}
+		pos += width;
+	}
+	if (GetSize(addrs) != numchunks)
+		log_error("%sCan't split %d-chunk port of RAM '%s' along its dimensions.\n", announce_src_location(inst), numchunks, ram->Name());
+	return addrs;
+}
+
 void VerificImporter::recurse_mem_dimensions(RTLIL::Module *module, RTLIL::Memory *memory, Net *net, const char *&ascii_initdata, int max_bits_in_addr, const RTLIL::SigSpec &prefix, TypeRange *typeRange) {
 	if (typeRange == nullptr)
 		typeRange = net->GetOrigTypeRange();
@@ -1557,6 +1616,7 @@ void VerificImporter::import_netlist(RTLIL::Design *design, Netlist *nl, std::ma
 					max_bits_in_addr = inst->Input1Size();
 				}
 			}
+			ram_word_abits[net] = max_bits_in_addr;
 
 			int number_of_words = number_of_bits / min_bits_in_word;
 
@@ -1843,11 +1903,11 @@ void VerificImporter::import_netlist(RTLIL::Design *design, Netlist *nl, std::ma
 				log_error("%sMemory net '%s' missing, possibly no driver, use verific -flatten.\n", announce_src_location(inst), inst->GetInput()->Name());
 
 			int numchunks = int(inst->OutputSize()) / memory->width;
-			int chunksbits = ceil_log2(numchunks);
+			std::vector<RTLIL::SigSpec> chunk_addrs = ram_chunk_addresses(inst, inst->GetInput(), ram_word_abits.at(inst->GetInput()), numchunks);
 
 			for (int i = 0; i < numchunks; i++)
 			{
-				RTLIL::SigSpec addr = {operatorInput1(inst), RTLIL::Const(i, chunksbits)};
+				RTLIL::SigSpec addr = {operatorInput1(inst), chunk_addrs[i]};
 				RTLIL::SigSpec data = operatorOutput(inst).extract(i * memory->width, memory->width);
 
 				RTLIL::Cell *cell = module->addCell(numchunks == 1 ? inst_name :
@@ -1873,11 +1933,11 @@ void VerificImporter::import_netlist(RTLIL::Design *design, Netlist *nl, std::ma
 			if (!memory)
 				log_error("%sMemory net '%s' missing, possibly no driver, use verific -flatten.\n", announce_src_location(inst), inst->GetInput()->Name());
 			int numchunks = int(inst->Input2Size()) / memory->width;
-			int chunksbits = ceil_log2(numchunks);
+			std::vector<RTLIL::SigSpec> chunk_addrs = ram_chunk_addresses(inst, inst->GetOutput(), ram_word_abits.at(inst->GetOutput()), numchunks);
 
 			for (int i = 0; i < numchunks; i++)
 			{
-				RTLIL::SigSpec addr = {operatorInput1(inst), RTLIL::Const(i, chunksbits)};
+				RTLIL::SigSpec addr = {operatorInput1(inst), chunk_addrs[i]};
 				RTLIL::SigSpec data = operatorInput2(inst).extract(i * memory->width, memory->width);
 
 				RTLIL::Cell *cell = module->addCell(numchunks == 1 ? inst_name :

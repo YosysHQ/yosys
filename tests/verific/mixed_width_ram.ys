@@ -1,0 +1,175 @@
+design -reset
+verific -cfg veri_extract_multiport_rams 0
+verific -sv mixed_width_ram.sv
+verific -import wr_slice_1based
+memory_map
+rename wr_slice_1based gold
+design -stash gold
+verific -cfg veri_extract_multiport_rams 1
+verific -sv mixed_width_ram.sv
+verific -import wr_slice_1based
+memory_map
+rename wr_slice_1based gate
+design -copy-from gold -as gold gold
+miter -equiv -flatten -make_assert gold gate miter
+sat -seq 3 -set-init-zero -prove-asserts -verify miter
+
+design -reset
+verific -cfg veri_extract_multiport_rams 0
+verific -sv mixed_width_ram.sv
+verific -import rd_slice_unpacked_1based
+memory_map
+rename rd_slice_unpacked_1based gold
+design -stash gold
+verific -cfg veri_extract_multiport_rams 1
+verific -sv mixed_width_ram.sv
+verific -import rd_slice_unpacked_1based
+memory_map
+rename rd_slice_unpacked_1based gate
+design -copy-from gold -as gold gold
+miter -equiv -flatten -make_assert gold gate miter
+sat -seq 3 -set-init-zero -prove-asserts -verify miter
+
+design -reset
+verific -cfg veri_extract_multiport_rams 0
+verific -sv mixed_width_ram.sv
+verific -import wr_slice_ascending
+memory_map
+rename wr_slice_ascending gold
+design -stash gold
+verific -cfg veri_extract_multiport_rams 1
+verific -sv mixed_width_ram.sv
+verific -import wr_slice_ascending
+memory_map
+rename wr_slice_ascending gate
+design -copy-from gold -as gold gold
+miter -equiv -flatten -make_assert gold gate miter
+sat -seq 3 -set-init-zero -prove-asserts -verify miter
+
+design -reset
+verific -cfg veri_extract_multiport_rams 0
+verific -sv mixed_width_ram.sv
+verific -import wr_slice_multidim_nonpow2
+memory_map
+rename wr_slice_multidim_nonpow2 gold
+design -stash gold
+verific -cfg veri_extract_multiport_rams 1
+verific -sv mixed_width_ram.sv
+verific -import wr_slice_multidim_nonpow2
+memory_map
+rename wr_slice_multidim_nonpow2 gate
+design -copy-from gold -as gold gold
+miter -equiv -flatten -make_assert gold gate miter
+sat -seq 3 -set-init-zero -prove-asserts -verify miter
+
+design -reset
+verific -cfg veri_extract_multiport_rams 0
+verific -sv mixed_width_ram.sv
+verific -import subword_1based
+memory_map
+rename subword_1based gold
+design -stash gold
+verific -cfg veri_extract_multiport_rams 1
+verific -sv mixed_width_ram.sv
+verific -import subword_1based
+memory_map
+rename subword_1based gate
+design -copy-from gold -as gold gold
+miter -equiv -flatten -make_assert gold gate miter
+sat -seq 3 -set-init-zero -prove-asserts -verify miter
+
+design -reset
+verific -cfg veri_extract_multiport_rams 0
+verific -sv mixed_width_ram.sv
+verific -import row_write_1based
+memory_map
+rename row_write_1based gold
+design -stash gold
+verific -cfg veri_extract_multiport_rams 1
+verific -sv mixed_width_ram.sv
+verific -import row_write_1based
+memory_map
+rename row_write_1based gate
+design -copy-from gold -as gold gold
+miter -equiv -flatten -make_assert gold gate miter
+sat -seq 3 -set-init-zero -prove-asserts -verify miter
+
+design -reset
+verific -cfg veri_extract_multiport_rams 0
+verific -sv mixed_width_ram.sv
+verific -import asc_partial
+memory_map
+rename asc_partial gold
+design -stash gold
+verific -cfg veri_extract_multiport_rams 1
+verific -sv mixed_width_ram.sv
+verific -import asc_partial
+memory_map
+rename asc_partial gate
+design -copy-from gold -as gold gold
+miter -equiv -flatten -make_assert gold gate miter
+sat -seq 3 -set-init-zero -prove-asserts -verify miter
+
+design -reset
+verific -cfg veri_extract_multiport_rams 0
+verific -sv mixed_width_ram.sv
+verific -import mixed_partial
+memory_map
+rename mixed_partial gold
+design -stash gold
+verific -cfg veri_extract_multiport_rams 1
+verific -sv mixed_width_ram.sv
+verific -import mixed_partial
+memory_map
+rename mixed_partial gate
+design -copy-from gold -as gold gold
+miter -equiv -flatten -make_assert gold gate miter
+sat -seq 3 -set-init-zero -prove-asserts -verify miter
+
+design -reset
+verific -cfg veri_extract_multiport_rams 0
+verific -sv mixed_width_ram.sv
+verific -import neg_idx
+memory_map
+rename neg_idx gold
+design -stash gold
+verific -cfg veri_extract_multiport_rams 1
+verific -sv mixed_width_ram.sv
+verific -import neg_idx
+memory_map
+rename neg_idx gate
+design -copy-from gold -as gold gold
+miter -equiv -flatten -make_assert gold gate miter
+sat -seq 3 -set-init-zero -prove-asserts -verify miter
+
+design -reset
+verific -cfg veri_extract_multiport_rams 0
+verific -sv mixed_width_ram.sv
+verific -import byte_en_24bit
+memory_map
+rename byte_en_24bit gold
+design -stash gold
+verific -cfg veri_extract_multiport_rams 1
+verific -sv mixed_width_ram.sv
+verific -import byte_en_24bit
+memory_map
+rename byte_en_24bit gate
+design -copy-from gold -as gold gold
+miter -equiv -flatten -make_assert gold gate miter
+sat -seq 3 -set-init-zero -prove-asserts -verify miter
+
+design -reset
+verific -cfg veri_extract_multiport_rams 0
+verific -sv mixed_width_ram.sv
+verific -import signed_byte_en
+memory_map
+rename signed_byte_en gold
+design -stash gold
+verific -cfg veri_extract_multiport_rams 1
+verific -sv mixed_width_ram.sv
+verific -import signed_byte_en
+memory_map
+rename signed_byte_en gate
+design -copy-from gold -as gold gold
+miter -equiv -flatten -make_assert gold gate miter
+sat -seq 3 -set-init-zero -prove-asserts -verify miter
