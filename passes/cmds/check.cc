@@ -235,11 +235,12 @@ struct CheckPass : public Pass {
 				}
 
 				bool detail_costly(Cell *cell) {
-					// Only those cell types for which the edge data can expode quadratically
-					// in port widths are those for us to check.
+					// Only check cell types where edge data can explode quadratically with port widths.
 					if (!cell->type.in(
 							ID($add), ID($sub),
 							ID($shl), ID($shr), ID($sshl), ID($sshr), ID($shift), ID($shiftx),
+							ID($mul), ID($div), ID($mod), ID($divfloor), ID($modfloor), ID($pow),
+							ID($lut), ID($sop), ID($alu), ID($lcu), ID($macc), ID($macc_v2),
 							ID($pmux), ID($bmux)))
 						return false;
 
