@@ -50,8 +50,20 @@ struct FfInitVals
 			SigBit bit = wirebits[i];
 			State val = initval[i];
 
-			if (val != State::S0 && val != State::S1 && bit.wire != nullptr)
+			if (val != State::S0 && val != State::S1)
 				continue;
+
+			// if this is none, then `bit` aliases a constant
+			// an init value that disagrees with the constant is an error
+			if (bit.wire == nullptr) {
+				if (bit.data == val)
+					continue;
+				auto src = wire->get_src_attribute();
+				if (!src.empty())
+					src += ": ";
+				log_error("%sSignal %s has init value %s, but is also constant driven by %s.\n",
+						src, log_signal(SigBit(wire, i)), log_signal(val), log_signal(bit));
+			}
 
 			if (initbits.count(bit)) {
 				if (initbits.at(bit).first != val)

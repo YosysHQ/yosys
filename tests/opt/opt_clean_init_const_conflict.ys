@@ -1,0 +1,9 @@
+read_verilog << EOT
+module top;
+    (* init = 2'b10 *)
+    wire [1:0] i;
+    assign i = 2'b11;
+endmodule
+EOT
+logger -expect error "has init value 1'0, but is also constant driven by 1'1" 1
+opt_clean
