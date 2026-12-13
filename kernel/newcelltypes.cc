@@ -311,6 +311,7 @@ constexpr void CellTableBuilder::setup_stdcells_ff() {
 		setup_type(type, {ID::C, ID::R, ID::D}, {ID::Q}, features);
 	}
 
+	// TODO consider deduplicatig with FfTypeData
 	std::initializer_list<RTLIL::IdString> dffe_reset = {
 		ID($_DFFE_NN0N_), ID($_DFFE_NN0P_), ID($_DFFE_NN1N_), ID($_DFFE_NN1P_),
 		ID($_DFFE_NP0N_), ID($_DFFE_NP0P_), ID($_DFFE_NP1N_), ID($_DFFE_NP1P_),

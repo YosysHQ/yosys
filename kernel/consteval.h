@@ -215,20 +215,9 @@ struct ConstEval
 		}
 		else if (cell->type.in(ID($_MUX4_), ID($_MUX8_), ID($_MUX16_)))
 		{
-			int inputs;
-			switch (cell->type.ref().raw()) {
-			case ID($_MUX4_).raw():
-				inputs = 4;
-				break;
-			case ID($_MUX8_).raw():
-				inputs = 8;
-				break;
-			case ID($_MUX16_).raw():
-				inputs = 16;
-				break;
-			default:
-				log_abort();
-			}
+			int inputs 	= cell->type == ID($_MUX4_)  ? 4
+						: cell->type == ID($_MUX8_)  ? 8
+						: 16; // ID($_MUX16_)
 			sig_s.append(cell->getPort(ID::T));
 			if (inputs >= 8)
 				sig_s.append(cell->getPort(ID::U));
