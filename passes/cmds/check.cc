@@ -58,6 +58,9 @@ struct CheckPass : public Pass {
 		log("        also check for wires that have the 'init' attribute set and are not\n");
 		log("        driven by an FF cell type\n");
 		log("\n");
+		log("    -noundef\n");
+		log("        also check for used signals with undefined (x or z) constant bits\n");
+		log("\n");
 		log("    -mapped\n");
 		log("        also check for internal cells that have not been mapped to cells of the\n");
 		log("        target architecture\n");
@@ -90,6 +93,7 @@ struct CheckPass : public Pass {
 		int counter = 0;
 		bool noinit = false;
 		bool initdrv = false;
+		bool noundef = false;
 		bool mapped = false;
 		bool nolatches = false;
 		bool latchonly = false;
@@ -106,6 +110,10 @@ struct CheckPass : public Pass {
 			}
 			if (args[argidx] == "-initdrv") {
 				initdrv = true;
+				continue;
+			}
+			if (args[argidx] == "-noundef") {
+				noundef = true;
 				continue;
 			}
 			if (args[argidx] == "-mapped") {
@@ -159,7 +167,19 @@ struct CheckPass : public Pass {
 			dict<SigBit, Cell *> driver_cells;
 			dict<SigBit, int> wire_drivers_count;
 			pool<SigBit> used_wires;
+			pool<SigBit> used_undef;
 			TopoSort<std::pair<RTLIL::IdString, int>> topo;
+
+			auto use_sig = [&](const SigSpec &sig) {
+				for (auto raw : sig) {
+					SigBit bit = sigmap(raw);
+					if (bit.wire)
+						used_wires.insert(bit);
+					else if (noundef && (bit == State::Sx || bit == State::Sz))
+						used_undef.insert(raw);
+				}
+			};
+
 			for (auto &proc_it : module->processes)
 			{
 				pool<SigBit> proc_driven_bits;
@@ -174,21 +194,18 @@ struct CheckPass : public Pass {
 								proc_driven_bits.insert(bit);
 						}
 
-						for (auto bit : sigmap(action.second))
-							if (bit.wire) used_wires.insert(bit);
+						use_sig(action.second);
 					}
 					for (auto switch_ : all_cases[i]->switches) {
 						for (auto case_ : switch_->cases) {
 							all_cases.push_back(case_);
 							for (auto compare : case_->compare)
-								for (auto bit : sigmap(compare))
-									if (bit.wire) used_wires.insert(bit);
+								use_sig(compare);
 						}
 					}
 				}
 				for (auto &sync : proc_it.second->syncs) {
-					for (auto bit : sigmap(sync->signal))
-						if (bit.wire) used_wires.insert(bit);
+					use_sig(sync->signal);
 					for (auto action : sync->actions) {
 						for (auto bit : sigmap(action.first)) {
 							wire_drivers[bit].push_back(
@@ -197,16 +214,12 @@ struct CheckPass : public Pass {
 							if (bit.wire && sync->type != RTLIL::SyncType::STi)
 								proc_driven_bits.insert(bit);
 						}
-						for (auto bit : sigmap(action.second))
-							if (bit.wire) used_wires.insert(bit);
+						use_sig(action.second);
 					}
 					for (auto memwr : sync->mem_write_actions) {
-						for (auto bit : sigmap(memwr.address))
-							if (bit.wire) used_wires.insert(bit);
-						for (auto bit : sigmap(memwr.data))
-							if (bit.wire) used_wires.insert(bit);
-						for (auto bit : sigmap(memwr.enable))
-							if (bit.wire) used_wires.insert(bit);
+						use_sig(memwr.address);
+						use_sig(memwr.data);
+						use_sig(memwr.enable);
 					}
 				}
 				for (auto bit : proc_driven_bits)
@@ -326,12 +339,14 @@ struct CheckPass : public Pass {
 					bool input = cell->input(conn.first);
 					bool output = cell->output(conn.first);
 
+					if (input) {
+						use_sig(conn.second);
+					}
+
 					SigSpec sig = sigmap(conn.second);
 					for (int i = 0; i < sig.size(); i++) {
 						SigBit bit = sig[i];
 
-						if (input && bit.wire)
-							used_wires.insert(bit);
 						if (output && !input && bit.wire)
 						wire_drivers_count[bit]++;
 						if (output && (bit.wire || !input))
@@ -359,8 +374,7 @@ struct CheckPass : public Pass {
 							wire_drivers[sig[i]].push_back(stringf("module input %s[%d]", wire, i));
 				}
 				if (wire->port_output)
-					for (auto bit : sigmap(wire))
-						if (bit.wire) used_wires.insert(bit);
+					use_sig(wire);
 				if (wire->port_input && !wire->port_output)
 					for (auto bit : sigmap(wire))
 						if (bit.wire) wire_drivers_count[bit]++;
@@ -496,6 +510,22 @@ struct CheckPass : public Pass {
 
 				for (auto chunk : init_sig.chunks()) {
 					log_warning("Wire %s.%s has 'init' attribute and is not driven by an FF cell.\n", module, log_signal(chunk));
+					counter++;
+				}
+			}
+
+			if (noundef) {
+				for (auto &raw : used_undef) {
+					string message = raw.wire ?
+						stringf("Wire %s in module %s is driven by an undefined value\n",
+							log_signal(raw), module) :
+						stringf("Undefined constant %s used in module %s\n", log_signal(raw), module);
+					string src = "";
+					if (RTLIL::Wire* wire = raw.wire) {
+						src = wire->get_src_attribute();
+						src += ": ";
+					}
+					log_warning("%s%s", src, message);
 					counter++;
 				}
 			}
