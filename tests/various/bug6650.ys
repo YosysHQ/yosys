@@ -3,7 +3,36 @@ module top(input [1:0] i, input [2:0] v);
 	always @* if (i == 2'd3) assert (v[i] == 1'b0);
 endmodule
 EOT
+select -assert-min 1 t:$shiftx
+select -assert-none t:$anyseq
 prep -formal -top top
 select -assert-none t:$shiftx
 select -assert-min 1 t:$anyseq
+show
+sat -prove-asserts -falsify
+
+design -reset
+read_verilog -formal << EOT
+module top(input [1:0] s, input a, input b);
+    reg y;
+    always @* begin
+        y = 1'b0;
+        (* parallel_case *)
+        casez (s)
+            2'b1?: y = a;
+            2'b?1: y = b;
+        endcase
+    end
+    always @* if (s == 2'b11) assert (y == a);
+endmodule
+EOT
+design -save orig
+proc
+select -assert-min 1 t:$pmux
+select -assert-none t:$anyseq
+design -load orig
+prep -formal -top top
+select -assert-none t:$pmux
+select -assert-min 1 t:$anyseq
+show
 sat -prove-asserts -falsify

@@ -31,6 +31,7 @@ yosys_pass(synth
 		simcells.v
 		techmap.v
 		smtmap.v
+		pmux_x.v
 		pmux2mux.v
 		adff2dff.v
 		dff2ff.v
