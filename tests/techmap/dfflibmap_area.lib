@@ -1,0 +1,36 @@
+library(test) {
+  cell (DFF_Q_X4) {
+    area : 0.36;
+    ff("IQ", "IQN") {
+      next_state : "D";
+      clocked_on : "CLK";
+    }
+    pin(D) {
+      direction : input;
+    }
+    pin(CLK) {
+      direction : input;
+    }
+    pin(Q) {
+      direction: output;
+      function : "IQ";
+    }
+  }
+  cell (DFF_QN_X1) {
+    area : 0.29;
+    ff("IQ", "IQN") {
+      next_state : "D";
+      clocked_on : "CLK";
+    }
+    pin(D) {
+      direction : input;
+    }
+    pin(CLK) {
+      direction : input;
+    }
+    pin(QN) {
+      direction: output;
+      function : "IQN";
+    }
+  }
+}
