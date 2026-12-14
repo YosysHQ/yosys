@@ -6,6 +6,9 @@
 
 foreach (strategy virtualenv host uv fail)
 	if (strategy STREQUAL "virtualenv")
+		if (NOT DEFINED ENV{VIRTUAL_ENV})
+			continue()
+		endif()
 		set(PyosysEnv_PYTHON $ENV{VIRTUAL_ENV}/bin/python)
 	elseif (strategy STREQUAL "host")
 		set(PyosysEnv_PYTHON ${Python3_EXECUTABLE})
