@@ -166,3 +166,25 @@ EOT
 equiv_opt -assert opt
 design -load postopt
 select -assert-none t:$alu
+
+
+# The cells made by splitting an $alu at a constant carry keep its src
+design -reset
+read_verilog -icells <<EOT
+module test(input [3:0] a, input [3:0] b, output [4:0] y, output [4:0] x, output [4:0] co);
+$alu #(
+	.A_WIDTH(5), .B_WIDTH(5), .Y_WIDTH(5),
+	.A_SIGNED(0), .B_SIGNED(0),
+) alu (
+	.A({a[3:2], 1'b0, a[1:0]}), .B({b[3:2], 1'b0, b[1:0]}),
+	.BI(1'b0), .CI(1'b0),
+	.Y(y), .X(x), .CO(co),
+);
+endmodule
+EOT
+setattr -set src "alu.v:3" t:$alu
+
+equiv_opt -assert opt_expr -fine
+design -load postopt
+select -assert-min 2 t:$alu
+select -assert-none t:$alu a:src=alu.v:3 %d
