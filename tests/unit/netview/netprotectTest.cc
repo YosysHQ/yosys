@@ -109,6 +109,33 @@ static Cell *addFeedthrough(Design *design, Module *parent, const char *name, co
 	return cell;
 }
 
+// u_wrap holds inner, a feedthrough or a plain sub
+static Cell *addWrap(Design *design, Module *top, const SigSpec &a, bool feedthrough)
+{
+	Module *wrap = design->addModule("\\wrap");
+	Wire *wrap_a = wrap->addWire("\\a");
+	wrap_a->port_input = true;
+	wrap->fixup_ports();
+	if (feedthrough)
+		addFeedthrough(design, wrap, "\\inner", wrap_a, wrap->addWire("\\m"));
+	else
+		wrap->addCell("\\inner", "\\sub")->setPort("\\a", wrap_a);
+	Cell *u_wrap = top->addCell("\\u_wrap", "\\wrap");
+	u_wrap->setPort("\\a", a);
+	return u_wrap;
+}
+
+// a dissolved inner leaves a $scopeinfo
+static bool flattenKeepsInner(Design *design, TrackedView &t, TrackedRef ref)
+{
+	ref.keeps_reach = true;
+	t.checkpoint({&ref});
+	Pass::call(design, "flatten");
+	Module *wrap = design->module(design->twines().find("\\wrap"));
+	Cell *inner = wrap->cell(design->twines().find("\\inner"));
+	return inner != nullptr && inner->type != ID($scopeinfo);
+}
+
 // the ref is the kept cell alone
 static void expectKept(const TrackedRef &ref, const Netlist::Instance *kept, bool partial)
 {
@@ -775,23 +802,32 @@ TEST_F(NetProtectTest, unprotectPutsACutWireBackOnTheNet) { expectCutWireChainUn
 
 TEST_F(NetProtectTest, unprotectSortedPutsACutWireBackOnTheNet) { expectCutWireChainUnprotected(d, top, u_inv0, u_sub, true); }
 
-// flatten keeps the scopes on the net of a -through scope pin
+// see keepFeedthroughsBelow
 TEST_F(NetProtectTest, flattenKeepsANestedScopeOnAThroughScopePin)
 {
 	ensurePasses();
-	Module *wrap = d->addModule("\\wrap");
-	Wire *wrap_a = wrap->addWire("\\a");
-	wrap_a->port_input = true;
-	wrap->fixup_ports();
-	wrap->addCell("\\inner", "\\sub")->setPort("\\a", wrap_a);
-	Cell *u_wrap = top->addCell("\\u_wrap", "\\wrap");
-	u_wrap->setPort("\\a", d0);
+	Cell *u_wrap = addWrap(d, top, d0, true);
 	TrackedView t(d);
 	TrackedRef ref = pinRef({t.child(u_wrap)->findPin("a", 0)});
-	ref.keeps_reach = true;
-	t.checkpoint({&ref});
-	Pass::call(d, "flatten");
-	EXPECT_NE(wrap->cell(d->twines().find("\\inner")), nullptr);
+	EXPECT_TRUE(flattenKeepsInner(d, t, ref));
+}
+
+TEST_F(NetProtectTest, flattenKeepsANestedScopeOnAThroughScopeCell)
+{
+	ensurePasses();
+	Cell *u_wrap = addWrap(d, top, d0, true);
+	TrackedView t(d);
+	TrackedRef ref{.kind = TrackedRef::Kind::Instance, .instances = {t.child(u_wrap)}};
+	EXPECT_TRUE(flattenKeepsInner(d, t, ref));
+}
+
+TEST_F(NetProtectTest, flattenDissolvesANestedScopeWithNoFeedthroughOnAThroughScopePin)
+{
+	ensurePasses();
+	Cell *u_wrap = addWrap(d, top, d0, false);
+	TrackedView t(d);
+	TrackedRef ref = pinRef({t.child(u_wrap)->findPin("a", 0)});
+	EXPECT_FALSE(flattenKeepsInner(d, t, ref));
 }
 
 // Second barrier, net keeps its name

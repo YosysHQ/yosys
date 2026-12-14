@@ -30,7 +30,7 @@ struct TrackedRef {
 	Netlist::PinList loads = {};          // behind a gone Pin, or an Instance now a wire or constant
 	std::vector<PortCut> port_cuts = {};  // each old port of an Instance
 	Netlist::NetList nets = {};
-	bool keeps_reach = false; // for a -through scope pin
+	bool keeps_reach = false; // see keepFeedthroughsBelow
 };
 
 // checkpoint -> passes -> new view -> resolve

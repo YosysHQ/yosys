@@ -312,8 +312,6 @@ void detail::CheckpointWriter::protectNet(const Netlist::Net *net, uint32_t ref_
 
 void detail::CheckpointWriter::keepReach(const Netlist::Net *net)
 {
-	if (net == nullptr)
-		return;
 	for (const Netlist::Net *connected : detail::connectedNets(net)) {
 		if (!connected->scope->isTop())
 			keepCell(connected->scope);
@@ -321,6 +319,25 @@ void detail::CheckpointWriter::keepReach(const Netlist::Net *net)
 			if (!pin->inst->isLeaf())
 				keepCell(pin->inst);
 		}
+	}
+}
+
+// stock OpenSTA does not walk out of a feedthrough scope below a scope pin
+void detail::CheckpointWriter::keepFeedthroughsBelow(const Netlist::Pin *port)
+{
+	bool has_feedthrough = false;
+	for (const Netlist::Net *net : detail::connectedNets(port->inner)) {
+		if (!detail::isAtOrBelow(net->scope, port->inst) || net->boundary.size() < 2)
+			continue;
+		keepCell(net->scope);
+		has_feedthrough = true;
+	}
+	if (!has_feedthrough)
+		return;
+	// stock reaches the inner net from above, then skips these
+	for (const Netlist::Pin *pin : port->inner->pins) {
+		if (!pin->inst->isLeaf())
+			keepCell(pin->inst);
 	}
 }
 

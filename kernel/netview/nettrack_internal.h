@@ -106,6 +106,7 @@ private:
 	void protectCell(const Netlist::Instance *inst, uint32_t ref_index);
 	void protectNet(const Netlist::Net *net, uint32_t ref_index);
 	void keepReach(const Netlist::Net *net);
+	void keepFeedthroughsBelow(const Netlist::Pin *port);
 	RTLIL::Cell *ensureBarrierAtPin(const Netlist::Pin *pin, uint32_t ref_index);
 	RTLIL::Cell *createBarrierCell(RTLIL::Module *module, RTLIL::SigBit bit, bool cut_on_a);
 	const NetView &view_;

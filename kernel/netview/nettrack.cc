@@ -116,6 +116,10 @@ void detail::CheckpointWriter::write(uint32_t ref_index, const TrackedRef &ref)
 	for (const Netlist::Instance *inst : ref.instances) {
 		log_assert(!inst->isTop());
 		protectCell(inst, ref_index);
+		if (ref.keeps_reach && !inst->isLeaf()) {
+			for (const Netlist::Pin *port : inst->pins)
+				keepFeedthroughsBelow(port);
+		}
 		Anchor anchor = {
 			.role = Anchor::Role::Cell,
 			.ref_index = ref_index,
@@ -177,12 +181,10 @@ void detail::CheckpointWriter::anchorPin(const Netlist::Pin *pin, uint32_t ref_i
 		addAnchor(wire, anchor);
 		return;
 	}
-	if (!inst->isLeaf())
+	if (!inst->isLeaf()) {
 		keepCell(inst);
-	// flatten would change its paths
-	if (!inst->isLeaf() && keeps_reach) {
-		keepReach(pin->net);
-		keepReach(pin->inner);
+		if (keeps_reach)
+			keepFeedthroughsBelow(pin);
 	}
 	bool cut = cutPin(pin, ref_index);
 	if (cut && !inst->isLeaf())
