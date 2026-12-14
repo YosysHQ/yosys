@@ -94,8 +94,6 @@ libffi, Tcl and zlib; will be used if available but are optional. Graphviz and
 Xdot are used by the `show` command to display schematics. GTKWave provides
 ``vcd2fst``, which is used by the `sim` command for ``.vcd`` file support.
 
-.. TODO:: mac instructions for ``vcd2fst``?
-
 Installing all prerequisites:
 
 .. tab:: Ubuntu 22.04
@@ -183,6 +181,16 @@ Installing all prerequisites:
       The ``config-msys2-64`` target uses the ``mingw-w64-x86_64-`` prefixed
       compiler in order to allow compiled exe files to be run without an MSYS2
       shell.
+
+For platforms where GTKWave is unavailable, we also provide the option of
+locally building just the ``vcd2fst`` tool:
+
+.. code:: console
+
+   cd misc/vcd2fst
+   ./download.sh
+   cmake -B build -DCMAKE_BUILD_TYPE=Release
+   cmake --build build --target install
 
 Build configuration
 ^^^^^^^^^^^^^^^^^^^
