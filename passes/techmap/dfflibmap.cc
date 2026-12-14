@@ -219,9 +219,9 @@ struct FfType {
 
 // how good a candidate cell is, in decreasing order of importance
 struct CellRank {
+	double area = 0;
 	bool inv = false; // the cell only drives the inverted output, so it needs an output inverter
 	int pins = 0;
-	double area = 0;
 
 	auto operator<=>(const CellRank &other) const = default;
 
