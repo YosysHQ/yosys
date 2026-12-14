@@ -99,7 +99,12 @@
         "Python3_EXECUTABLE": "${sourceDir}/.venv/bin/python",
         "YOSYS_INSTALL_PYTHON": "ON",
         "YOSYS_INSTALL_PYTHON_SITEDIR": "${sourceDir}/build-hypothesis/python",
-        "CMAKE_INSTALL_PREFIX": "${sourceDir}/build-hypothesis/install"
+        "CMAKE_INSTALL_PREFIX": "${sourceDir}/build-hypothesis/install",
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_C_FLAGS": "-fsanitize=fuzzer-no-link",
+        "CMAKE_CXX_FLAGS": "-fsanitize=fuzzer-no-link",
+        "CMAKE_PROJECT_INCLUDE": "${sourceDir}/hypothesis/cmake/fuzz.cmake"
       }
     }
   ],

@@ -3,9 +3,8 @@ name = "yosys-hypothesis"
 version = "0.0.0"
 requires-python = ">=3.14"
 dependencies = [
-    "amaranth>=0.5.10",
+    "atheris>=3.1.0",
     "hypothesis>=6.170.14",
-    "pyosys",
 ]
 
 [dependency-groups]
@@ -25,4 +24,5 @@ line-length = 120
 extend-select = ["I"]
 
 [tool.pyrefly]
-python-interpreter-path = "../../.venv/bin/python"
+python-interpreter-path = "../.venv/bin/python"
+search-path = [".", "../build-hypothesis/python"]

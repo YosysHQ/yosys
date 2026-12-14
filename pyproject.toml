@@ -24,4 +24,4 @@ ignore = [
 indent-style = "tab"
 
 [tool.uv.workspace]
-members = ["tests/hypothesis"]
+members = ["hypothesis"]
