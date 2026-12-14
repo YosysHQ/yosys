@@ -157,18 +157,13 @@ struct OptMuxtreeWorker
 			bit2info[idx].seen_non_mux = true;
 	}
 
-	void see_non_mux_cell(Cell* cell) {
-		for (auto &it : cell->connections()) {
-			for (int idx : sig2bits(it.second))
+	void mark_non_mux_use(const SigSpec &sig) {
+		for (auto bit : sig) {
+			if (!bit.is_wire())
+				continue;
+			int idx = bit2num.at(assign_map(bit), -1);
+			if (idx >= 0)
 				bit2info[idx].seen_non_mux = true;
-		}
-	}
-
-	void see_non_mux_wires() {
-		for (auto wire : module->wires()) {
-			if (wire->port_output || wire->get_bool_attribute(ID::keep))
-				for (int idx : sig2bits(RTLIL::SigSpec(wire)))
-					bit2info[idx].seen_non_mux = true;
 		}
 	}
 
@@ -243,18 +238,21 @@ struct OptMuxtreeWorker
 		log("  Creating internal representation of mux trees.\n");
 
 		for (auto cell : module->cells())
-		{
 			if (cell->type.in(ID($mux), ID($pmux)))
 				track_mux(cell);
-			else
-				see_non_mux_cell(cell);
-		}
-		see_non_mux_wires();
 
 		if (mux2info.empty()) {
 			log("  No muxes found in this module.\n");
 			return;
 		}
+
+		for (auto cell : module->cells())
+			if (!cell->type.in(ID($mux), ID($pmux)))
+				for (const auto &conn : cell->connections())
+					mark_non_mux_use(conn.second);
+		for (auto wire : module->wires())
+			if (wire->port_output || wire->get_bool_attribute(ID::keep))
+				mark_non_mux_use(wire);
 
 		fixup_input_muxes();
 
