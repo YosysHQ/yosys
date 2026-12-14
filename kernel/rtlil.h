@@ -772,7 +772,7 @@ struct RTLIL::SigSpecConstIterator
 
 	inline const RTLIL::SigBit &operator*();
 	inline bool operator!=(const RTLIL::SigSpecConstIterator &other) const { return index != other.index; }
-	inline bool operator==(const RTLIL::SigSpecIterator &other) const { return index == other.index; }
+	inline bool operator==(const RTLIL::SigSpecConstIterator &other) const { return index == other.index; }
 	inline void operator++() { index++; }
 };
 
