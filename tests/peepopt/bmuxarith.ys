@@ -1,0 +1,24 @@
+read_verilog <<EOF
+module bmuxarith(input [31:0] data, input [4:0] index, input signed [1:0] signed_index, output [3:0] added, subtracted, reversed, multiplied);
+	wire [4:0] sum = index + 5'd5;
+	wire [2:0] difference = index[2:0] - 3'd3;
+	wire [2:0] reverse_difference = 3'sd1 - signed_index;
+	wire [2:0] product = 3'd3 * index[2:0];
+
+	assign added = data[{sum[2:0], 2'b00} +: 4];
+	assign subtracted = data[{difference, 2'b00} +: 4];
+	assign reversed = data[{reverse_difference, 2'b00} +: 4];
+	assign multiplied = data[{product, 2'b00} +: 4];
+endmodule
+EOF
+
+proc
+opt_expr
+opt_clean
+
+equiv_opt -assert -undef peepopt
+design -load postopt
+opt_clean
+select -assert-count 3 t:$bmux r:S_WIDTH=3 %i
+select -assert-count 1 t:$bmux r:S_WIDTH=2 %i
+select -assert-none t:$add t:$sub t:$mul t:$shiftx

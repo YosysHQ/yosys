@@ -69,6 +69,9 @@ yosys_pass(opt_ffinv
 yosys_pass(pmux2shiftx
 	pmux2shiftx.cc
 )
+yosys_pass(pmux2bmux
+	pmux2bmux.cc
+)
 yosys_pass(muxpack
 	muxpack.cc
 )
@@ -83,6 +86,7 @@ yosys_pass(peepopt
 	peepopt_shiftmul_left.h
 	peepopt_shiftadd.h
 	peepopt_shiftpow2.h
+	peepopt_bmux.h
 	peepopt_muldiv.h
 	peepopt_muldiv_c.h
 	peepopt_formal_clockgateff.h
