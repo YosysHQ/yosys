@@ -4,6 +4,8 @@
 # whether the host interpreter has the necessary dependencies first, and if it
 # does not, fall back to using `uv`.
 
+set(pyosys_requirements ${YOSYS_CMAKE_SOURCE_DIR}/pyosys/requirements.txt)
+
 foreach (strategy virtualenv host uv fail)
 	if (strategy STREQUAL "virtualenv")
 		if (NOT DEFINED ENV{VIRTUAL_ENV})
@@ -13,7 +15,7 @@ foreach (strategy virtualenv host uv fail)
 	elseif (strategy STREQUAL "host")
 		set(PyosysEnv_PYTHON ${Python3_EXECUTABLE})
 	elseif (strategy STREQUAL "uv")
-		set(PyosysEnv_PYTHON uv run --no-project --with pybind11>3,<4 --with cxxheaderparser>=1.4 python)
+		set(PyosysEnv_PYTHON uv run --no-project --with-requirements ${pyosys_requirements} python)
 	else()
 		set(PyosysEnv_PYTHON)
 		break()
@@ -44,4 +46,5 @@ endforeach()
 
 find_package_handle_standard_args(PyosysEnv
   REQUIRED_VARS PyosysEnv_PYTHON pybind11_INCLUDE_DIR
+  REASON_FAILURE_MESSAGE "Install 'uv', or install the Python packages listed in ${pyosys_requirements} for ${Python3_EXECUTABLE} or in an active virtualenv."
 )

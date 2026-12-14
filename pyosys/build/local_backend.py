@@ -202,6 +202,10 @@ def prepare_metadata_for_build_wheel(metadata_directory, config_settings=None):
 	return f"{DIST_NAME}.dist-info"
 
 
+def get_requires_for_build_wheel(config_settings=None):
+	return pathlib.Path("pyosys/requirements.txt").read_text().splitlines()
+
+
 def build_wheel(wheel_dir, config_settings=None, metadata_directory=None):
 	wheel_filename = f"{DIST_NAME}-{COMPAT_TAG}.whl"
 

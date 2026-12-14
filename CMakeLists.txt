@@ -295,7 +295,7 @@ if (YOSYS_WITH_PYTHON)
 	find_package(PyosysEnv REQUIRED)
 	set_package_properties(PyosysEnv PROPERTIES
 		DESCRIPTION "Pyosys wrapper generator environment"
-		PURPOSE "Either 'uv' or 'pybind11>3,<4 cxxheaderparser'"
+		PURPOSE "Generating Python bindings"
 	)
 endif()
 
