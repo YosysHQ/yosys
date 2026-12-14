@@ -170,7 +170,7 @@ struct Categories {
 		}
 		return c;
 	}
-	constexpr std::optional<Category> lookup(const std::string &property) const {
+	constexpr std::optional<Category> lookup(std::string_view property) const {
 		if (property == "empty") {
 			return empty;
 		} else
