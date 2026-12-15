@@ -7,9 +7,7 @@ module top (input clk);
 		init <= 1;
 		cntr <= cntr + 1;
 		if (init) begin
-`ifdef FAIL
-		  assert (cntr != cntr_t'($sampled(cntr) + 1));
-`else
+`ifdef ERROR // $sampled unsupported  in immediate assertions
 		  assert (cntr == cntr_t'($sampled(cntr) + 1));
 `endif
 	  end

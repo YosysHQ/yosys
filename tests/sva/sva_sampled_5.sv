@@ -4,14 +4,10 @@ module top (input clk);
 	
     cntr_t cntr = 3;
 
-`ifdef FAIL
-	assert property (@(posedge clk ) 0 == 1);
-`endif
-
 	always_ff @(posedge clk) begin
 	  init <= 1;
 	  cntr <= cntr + 1;
-`ifndef FAIL
+`ifdef ERROR // $sampled unsupported in immediate assertions
 	  if (!init) begin
 		  assert ($sampled(cntr) == 3);
 		  assert ($sampled(cntr) == cntr);
@@ -30,5 +26,10 @@ module top (input clk);
 	  end
 `endif
 	end
-
+	// special cases where verific creates a OPER_SVA_SAMPLED with input wire
+	// size being not equal to output wire size due to constant paddings
+	assert property (@(posedge clk) (cntr_t'(cntr + 1) == $sampled(cntr + 1)));
+	// special cases where verific creates a OPER_SVA_SAMPLED where some
+	// output bits are not connected to anything
+	assert property (@(posedge clk) (cntr_t'(cntr + 1) == cntr + cntr_t'($sampled(1))));
 endmodule

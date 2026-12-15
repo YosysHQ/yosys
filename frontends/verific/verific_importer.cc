@@ -1318,9 +1318,12 @@ struct BfsRange {
 				log_assert(pr->GetInst() == next);
 				if (filter(pr)) {
 					auto n = pr->GetNet();
-					log_assert(!n->IsMultipleDriven());
-					if (n && n->Driver() != nullptr) {
-						todo.push_back(n->Driver());
+					SetIter si;
+					PortRef* pr2;
+					FOREACH_PORTREF_OF_NET(n, si, pr2) {
+						if (pr2 != pr && pr2->GetInst()) {
+							todo.push_back(pr2->GetInst());
+						}
 					}
 				}
 			}
@@ -2134,66 +2137,50 @@ void VerificImporter::import_netlist(RTLIL::Design *design, Netlist *nl, std::ma
 		}
 
 		{
-			auto find_sampled_clock = [&]() -> std::optional<VerificClocking> {
-				Net* clock = nullptr;
-				for (auto x : iter_bfs(*inst,
-							[](auto pr) { return pr->GetPort()->IsInput() || pr->GetPort()->IsInout(); })) {
-					auto c = x->GetClock();
-					if (c) {
-						log_assert(!clock || c == clock);
-						clock = c;
-						break;
-					}
-				}
-				if (clock)
-					return {VerificClocking(this, clock)};
-				else
-					return {};
-			};
-			auto addSampledDff = [&](std::optional<VerificClocking>& clocking, auto in_, auto out_) {
-				if (out_ == nullptr) {
-					/* output bit is not connnected to anything */
-					return;
-				}
-				auto in = net_map_at(in_);
-				auto out = net_map_at(out_);
 
-				if (clocking) {
-					if (in.wire->attributes.count(ID::init)) {
-						out.wire->attributes[ID::init] = in.wire->attributes[ID::init];
-						log_assert(out.wire->attributes[ID::init].empty()
-								|| in.wire->attributes[ID::init] == out.wire->attributes[ID::init]);
+
+			auto sampled_inst = [&](int width, auto net_in, auto net_out)
+			{
+				bool in_concurrent_assertion = false;
+                for (auto i : iter_bfs(*inst, [](auto pr) { return pr->GetPort()->IsOutput() || pr->GetPort()->IsInout(); })) {
+					if (i->Type() == PRIM_SVA_IMMEDIATE_ASSERT)
+			           log_error("%s$sampled in immediate assertions is not supported.\n", announce_src_location(inst));
+					if (i->Type() == PRIM_SVA_ASSERT)
+						in_concurrent_assertion = true;
+				}
+				log_assert(in_concurrent_assertion);
+
+
+				for (int i = 0; i < width; i++) {
+					auto net_o = net_out(i);
+					auto net_i = net_in(i);
+					if (net_o != nullptr) {
+						log_assert(net_i);
+						module->connect(net_map_at(net_o), net_map_at(net_i));
 					}
-					clocking->addDff(new_verific_id(inst, "$sampled"), in, out);
-				} else {
-					/* constant-valued expression $sampled is redundant */
-					module->connect(out, in);
 				}
 			};
 
 			if (inst->Type() == PRIM_SVA_SAMPLED)
 			{
-				auto clocking = find_sampled_clock();
-
-				addSampledDff(clocking, inst->GetInput1(), inst->GetOutput());
+				sampled_inst(1, 
+						[&](auto) { return inst->GetInput1(); } ,
+						[&](auto) { return inst->GetOutput(); } );
 
 				if (!mode_keep)
 					continue;
 			}
-
 
 			if (inst->Type() == OPER_SVA_SAMPLED)
 			{
-				auto clocking = find_sampled_clock();
-
-				log_assert(inst->Input1Size() == inst->OutputSize());
-				for (unsigned i  = 0; i < inst->Input1Size(); i++) {
-					addSampledDff(clocking, inst->GetInput1Bit(i), inst->GetOutputBit(i));
-				}
+				sampled_inst(inst->Input1Size(),
+						[&](auto i) { return inst->GetInput1Bit(i); } ,
+						[&](auto i) { return inst->GetOutputBit(i); } );
 
 				if (!mode_keep)
 					continue;
 			}
+
 		}
 #endif
 

@@ -1,14 +1,13 @@
 module top (input clk);
 	reg [3:0] cyc = 0;
-	reg rst_n = 0, ack = 0;
+	reg ack = 0;
 	always @(posedge clk) begin
-		if (cyc != 15) cyc <= cyc + 1;
-		rst_n <= rst_n | (cyc == 3);
+		cyc <= cyc + 1;
 	end
-	always @(posedge clk) if (!rst_n) ack <= 0; else ack <= 1;
+	always @(posedge clk) if (cyc == 3) ack <= 1; else ack <= 0;
 `ifdef FAIL
-  assert property (@(posedge clk) 0);
+	assert property (@(posedge clk) 0);
 `else
-	assert property (@(posedge clk) disable iff ($sampled(!rst_n)) 1'b1 |=> ack);
+	assert property (@(posedge clk) disable iff ($sampled(cyc) != 3) 1'b1 |=> ack);
 `endif
 endmodule
