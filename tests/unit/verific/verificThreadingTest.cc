@@ -77,7 +77,7 @@ TEST(VerificThreadingTest, HierarchyOnOtherDesign)
 	const std::string filename = make_temp_file(get_base_tmpdir() + "/yosys_verific_XXXXXX.sv");
 	std::ofstream(filename) << design_source;
 
-	// When we load Verific design first, but then do 
+	// When we load Verific design first, but then do
 	// hierarchy on other design, that is not coming
 	// from Verific but some other source
 	RTLIL::Design pending;
