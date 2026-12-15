@@ -24,12 +24,12 @@
 USING_YOSYS_NAMESPACE
 PRIVATE_NAMESPACE_BEGIN
 
-void run_fixed(XilinxSrlFixed &pm, const XilinxSrlFixed::Match &st)
+void add_fixed_shreg(XilinxSrlFixed &pm, const vector<Cell*> &chain)
 {
-	log("Found fixed chain of length %d (%s):\n", GetSize(pm.longest_chain), st.first->type.unescape());
+	log("Found fixed chain of length %d (%s):\n", GetSize(chain), chain.front()->type.unescape());
 
 	SigSpec initval;
-	for (auto cell : pm.longest_chain) {
+	for (auto cell : chain) {
 		log_debug("    %s\n", cell);
 		if (cell->type.in(ID($_DFF_N_), ID($_DFF_P_), ID($_DFFE_NN_), ID($_DFFE_NP_), ID($_DFFE_PN_), ID($_DFFE_PP_))) {
 			SigBit Q = cell->getPort(ID::Q);
@@ -53,13 +53,13 @@ void run_fixed(XilinxSrlFixed &pm, const XilinxSrlFixed::Match &st)
 		pm.autoremove(cell);
 	}
 
-	auto first_cell = pm.longest_chain.back();
-	auto last_cell = pm.longest_chain.front();
+	auto first_cell = chain.back();
+	auto last_cell = chain.front();
 	Cell *c = pm.module->addCell(NEW_ID, ID($__XILINX_SHREG_));
 	pm.module->swap_names(c, first_cell);
 
 	if (first_cell->type.in(ID($_DFF_N_), ID($_DFF_P_), ID($_DFFE_NN_), ID($_DFFE_NP_), ID($_DFFE_PN_), ID($_DFFE_PP_), ID(FDRE), ID(FDRE_1))) {
-		c->setParam(ID::DEPTH, GetSize(pm.longest_chain));
+		c->setParam(ID::DEPTH, GetSize(chain));
 		c->setParam(ID::INIT, initval.as_const());
 		if (first_cell->type.in(ID($_DFF_P_), ID($_DFFE_PN_), ID($_DFFE_PP_)))
 			c->setParam(ID(CLKPOL), 1);
@@ -83,7 +83,7 @@ void run_fixed(XilinxSrlFixed &pm, const XilinxSrlFixed::Match &st)
 		c->setPort(ID::C, first_cell->getPort(ID::C));
 		c->setPort(ID::D, first_cell->getPort(ID::D));
 		c->setPort(ID::Q, last_cell->getPort(ID::Q));
-		c->setPort(ID::L, GetSize(pm.longest_chain)-1);
+		c->setPort(ID::L, GetSize(chain)-1);
 		if (first_cell->type.in(ID($_DFF_N_), ID($_DFF_P_)))
 			c->setPort(ID::E, State::S1);
 		else if (first_cell->type.in(ID($_DFFE_NN_), ID($_DFFE_NP_), ID($_DFFE_PN_), ID($_DFFE_PP_)))
@@ -97,6 +97,67 @@ void run_fixed(XilinxSrlFixed &pm, const XilinxSrlFixed::Match &st)
 		log_abort();
 
 	log("    -> %s (%s)\n", c, c->type.unescape());
+}
+
+void run_fixed(XilinxSrlFixed &pm, const XilinxSrlFixed::Match &st)
+{
+	if (pm.port(st.first, ID::R, State::S0).is_fully_zero()) {
+		add_fixed_shreg(pm, pm.longest_chain);
+		return;
+	}
+	if (GetSize(pm.longest_chain) <= std::max(pm.minlen, 1))
+		return;
+	for (auto cell : pm.longest_chain)
+		if (pm.param(cell, ID::INIT, State::S0).as_bool())
+			return;
+	// an FDRE_1 is an FDRE with an inverted clock
+	bool clk_inverted = st.first->type == ID::FDRE_1 || pm.param(st.first, ID::IS_C_INVERTED, State::S0).as_bool();
+	SigSpec group_key = {pm.port(st.first, ID::C), pm.port(st.first, ID::CE), pm.port(st.first, ID::R)};
+	group_key.append(clk_inverted);
+	pm.reset_groups[group_key].push_back(pm.longest_chain);
+}
+
+void add_reset_group(XilinxSrlFixed &pm, const vector<vector<Cell*>> &chains)
+{
+	int ff_count = 0, max_len = 0;
+	pool<int> lens;
+	for (auto &chain : chains) {
+		ff_count += GetSize(chain);
+		max_len = std::max(max_len, GetSize(chain));
+		lens.insert(GetSize(chain));
+	}
+	// a slice has 2 ffs per lut
+	int saved_ff_count = ff_count - GetSize(chains) - (max_len - 1);
+	int added_lut_count = GetSize(chains) + GetSize(lens);
+	if (saved_ff_count < 2 * added_lut_count)
+		return;
+
+	Cell *proto_cell = chains.front().front();
+	SigBit reset = pm.port(proto_cell, ID::R);
+	log("Found %d fixed chains with reset %s:\n", GetSize(chains), log_signal(reset));
+
+	// valid[k] is 1 after k shifts since reset
+	SigSpec valid = State::S1;
+	valid.append(pm.module->addWire(NEW_ID, max_len - 1));
+	for (int k = 1; k < max_len; k++) {
+		Cell *valid_ff = pm.module->addCell(NEW_ID, proto_cell);
+		valid_ff->attributes.clear();
+		valid_ff->setParam(ID::INIT, State::S0);
+		valid_ff->setPort(ID::D, valid[k-1]);
+		valid_ff->setPort(ID::Q, valid[k]);
+	}
+
+	dict<int, SigBit> last_reset_by_len;
+	for (int len : lens) {
+		last_reset_by_len[len] = pm.module->addWire(NEW_ID);
+		SigSpec lut_in = {valid[len-1], reset};
+		// R | ~valid
+		pm.module->addLut(NEW_ID, lut_in, last_reset_by_len[len], Const(0b1011, 4));
+	}
+	for (auto &chain : chains) {
+		chain.front()->setPort(ID::R, last_reset_by_len.at(GetSize(chain)));
+		add_fixed_shreg(pm, {chain.begin() + 1, chain.end()});
+	}
 }
 
 void run_variable(XilinxSrlVariable &pm, const XilinxSrlVariable::Match &st)
@@ -189,7 +250,7 @@ struct XilinxSrlPass : public Pass {
 		log("and word-level: $dff, $dffe) as well as Xilinx flops (FDRE, FDRE_1) into a\n");
 		log("$__XILINX_SHREG cell. Chains must be of the same cell type, clock, clock\n");
 		log("polarity, enable, and enable polarity (where relevant).\n");
-		log("Flops with resets cannot be mapped to Xilinx devices and will not be inferred.\n");
+		log("Flops with resets are only inferred for FDRE/FDRE_1 chains with a sync reset.\n");
 		log("\n");
 		log("    -minlen N\n");
 		log("        min length of shift register (default = 3)\n");
@@ -241,8 +302,11 @@ struct XilinxSrlPass : public Pass {
 			srl_fixed.minlen = minlen;
 			srl_variable.minlen = minlen;
 
-			if (fixed)
+			if (fixed) {
 				srl_fixed.run(run_fixed);
+				for (auto &[key, chains] : srl_fixed.reset_groups)
+					add_reset_group(srl_fixed, chains);
+			}
 			if (variable)
 				srl_variable.run(run_variable);
 		}
