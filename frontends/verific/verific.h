@@ -62,6 +62,20 @@ extern int verific_sva_fsm_limit;
 
 extern std::string verific_error_msg;
 
+struct Libsets {
+	// copy of the default Libset that only differs by not evaluating Verilog `initial` constructs
+	static Verific::Libset *dsv;
+	// default libset
+	static Verific::Libset *dflt;
+	static Verific::Libset const* default_sampled_context(Verific::Libset const*) { return Libsets::dsv; }
+#define DSV_CONTEXT(Type, GetX)  static Type const* default_sampled_context(Type const* x) { return default_sampled_context(x->Owner())->GetX(x->Name(), true); }
+	DSV_CONTEXT(Verific::Library, GetLibrary)
+	DSV_CONTEXT(Verific::Cell, GetCell)
+	DSV_CONTEXT(Verific::Netlist, GetNetlist)
+	DSV_CONTEXT(Verific::Net, GetNet)
+#undef DSV_CONTEXT
+};
+
 std::string get_full_netlist_name(Verific::Netlist *nl);
 void save_blackbox_msg_state();
 void restore_blackbox_msg_state();

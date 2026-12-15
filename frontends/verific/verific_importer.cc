@@ -1350,6 +1350,7 @@ void VerificImporter::recurse_mem_dimensions(RTLIL::Module *module, RTLIL::Memor
 	}
 }
 
+
 void VerificImporter::import_netlist(RTLIL::Design *design, Netlist *nl, std::map<std::string,Netlist*> &nl_todo, bool norename)
 {
 	std::string netlist_name = nl->GetAtt(" \\top") || is_blackbox(nl) ? nl->CellBaseName() : nl->Owner()->Name();
@@ -1523,6 +1524,7 @@ void VerificImporter::import_netlist(RTLIL::Design *design, Netlist *nl, std::ma
 	module->fixup_ports();
 
 	dict<Net*, char> init_nets;
+	dict<Net*, char> dsv_nets;  // <- default sampled value
 	pool<Net*> anyconst_nets, anyseq_nets;
 	pool<Net*> allconst_nets, allseq_nets;
 	any_all_nets.clear();
@@ -1600,6 +1602,9 @@ void VerificImporter::import_netlist(RTLIL::Design *design, Netlist *nl, std::ma
 
 		if (net->GetInitialValue())
 			init_nets[net] = net->GetInitialValue();
+
+		if (Libsets::default_sampled_context(net)->GetInitialValue())
+			dsv_nets[net] = Libsets::default_sampled_context(net)->GetInitialValue();
 
 		const char *rand_const_attr = net->GetAttValue(" rand_const");
 		const char *rand_attr = net->GetAttValue(" rand");
@@ -1686,6 +1691,8 @@ void VerificImporter::import_netlist(RTLIL::Design *design, Netlist *nl, std::ma
 			if (netbus->Size() == 1)
 				wire->set_bool_attribute(ID::single_bit_vector);
 
+			auto netbus_initval = [this,&netbus,&wire](auto& init_nets, auto attr){
+
 			RTLIL::Const initval = Const(State::Sx, GetSize(wire));
 			bool initval_valid = false;
 
@@ -1694,13 +1701,14 @@ void VerificImporter::import_netlist(RTLIL::Design *design, Netlist *nl, std::ma
 				if (netbus->ElementAtIndex(i))
 				{
 					int bitidx = wire->upto ? (wire->width - 1 - (i - wire->start_offset)) : (i - wire->start_offset);
-					net = netbus->ElementAtIndex(i);
+					auto net = netbus->ElementAtIndex(i);
 					RTLIL::SigBit bit(wire, bitidx);
 
 					if (init_nets.count(net)) {
-						if (init_nets.at(net) == '0')
+                        auto c = init_nets.at(net);
+						if (c == '0')
 							initval.set(bitidx, State::S0);
-						if (init_nets.at(net) == '1')
+						if (c == '1')
 							initval.set(bitidx, State::S1);
 						initval_valid = true;
 						init_nets.erase(net);
@@ -1716,8 +1724,12 @@ void VerificImporter::import_netlist(RTLIL::Design *design, Netlist *nl, std::ma
 					break;
 			}
 
-			if (initval_valid)
-				wire->attributes[ID::init] = initval;
+			if (initval_valid) {
+				wire->attributes[attr] = initval;
+			}
+			};
+			netbus_initval(init_nets, ID::init);
+			netbus_initval(dsv_nets , ID::default_sampled_value);
 		}
 		else
 		{
@@ -1765,25 +1777,30 @@ void VerificImporter::import_netlist(RTLIL::Design *design, Netlist *nl, std::ma
 			module->connect(allseq_sig, module->Allseq(new_verific_id(netbus), GetSize(allseq_sig)));
 	}
 
-	for (auto it : init_nets)
+
+	auto set_init_val_attr = [this](auto& init_nets, auto attr){
+	for (auto [net, init_char] : init_nets)
 	{
 		Const initval;
-		SigBit bit = net_map_at(it.first);
+		SigBit bit = net_map_at(net);
 		log_assert(bit.wire);
 
-		if (bit.wire->attributes.count(ID::init))
-			initval = bit.wire->attributes.at(ID::init);
+		if (bit.wire->attributes.count(attr))
+			initval = bit.wire->attributes.at(attr);
 
 		if (GetSize(initval) < GetSize(bit.wire))
 			initval.resize(GetSize(bit.wire), State::Sx);
 
-		if (it.second == '0')
+		if (init_char == '0')
 			initval.set(bit.offset, State::S0);
-		if (it.second == '1')
+		if (init_char == '1')
 			initval.set(bit.offset, State::S1);
 
-		bit.wire->attributes[ID::init] = initval;
+		bit.wire->attributes[attr] = initval;
 	}
+	};
+	set_init_val_attr(init_nets, ID::init);
+	set_init_val_attr( dsv_nets, ID::default_sampled_value);
 
 	for (auto net : anyconst_nets)
 		module->connect(net_map_at(net), module->Anyconst(new_verific_id(net)));
@@ -1798,6 +1815,7 @@ void VerificImporter::import_netlist(RTLIL::Design *design, Netlist *nl, std::ma
 	pool<Instance*> sva_triggers;
 	pool<RTLIL::Cell*> past_ffs;
 #endif
+
 
 	FOREACH_INSTANCE_OF_NETLIST(nl, mi, inst)
 	{

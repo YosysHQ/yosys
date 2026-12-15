@@ -264,11 +264,28 @@ void restore_blackbox_msg_state()
 #endif
 }
 
+Libset* Libsets::dsv = nullptr;
+Libset* Libsets::dflt = nullptr;
+template<class F>
+auto elaborate_twice(F f) {
+	if (Libsets::dsv == nullptr) {
+		Libsets::dsv = Libset::Global();
+		Libsets::dflt = Libsets::dsv->Copy();
+	}
+	Libset::SetGlobal(Libsets::dsv);
+	RuntimeFlags::SetVar("veri_ignore_initial_constructs", 1);
+	f();
+	Libset::SetGlobal(Libsets::dflt);
+	RuntimeFlags::SetVar("veri_ignore_initial_constructs", 0);
+	return f();
+}
+
+
 void import_all(const char* work, std::map<std::string,Netlist*> *nl_todo, Map *parameters, bool show_message, std::string ppfile YS_MAYBE_UNUSED)
 {
 #ifdef YOSYSHQ_VERIFIC_EXTENSIONS
 	save_blackbox_msg_state();
-	VerificExtensions::ElaborateAndRewrite(work, parameters);
+	elaborate_twice([&]() { return VerificExtensions::ElaborateAndRewrite(work, parameters); });
 	verific_error_msg.clear();
 	restore_blackbox_msg_state();
 #endif
@@ -291,7 +308,7 @@ void import_all(const char* work, std::map<std::string,Netlist*> *nl_todo, Map *
 #ifdef VERIFIC_HIER_TREE_SUPPORT
 	if (show_message)
 		log("Running hier_tree::ElaborateAll().\n");
-	Array *netlists = hier_tree::ElaborateAll(&veri_libs, &vhdl_libs, parameters);
+	Array *netlists = elaborate_twice([&]() { return hier_tree::ElaborateAll(&veri_libs, &vhdl_libs, parameters); });
 	Netlist *nl;
 	int i;
 
@@ -304,12 +321,12 @@ void import_all(const char* work, std::map<std::string,Netlist*> *nl_todo, Map *
 #ifdef VERIFIC_SYSTEMVERILOG_SUPPORT
 	if (show_message)
 		log("Running veri_file::ElaborateAll().\n");
-	veri_file::ElaborateAll(work);
+	elaborate_twice([&]() { return veri_file::ElaborateAll(work); });
 #endif
 #ifdef VERIFIC_VHDL_SUPPORT
 	if (show_message)
 		log("Running vhdl_file::ElaborateAll().\n");
-	vhdl_file::ElaborateAll(work);
+	elaborate_twice([&]() { return vhdl_file::ElaborateAll(work); });
 #endif
 	MapIter mi ;
 	Verific::Cell *c ;
@@ -403,7 +420,7 @@ std::set<std::string> import_tops(const char* work, std::map<std::string,Netlist
 #ifdef YOSYSHQ_VERIFIC_EXTENSIONS
 		if (static_elaborate) {
 			save_blackbox_msg_state();
-			VerificExtensions::ElaborateAndRewrite(work, &veri_modules, &vhdl_units, parameters);
+			elaborate_twice([&](){ VerificExtensions::ElaborateAndRewrite(work, &veri_modules, &vhdl_units, parameters); });
 			verific_error_msg.clear();
 			restore_blackbox_msg_state();
 #endif
@@ -434,20 +451,20 @@ std::set<std::string> import_tops(const char* work, std::map<std::string,Netlist
 #ifdef VERIFIC_HIER_TREE_SUPPORT
 		if (show_message)
 			log("Running hier_tree::Elaborate().\n");
-		netlists = hier_tree::Elaborate(&veri_modules, &vhdl_units, parameters);
+		netlists = elaborate_twice([&]() { return hier_tree::Elaborate(&veri_modules, &vhdl_units, parameters); });
 #else
 #if defined(VERIFIC_SYSTEMVERILOG_SUPPORT) && !defined(VERIFIC_VHDL_SUPPORT)
 		if (show_message)
 			log("Running veri_file::ElaborateMultipleTop().\n");
 		// SystemVerilog support only
-		netlists = veri_file::ElaborateMultipleTop(&veri_modules, parameters);
+		netlists = elaborate_twice([&]{ return veri_file::ElaborateMultipleTop(&veri_modules, parameters); });
 #elif defined(VERIFIC_VHDL_SUPPORT) && !defined(VERIFIC_SYSTEMVERILOG_SUPPORT)
 		if (show_message)
 			log("Running vhdl_file::Elaborate().\n");
 		// VHDL support	only
 		netlists = new Array(top_mod_names.size());
 		for (auto &name : top_mod_names) {
-			vhdl_file::Elaborate(name.c_str(), work, 0, parameters);
+			elaborate_twice([&]() { return vhdl_file::Elaborate(name.c_str(), work, 0, parameters); });
 			netlists->InsertLast(Netlist::PresentDesign());
 		}
 #elif defined(VERIFIC_SYSTEMVERILOG_SUPPORT) && defined(VERIFIC_VHDL_SUPPORT)
@@ -455,14 +472,14 @@ std::set<std::string> import_tops(const char* work, std::map<std::string,Netlist
 		if (veri_modules.Size()>0) {
 			if (show_message)
 				log("Running veri_file::ElaborateMultipleTop().\n");
-			netlists = veri_file::ElaborateMultipleTop(&veri_modules, parameters);
+			netlists = elaborate_twice([&](){ return veri_file::ElaborateMultipleTop(&veri_modules, parameters);  });
 		} else
 			netlists = new Array(1);
 		if (vhdl_units.Size()>0) {
 			if (show_message)
 				log("Running vhdl_file::Elaborate().\n");
 			for (auto &name : top_mod_names) {
-				vhdl_file::Elaborate(name.c_str(), work, 0, parameters);
+				elaborate_twice([&]() { return vhdl_file::Elaborate(name.c_str(), work, 0, parameters); });
 				netlists->InsertLast(Netlist::PresentDesign());
 			}
 		}
@@ -510,6 +527,7 @@ static void set_global_flags()
 	RuntimeFlags::SetVar("veri_extract_multiport_rams", 1);
 	RuntimeFlags::SetVar("veri_allow_any_ram_in_loop", 1);
 	RuntimeFlags::SetVar("veri_replace_const_exprs", 1);
+	RuntimeFlags::SetVar("veri_propagate_initial_values", 0);
 #endif
 #ifdef VERIFIC_VHDL_SUPPORT
 	RuntimeFlags::SetVar("vhdl_extract_dualport_rams", 0);
