@@ -1,0 +1,53 @@
+read_rtlil << EOT
+module \top
+  wire input 1 \a
+  wire output 2 \long_a
+  wire output 3 \long_b
+  wire output 4 \medium
+  wire output 5 \short
+
+  wire \l1
+  wire \l2
+  wire \m1
+
+  cell $_NOT_ \long_1
+    connect \A \a
+    connect \Y \l1
+  end
+  cell $_NOT_ \long_2
+    connect \A \l1
+    connect \Y \l2
+  end
+  cell $_NOT_ \long_a
+    connect \A \l2
+    connect \Y \long_a
+  end
+  cell $_NOT_ \long_b
+    connect \A \l2
+    connect \Y \long_b
+  end
+
+  cell $_NOT_ \medium_1
+    connect \A \a
+    connect \Y \m1
+  end
+  cell $_NOT_ \medium_2
+    connect \A \m1
+    connect \Y \medium
+  end
+
+  cell $_NOT_ \short_1
+    connect \A \a
+    connect \Y \short
+  end
+end
+EOT
+
+logger -expect log "Topological path 1 in top \(length=3\):" 2
+logger -expect log "Topological path 2 in top \(length=3\):" 2
+logger -expect log "Topological path 3 in top \(length=2\):" 1
+
+ltp -top 3
+ltp -max 2
+
+logger -check-expected

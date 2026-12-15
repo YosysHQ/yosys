@@ -1,4 +1,4 @@
-/*
+﻿/*
  *  yosys -- Yosys Open SYnthesis Suite
  *
  *  Copyright (C) 2012  Claire Xenia Wolf <claire@yosyshq.com>
@@ -16,7 +16,7 @@
  *  OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
  *
  */
-
+#include <algorithm>
 #include "kernel/yosys.h"
 #include "kernel/celltypes.h"
 #include "kernel/sigtools.h"
@@ -125,49 +125,96 @@ struct LtpWorker
 		}
 	}
 
-	void selectpath(RTLIL::Selection &sel)
-	{
-		if (maxlvl < 0)
-			return;
+	void selectpath(SigBit bit, RTLIL::Selection &sel)
+{
+    if (get<0>(bits.at(bit)) < 0)
+        return;
 
-		SigBit bit = maxbit;
-		while (true) {
-			if (!bit.wire)
-				break;
+    while (true) {
+        if (!bit.wire)
+            break;
 
-			sel.select(module, bit.wire);
+        sel.select(module, bit.wire);
 
-			auto &bitinfo = bits.at(bit);
-			Cell *via = get<2>(bitinfo);
-			if(!via)
-				break;
-			sel.select(module, via);
+        auto &bitinfo = bits.at(bit);
+        Cell *via = get<2>(bitinfo);
 
-			bit = get<1>(bitinfo);
-		}
-	}
+        if (!via)
+            break;
 
-	void run(bool selectMode, RTLIL::Selection &sel)
-	{
-		for (auto &it : bits)
-			if (get<0>(it.second) < 0)
-				runner(it.first, 0, State::Sx, nullptr);
+        sel.select(module, via);
+        bit = get<1>(bitinfo);
+    }
+}
+	void run(bool selectMode, RTLIL::Selection &sel, int topN)
+{
+    for (auto &it : bits)
+        if (get<0>(it.second) < 0)
+            runner(it.first, 0, State::Sx, nullptr);
 
-		if (selectMode) {
-			log("\n");
-			log("Longest topological path in %s is length %d.\n", module, maxlvl);
-			selectpath(sel);
-		} else {
-			log("\n");
-			log("Longest topological path in %s (length=%d):\n", module, maxlvl);
+    // Collect all sink bits.
+    std::vector<SigBit> sinks;
 
-			if (maxlvl >= 0)
-				printpath(maxbit);
+    for (auto &it : bits)
+        if (!bit2bits.count(it.first))
+            sinks.push_back(it.first);
 
-			if (bit2ff.count(maxbit))
-				log("%5s: %s (via %s)\n", "ff", log_signal(get<0>(bit2ff.at(maxbit))), get<1>(bit2ff.at(maxbit)));
-		}
-	}
+    // Sort by arrival level, deepest first.
+    std::stable_sort(sinks.begin(), sinks.end(),
+        [this](SigBit a, SigBit b) {
+            return get<0>(bits.at(a)) > get<0>(bits.at(b));
+        });
+
+    if (sinks.size() > size_t(topN))
+        sinks.resize(topN);
+
+    if (sinks.empty()) {
+        log("\n");
+        log("Longest topological path in %s (length=-1).\n", module);
+        return;
+    }
+
+    if (selectMode) {
+        log("\n");
+
+        if (topN == 1)
+            log("Longest topological path in %s is length %d.\n",
+                module, maxlvl);
+        else
+            log("Top %d topological paths in %s:\n",
+                int(sinks.size()), module);
+
+        for (size_t i = 0; i < sinks.size(); i++) {
+            SigBit bit = sinks[i];
+
+            if (topN > 1)
+                log("Path %d (length=%d).\n",
+                    int(i + 1), get<0>(bits.at(bit)));
+
+            selectpath(bit, sel);
+        }
+    } else {
+        for (size_t i = 0; i < sinks.size(); i++) {
+            SigBit bit = sinks[i];
+
+            log("\n");
+
+            if (topN == 1)
+                log("Longest topological path in %s (length=%d):\n",
+                    module, get<0>(bits.at(bit)));
+            else
+                log("Topological path %d in %s (length=%d):\n",
+                    int(i + 1), module, get<0>(bits.at(bit)));
+
+            printpath(bit);
+
+            if (bit2ff.count(bit))
+                log("%5s: %s (via %s)\n", "ff",
+                    log_signal(get<0>(bit2ff.at(bit))),
+                    get<1>(bit2ff.at(bit)));
+        }
+    }
+
 };
 
 struct LtpPass : public Pass {
@@ -192,26 +239,39 @@ struct LtpPass : public Pass {
 		log("    -select\n");
 		log("        select the path elements instead of printing\n");
 		log("\n");
+		log("    -top N\n");
+        log("        print the N longest topological paths\n");
+        log("\n");
 	}
 	void execute(std::vector<std::string> args, RTLIL::Design *design) override
 	{
 		bool noff = false;
 		bool selectMode = false;
+		int topN = 1;
 
 		log_header(design, "Executing LTP pass (find longest path).\n");
 
-		size_t argidx;
-		for (argidx = 1; argidx < args.size(); argidx++) {
-			if (args[argidx] == "-noff") {
-				noff = true;
-				continue;
-			}
-			if (args[argidx] == "-select") {
-				selectMode = true;
-				continue;
-			}
-			break;
-		}
+		 size_t argidx;
+		 for (argidx = 1; argidx < args.size(); argidx++) {
+			 if (args[argidx] == "-noff") {
+				 noff = true;
+				 continue;
+			 }
+			 if (args[argidx] == "-select") {
+				 selectMode = true;
+				 continue;
+			 }
+			 if (args[argidx] == "-top" || args[argidx] == "-max") {
+				 if (argidx + 1 >= args.size())
+					 log_cmd_error("Missing argument for -top.\n");
+				 topN = atoi(args[++argidx].c_str());
+				 if (topN < 1)
+					 log_cmd_error("Argument for -top must be positive.\n");
+				 continue;
+			 }
+			 break;
+		 }
+
 		int origSelectPos = design->selection_stack.size() - 1;
 		extra_args(args, argidx, design);
 
@@ -223,7 +283,7 @@ struct LtpPass : public Pass {
 				continue;
 
 			LtpWorker worker(module, noff);
-			worker.run(selectMode, newSelection);
+			worker.run(selectMode, newSelection, topN);
 		}
 
 		if (selectMode) {
