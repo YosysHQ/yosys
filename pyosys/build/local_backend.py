@@ -98,6 +98,7 @@ def compile_pyosys(cmake_options=None, parallel=None):
 				"-DYOSYS_INSTALL_LIBRARY:BOOL=OFF",
 				"-DYOSYS_INSTALL_PYTHON:BOOL=ON",
 				"-DYOSYS_BUILD_PYTHON_ONLY:BOOL=ON",
+				"-DSTUBGEN:BOOL=ON",
 				# Tcl interpreter not very useful when only building libyosys
 				"-DYOSYS_WITHOUT_TCL:BOOL=ON",
 				"-DYOSYS_USE_BUNDLED_LIBS:BOOL=ON",
@@ -113,6 +114,7 @@ def compile_pyosys(cmake_options=None, parallel=None):
 				build_dir,
 				"-t",
 				"pyosys",
+				"pyosys_stubs",
 				f"-j{parallel}",
 			]
 		)
