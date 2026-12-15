@@ -19,7 +19,7 @@ endmodule
 EOT
 proc
 equiv_opt -assert onehot
-onehot
+design -load postopt
 # 11 is const 0, 00 is an inv of mid, 10 is mid[1]
 select -assert-count 0 t:$eq
 design -reset
@@ -52,7 +52,7 @@ endmodule
 EOT
 proc
 equiv_opt -assert onehot
-onehot
+design -load postopt
 # 2 $eq for creation of pmux
 select -assert-count 2 t:$eq
 design -reset
@@ -81,7 +81,7 @@ endmodule
 EOT
 proc
 equiv_opt -assert onehot
-onehot
+design -load postopt
 # 010 is mid[1], 110 is const 0 
 select -assert-count 0 t:$eq
 design -reset
