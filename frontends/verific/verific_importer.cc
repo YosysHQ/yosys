@@ -2151,7 +2151,7 @@ void VerificImporter::import_netlist(RTLIL::Design *design, Netlist *nl, std::ma
 				log_assert(in_concurrent_assertion);
 
 
-				for (int i = 0; i < width; i++) {
+				for (unsigned i = 0; i < width; i++) {
 					auto net_o = net_out(i);
 					auto net_i = net_in(i);
 					if (net_o != nullptr) {
