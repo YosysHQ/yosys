@@ -386,7 +386,8 @@ public:
 
 	void report_unexpected_error();
 
-	void add_experimental_ignore(std::string name) { experimental_ignored.insert(name); }
+	bool add_experimental_ignore(std::string name) { return experimental_ignored.insert(name).second; }
+	void remove_experimental_ignore(const std::string &name) { experimental_ignored.erase(name); }
 	void add_warn(std::string pattern);
 	void add_nowarn(std::string pattern);
 	void add_werror(std::string pattern);
@@ -537,6 +538,18 @@ inline void log_experimental(const std::string &str)
 {
 	logger().add_experimental(str);
 }
+
+class ExperimentalIgnoreGuard
+{
+	std::string name;
+	bool added;
+
+public:
+	ExperimentalIgnoreGuard(std::string name);
+	~ExperimentalIgnoreGuard();
+	ExperimentalIgnoreGuard(const ExperimentalIgnoreGuard &) = delete;
+	ExperimentalIgnoreGuard &operator=(const ExperimentalIgnoreGuard &) = delete;
+};
 
 inline void log_deprecated(const std::string &feature, const std::string &earliest_removal = "")
 {
