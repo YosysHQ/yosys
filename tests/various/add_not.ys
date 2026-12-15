@@ -1,8 +1,5 @@
-read_verilog -formal <<EOT
-module top(input clk, input a, input b, input en);
-    reg r;
-    always @(posedge clk)
-        r <= a;
+read_verilog -formal -noblackbox <<EOT
+module top(input clk, input a, input b, input \~c , input en);
 endmodule
 EOT
 
@@ -18,10 +15,13 @@ select -assert-none t:$not
 # Negated assert/assume
 add -assert ~a
 add -assume ~b -if ~en
-select -assert-count 2 t:$assert
+add -assert ~\~c
+select -assert-count 3 t:$assert
 select -assert-count 2 t:$assume
-select -assert-count 3 t:$not
+select -assert-count 4 t:$not
 
-# The $assert cells' cone contains 1 $not cell, and the $assume cells' contain 2 (one for each input)
-select -assert-count 1 t:$assert %ci* t:$not %i
+# The $assert cells' cone contains 2 $not cells
+select -assert-count 2 t:$assert %ci* t:$not %i
+# The $assume cells' contain 2 (one for each input)
 select -assert-count 2 t:$assume %ci* t:$not %i
+

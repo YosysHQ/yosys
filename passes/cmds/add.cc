@@ -38,14 +38,15 @@ static void add_formal(RTLIL::Module *module, const std::string &celltype, const
 		bool negated = name.size() > 0 && name[0] == '~';
 		return std::make_pair(negated ? name.substr(1) : name, negated);
 	};
-	auto [net_name, flag_negate]	 = parse_signal_net_name(name);
-	auto [net_enable_name, flag_enable_negate]	 = parse_signal_net_name(enable_name);
+	auto [net_name, flag_negate] = parse_signal_net_name(name);
+	auto [net_enable_name, flag_enable_negate] = parse_signal_net_name(enable_name);
 	std::string escaped_name = RTLIL::escape_id(net_name);
 	std::string escaped_enable_name = (net_enable_name != "") ? RTLIL::escape_id(net_enable_name) : "";
 	RTLIL::Wire *wire = module->wire(escaped_name);
 
 	if (wire == nullptr) {
-		log_error("Could not find wire with name \"%s\".\n", name);
+		log_error("Could not find wire with name \"%s\"%s.\n",
+			net_name, flag_negate ? " for negating" : "");
 	}
 	else {
 		RTLIL::Cell *formal_cell = module->addCell(NEW_ID, "$" + celltype);
