@@ -18,6 +18,7 @@ yosys_frontend(slang
     lib/src/async_pattern.cc
     lib/src/async_pattern.h
     lib/src/builder.cc
+    lib/src/calculate.cc
     lib/src/diag.cc
     lib/src/diag.h
     lib/src/initialization.cc
