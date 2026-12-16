@@ -1027,10 +1027,10 @@ struct BtorWorker
 				int nid_input = next_nid++;
 				if (is_init) {
 					btorf("%d state %d\n", nid_input, sid);
-					ywmap_state(sig);
+					ywmap_state(SigSpec());
 				} else {
 					btorf("%d input %d\n", nid_input, sid);
-					ywmap_input(sig);
+					ywmap_input(SigSpec());
 				}
 
 				int nid_masked_input;

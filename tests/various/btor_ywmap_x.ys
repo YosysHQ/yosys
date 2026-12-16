@@ -1,0 +1,33 @@
+
+
+! mkdir -p temp
+
+read_verilog <<EOT
+module top(input [1:0] sel, output [1:0] v);
+    assign v = (sel == 2'd1) ? 2'bxx : 2'b01;
+endmodule
+EOT
+
+prep -top top
+write_btor -ywmap temp/btor_ywmap_x_logic.ywmap temp/btor_ywmap_x_logic.btor
+
+! test -s temp/btor_ywmap_x_logic.btor
+
+! python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); assert m["inputs"] == [[{"path": ["\\sel"], "width": 2, "offset": 0}], None]; assert m["states"] == []' temp/btor_ywmap_x_logic.ywmap
+
+
+design -reset
+
+read_verilog <<EOT
+module top(input clk, output reg [3:0] r);
+    initial r = 4'b00xx;
+    always @(posedge clk) r <= r;
+endmodule
+EOT
+
+prep -top top
+write_btor -ywmap temp/btor_ywmap_x_init.ywmap temp/btor_ywmap_x_init.btor
+
+! test -s temp/btor_ywmap_x_init.btor
+
+! python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); assert m["inputs"] == [[{"path": ["\\clk"], "width": 1, "offset": 0}]]; assert m["states"] == [None, [{"path": ["\\r"], "width": 4, "offset": 0}]]' temp/btor_ywmap_x_init.ywmap
