@@ -1713,11 +1713,12 @@ endmodule
 
 // --------------------------------------------------------
 //* ver 2
-//* title Priority-encoded multiplexer
+//* title Parallel one-hot multiplexer
 //* group mux
 //* tags x-output
 //- Selects between 'slices' of B where each slice corresponds to a single bit
-//- of S. Outputs A when all bits of S are low.
+//- of S. Outputs A when all bits of S are low. Outputs 'x' when more than one
+//- bit of S is high.
 //-
 module \$pmux (A, B, S, Y);
 

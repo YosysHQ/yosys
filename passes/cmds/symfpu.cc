@@ -679,7 +679,7 @@ struct SymFpuConvertPass : public Pass {
 		content_root->usage("symfpu_convert <insize> <outsize> [-rm <RM>]");
 		content_root->paragraph(
 			"Generates netlist for converting given input size to given output size. "
-			"Generated module has one input `i`, and three outputs, `o_if`, `o_fi`, and `o_ff`, "
+			"Generated module has one input 'i', and three outputs, 'o_if', 'o_fi', and 'o_ff', "
 			"performing int -> float, float -> int, and float -> float conversions respectively. "
 		);
 
