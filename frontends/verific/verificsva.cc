@@ -2041,8 +2041,7 @@ public:
 			log_lines(output.str());
 
 		// generate $property cell
-		// TODO derive name from check_name?
-		auto *property_cell = module->addCell(module->twines().add(NEW_ID), ID($property));
+		auto *property_cell = module->addCell(TwineSpec::Suffix{check_name, "_property"}, ID::$property);
 		property_cell->setParam(ID::DATA, output.str());
 
 		property_cell->setParam(ID::A_WIDTH, inputs.size());
@@ -2242,7 +2241,6 @@ private:
 	{
 		auto [inst, type] = get_net_driver(net);
 
-		// TODO figure out how to recognise named sequence blocks
 		using namespace property_ir;
 		switch (type) {
 			case PRIM_SVA_AT:
@@ -2348,7 +2346,6 @@ private:
 	{
 		auto [inst, type] = get_net_driver(net);
 
-		// TODO figure out how to recognise named property blocks
 		using namespace property_ir;
 		switch (type) {
 			case PRIM_SVA_AT:
@@ -2371,8 +2368,6 @@ private:
 					// TODO check legality?
 					return clk_prop_clocked(clock_expr, parse_property(inner_net));
 				}
-
-				// TODO check matching clock?
 
 				// pop clock to :enable
 				if (enable_cond.has_value())
