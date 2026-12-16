@@ -99,6 +99,17 @@ void run_fixed(XilinxSrlFixed &pm, const XilinxSrlFixed::Match &st)
 	log("    -> %s (%s)\n", c, c->type.unescape());
 }
 
+void detach_bmux_lane(Cell *bmux, int lane)
+{
+	SigSpec A = bmux->getPort(ID::A);
+	SigSpec Y = bmux->getPort(ID::Y);
+	for (int i = lane; i < GetSize(A); i += GetSize(Y))
+		A[i] = State::Sx;
+	Y[lane] = bmux->module->addWire(NEW_ID);
+	bmux->setPort(ID::A, A);
+	bmux->setPort(ID::Y, Y);
+}
+
 void run_variable(XilinxSrlVariable &pm, const XilinxSrlVariable::Match &st)
 {
 	log("Found variable chain of length %d (%s):\n", GetSize(pm.chain), st.first->type.unescape());
@@ -112,17 +123,15 @@ void run_variable(XilinxSrlVariable &pm, const XilinxSrlVariable::Match &st)
 			SigBit Q = cell->getPort(ID::Q)[slice];
 			log_assert(Q.wire);
 			auto it = Q.wire->attributes.find(ID::init);
-			if (it != Q.wire->attributes.end()) {
+			// keep init, the flops can stay alive
+			if (it != Q.wire->attributes.end())
 				initval.append(it->second[Q.offset]);
-				it->second.set(Q.offset, State::Sx);
-			}
 			else
 				initval.append(State::Sx);
 		}
 		else
 			log_abort();
 	}
-	pm.autoremove(st.shiftx);
 
 	auto first_cell = pm.chain.back().first;
 	auto first_slice = pm.chain.back().second;
@@ -160,8 +169,8 @@ void run_variable(XilinxSrlVariable &pm, const XilinxSrlVariable::Match &st)
 		else
 			log_abort();
 		c->setPort(ID::D, first_cell->getPort(ID::D)[first_slice]);
-		c->setPort(ID::Q, st.shiftx->getPort(ID::Y));
-		c->setPort(ID::L, st.shiftx->getPort(ID::B));
+		c->setPort(ID::Q, st.shiftx->getPort(ID::Y)[st.lane]);
+		c->setPort(ID::L, st.shiftx->getPort(st.shiftx->type == ID($bmux) ? ID::S : ID::B));
 		if (first_cell->type.in(ID($_DFF_N_), ID($_DFF_P_), ID($dff)))
 			c->setPort(ID::E, State::S1);
 		else if (first_cell->type.in(ID($_DFFE_NN_), ID($_DFFE_NP_), ID($_DFFE_PN_), ID($_DFFE_PP_)))
@@ -173,6 +182,11 @@ void run_variable(XilinxSrlVariable &pm, const XilinxSrlVariable::Match &st)
 	}
 	else
 		log_abort();
+
+	if (st.stride == 1)
+		pm.autoremove(st.shiftx);
+	else
+		detach_bmux_lane(st.shiftx, st.lane);
 
 	log("    -> %s (%s)\n", c, c->type.unescape());
 }
@@ -199,7 +213,7 @@ struct XilinxSrlPass : public Pass {
 		log("\n");
 		log("    -variable\n");
 		log("        infer variable-length shift registers (i.e. fixed-length shifts where\n");
-		log("        each element also fans-out to a $shiftx cell).\n");
+		log("        each element also fans-out to a $shiftx or $bmux cell).\n");
 		log("\n");
 	}
 
