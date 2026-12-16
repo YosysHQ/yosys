@@ -215,7 +215,11 @@ struct ID {
 
 template<size_t Raw> inline constexpr IdString constid = ID::static_ref(Raw);
 
-#define ID(id) (YOSYS_NAMESPACE_PREFIX constid<YOSYS_NAMESPACE_PREFIX ID::lookup(#id).raw()>)
+#ifdef YOSYS_STRINGIFY_ID
+#define ID(id) (YOSYS_NAMESPACE_PREFIX ID::lookup(#id))
+#else
+#define ID(id) (YOSYS_NAMESPACE_PREFIX ID::id)
+#endif
 
 // TwineSpec is the object that lives in the TwinePool,
 // while IdString points to a TwineSpec and carries publicity information

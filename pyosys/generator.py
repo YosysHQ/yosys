@@ -409,7 +409,7 @@ class PyosysWrapperGenerator:
 		cxx_std = os.getenv("CXX_STD", "c++20")
 		return ParserOptions(
 			preprocessor=make_gcc_preprocessor(
-				defines=["_YOSYS_", "YOSYS_ENABLE_PYTHON"],
+				defines=["_YOSYS_", "YOSYS_ENABLE_PYTHON", "YOSYS_STRINGIFY_ID"],
 				gcc_args=[*compiler, f"-std={cxx_std}", "-fsyntax-only"],
 				include_paths=[
 					str(__yosys_root__),
