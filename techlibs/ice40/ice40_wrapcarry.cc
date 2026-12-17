@@ -18,6 +18,7 @@
  */
 
 #include "kernel/yosys.h"
+#include "kernel/attributes/import_export.h"
 #include "techlibs/ice40/ice40_wrapcarry.h"
 
 USING_YOSYS_NAMESPACE
@@ -55,12 +56,13 @@ void create_ice40_wrapcarry(Ice40Wrapcarry &pm, const Ice40Wrapcarry::Match &st)
 	cell->setParam(ID::LUT, st.lut->getParam(ID(LUT_INIT)));
 
 	TwinePool &twines = cell->twines();
-	for (const auto &a : st.carry->attributes)
-		cell->attributes[twines.add(stringf("\\SB_CARRY.%s", twines.str(a.first)))] = a.second;
-	for (const auto &a : st.lut->attributes)
-		cell->attributes[twines.add(stringf("\\SB_LUT4.%s", twines.str(a.first)))] = a.second;
-	cell->attributes[twines.add("\\SB_LUT4.name")] = Const(st.lut->name.str());
-	if (st.carry->get_bool_attribute(ID::keep) || st.lut->get_bool_attribute(ID::keep))
+	for (auto &entry : export_attributes(st.carry))
+		import_attribute(cell, twines.add(stringf("\\SB_CARRY.%s", twines.str(entry.name))), entry.value);
+	for (auto &entry : export_attributes(st.lut))
+		import_attribute(cell, twines.add(stringf("\\SB_LUT4.%s", twines.str(entry.name))), entry.value);
+	cell->attributes.set_src(st.carry->attributes.has_src() ? st.carry->attributes.get_src() : st.lut->attributes.get_src());
+	import_attribute(cell, twines.add("\\SB_LUT4.name"), Const(st.lut->name.str()));
+	if (st.carry->attributes.get_bool(ID::keep) || st.lut->attributes.get_bool(ID::keep))
 		cell->attributes[ID::keep] = true;
 
 	pm.autoremove(st.carry);

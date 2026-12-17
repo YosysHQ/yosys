@@ -18,6 +18,7 @@
  */
 
 #include "simplemap.h"
+#include "kernel/attributes/transfer.h"
 #include "kernel/sigtools.h"
 #include "kernel/ff.h"
 #include <stdlib.h>
@@ -398,10 +399,11 @@ void simplemap_sop(RTLIL::Module *module, RTLIL::Cell *cell)
 			}
 		}
 
-		products.append(GetSize(in) > 0 ? module->Eq(NEW_ID, in, pat) : State::S1);
+		products.append(GetSize(in) > 0 ? module->Eq(NEW_ID, in, pat, false, cell->attributes.get_src()) : State::S1);
 	}
 
-	module->connect(cell->getPort(ID::Y), module->ReduceOr(NEW_ID, products));
+	RTLIL::Cell *reduce_cell = module->addReduceOr(NEW_ID, products, cell->getPort(ID::Y));
+	slice_attributes(reduce_cell, cell, {0});
 }
 
 void simplemap_slice(RTLIL::Module *module, RTLIL::Cell *cell)

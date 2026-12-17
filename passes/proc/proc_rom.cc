@@ -151,7 +151,9 @@ struct RomWorker
 		}
 
 		// Ok, let's do it.
-		SigSpec rdata = module->addWire(NEW_ID, GetSize(lhs));
+		RTLIL::Wire *rdata_wire = module->addWire(NEW_ID, GetSize(lhs));
+		rdata_wire->attributes.set_src(sw->attributes.get_src());
+		SigSpec rdata = rdata_wire;
 		Mem mem(module, NEW_ID, GetSize(lhs), 0, 1 << abits);
 		mem.attributes = sw->attributes;
 
