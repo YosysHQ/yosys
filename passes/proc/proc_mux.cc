@@ -543,7 +543,8 @@ RTLIL::SigSpec signal_to_mux_tree(MuxTreeContext ctx)
 			}
 		}
 		if (auto *mux = mux_gen_ctx.last_mux_cell) {
-			mux->set_strpool_attribute(ID::src, case_sources);
+			if (!case_sources.empty())
+				mux->attributes.set_src(src_pool(ctx.mod).merge(std::span<const SrcRef>{case_sources}));
 			log_assert(mux->getPort(ID::Y).is_wire());
 			copy_specialized_attributes(mux->getPort(ID::Y).as_wire(), mux);
 		}
