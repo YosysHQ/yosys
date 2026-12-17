@@ -40,7 +40,7 @@ struct MemoryMapWorker
 	SigMap sigmap;
 	FfInitVals initvals;
 
-	std::map<std::pair<RTLIL::SigSpec, RTLIL::SigSpec>, RTLIL::SigBit> decoder_cache;
+	std::map<std::pair<RTLIL::SigSpec, RTLIL::SigSpec>, RTLIL::Cell*> decoder_cache;
 
 	SrcRef mem_src;
 
@@ -91,20 +91,30 @@ struct MemoryMapWorker
 		std::pair<RTLIL::SigSpec, RTLIL::SigSpec> key(addr_sig, addr_val);
 		log_assert(GetSize(addr_sig) == GetSize(addr_val));
 
-		if (decoder_cache.count(key) == 0) {
-			if (GetSize(addr_sig) < 2) {
-				decoder_cache[key] = module->Eq(NEW_ID, addr_sig, addr_val);
-			} else {
-				int split_at = GetSize(addr_sig) / 2;
-				RTLIL::SigBit left_eq = addr_decode(addr_sig.extract(0, split_at), addr_val.extract(0, split_at));
-				RTLIL::SigBit right_eq = addr_decode(addr_sig.extract(split_at, GetSize(addr_sig) - split_at), addr_val.extract(split_at, GetSize(addr_val) - split_at));
-				decoder_cache[key] = module->And(NEW_ID, left_eq, right_eq);
+		RTLIL::Cell *&cell = decoder_cache[key];
+		SrcRef merged = cell == nullptr ? mem_src : src_pool(module).merge(cell->attributes.get_src(), mem_src);
+		if (cell != nullptr && merged == cell->attributes.get_src())
+			return cell->getPort(ID::Y).as_wire();
+
+		if (GetSize(addr_sig) < 2) {
+			if (cell == nullptr) {
+				RTLIL::Wire *y = module->addWire(NEW_ID);
+				cell = module->addEq(NEW_ID, addr_sig, addr_val, y);
+			}
+		} else {
+			int split_at = GetSize(addr_sig) / 2;
+			RTLIL::Wire *left_eq = addr_decode(addr_sig.extract(0, split_at), addr_val.extract(0, split_at));
+			RTLIL::Wire *right_eq = addr_decode(addr_sig.extract(split_at, GetSize(addr_sig) - split_at), addr_val.extract(split_at, GetSize(addr_val) - split_at));
+			if (cell == nullptr) {
+				RTLIL::Wire *y = module->addWire(NEW_ID);
+				cell = module->addAnd(NEW_ID, left_eq, right_eq, y);
 			}
 		}
 
-		RTLIL::SigBit bit = decoder_cache.at(key);
-		log_assert(bit.wire != nullptr && GetSize(bit.wire) == 1);
-		return bit.wire;
+		RTLIL::Wire *y = cell->getPort(ID::Y).as_wire();
+		cell->attributes.set_src(merged);
+		y->attributes.set_src(merged);
+		return y;
 	}
 
 	void handle_memory(Mem &mem)
