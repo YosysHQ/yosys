@@ -36,7 +36,7 @@ Specialized attributes are interned per ``Design`` and stored in
 Access by constant name
 ^^^^^^^^^^^^^^^^^^^^^^^
 
-``at``, ``[]``, ``emplace``, ``erase`` and the ``get_`` and ``set_`` methods of
+``at()``, ``[]``, ``emplace()``, ``erase()`` and the ``get_`` and ``set_`` methods of
 ``AttrObject::attributes`` handle only plain attributes. They take constant
 names, which are checked during compilation:
 
@@ -46,9 +46,9 @@ names, which are checked during compilation:
 
 A name only known at runtime could turn out to be a specialized attribute, so
 passing a runtime-known IdString is deprecated, and asserts that it isn't specialized.
-``has`` is the exception: it takes any name, ``src`` included.
+``has()`` is the exception: it takes any name, ``src`` included.
 
-``count``, ``find``, ``empty``, ``size`` and iteration are legacy and only see
+``count()``, ``find()``, ``empty()``, ``size()`` and iteration are legacy and only see
 plain attributes.
 
 Import and export
@@ -68,7 +68,7 @@ should be constructed with specialized methods, see :ref:`sec:specialized_attrib
    for (auto &[name, value] : export_attributes(cell))
    	write_parameter(name, value);
 
-``import_attributes`` replaces all attributes of an object with a dictionary.
+``import_attributes()`` replaces all attributes of an object with a dictionary.
 
 These functions and the transfer functions find the design through the module
 that owns each object. An object without a ``module`` member, such as a memory
@@ -136,8 +136,8 @@ What the target gets from the source depends on the attribute and operation:
      - not copied
      - copied unless the target has them
 
-``copy_specialized_attributes``, ``absorb_specialized_attributes``, ``slice_specialized_attributes`` and
-``fill_specialized_attributes`` work on specialized attributes only.
+``copy_specialized_attributes()``, ``absorb_specialized_attributes()``, ``slice_specialized_attributes()`` and
+``fill_specialized_attributes()`` work on specialized attributes only.
 
 All of them are declared in ``kernel/attributes/transfer.h``. They re-intern the
 specialized attributes when the two objects belong to different designs.
@@ -158,10 +158,10 @@ stored once no matter how many locations point into it.
 per-``Design`` ``SrcPool``.
 
 A frontend that knows the file, line, and column of a location builds it with
-``SrcPool::file`` and ``SrcPool::location`` and interns one or more such
-locations as a set with ``SrcPool::add``.
+``SrcPool::file()`` and ``SrcPool::location()`` and interns one or more such
+locations as a set with ``SrcPool::add()``.
 
-``SrcPool::add_parsed`` takes a location string in the format of the old ``src``
+``SrcPool::add_parsed()`` takes a location string in the format of the old ``src``
 attribute and splits it. It splits the string on ``|`` into locations, and
 each location at its last ``:`` into the file name and the suffix. A location
 without such a colon becomes a single root twine. As with the old attribute,
@@ -202,15 +202,15 @@ transfer mechanism as documented above. For example:
 
 ``set_src_attribute()``, ``get_src_attribute()``, ``set_strpool_attribute()``
 and ``add_strpool_attribute()`` are gone. To get a location as a string, such as
-for a log message, use ``src_string``:
+for a log message, use ``src_string()``:
 
 .. code-block:: diff
 
    -std::string src = cell->get_src_attribute();
    +std::string src = src_string(cell);
 
-``src_locations`` returns the location twines, in storage order
-rather than the sorted order of ``src_string``:
+``src_locations()`` returns the location twines, in storage order
+rather than the sorted order of ``src_string()``:
 
 .. code-block:: diff
 
@@ -218,7 +218,7 @@ rather than the sorted order of ``src_string``:
    +for (IdString loc : src_locations(cell))
    +	std::string s = cell->twines().str(loc);
 
-To test for a location, use ``has_src``:
+To test for a location, use ``has_src()``:
 
 .. code-block:: diff
 
@@ -233,17 +233,17 @@ The cell-creating ``Module`` helpers take a ``SrcRef`` instead of a string:
    +module->addAnd(NEW_ID, a, b, y, false, cell->attributes.get_src());
 
 ``Module::addCell(name, other)``, ``addMemory(name, other)``,
-``addProcess(name, other)`` and ``Module::clone`` copy the source location
+``addProcess(name, other)`` and ``Module::clone()`` copy the source location
 along with the object, so there is no need to copy it again afterwards.
 ``FfData`` is an ``AttrObject`` like ``Mem``, so it carries the location of a
-flip-flop along with its attributes, and ``FfData::emit`` sets both on the new
+flip-flop along with its attributes, and ``FfData::emit()`` sets both on the new
 cell.
 
 Inside processes, ``SyncAction::attributes``, ``CaseRule::compare_attributes``
 and ``SwitchRule::signal_attributes`` are ``SpecializedAttributes``, which hold
-only specialized attributes, and ``Process::walk_specialized`` visits all of
+only specialized attributes, and ``Process::walk_specialized()`` visits all of
 them. ``CaseRule`` and ``SwitchRule`` know their module, so they
-are constructed with it, and ``clone`` takes the module of the copy:
+are constructed with it, and ``clone()`` takes the module of the copy:
 
 .. code-block:: diff
 
@@ -285,7 +285,7 @@ transfer:
 
 A ``SrcRef`` is valid only in its own ``Design``. ``Module::clone(Design *)`` and
 the transfer functions re-intern source locations into the target design; for a
-bare handle, use ``SrcPool::copy_from``:
+bare handle, use ``SrcPool::copy_from()``:
 
 .. code-block:: cpp
 
@@ -299,10 +299,10 @@ Python helpers
 ``pyosys`` exposes ``SrcRef`` as an opaque handle: ``SrcRef()`` and
 ``SrcRef.Null`` are the null handle, handles compare with ``==`` and can't be
 hashed. ``attributes`` of every object has some of the C++ methods, such as
-``has``, ``get_bool`` and ``get_src()``. ``src_pool()`` on ``Design``, ``Module``,
+``has()``, ``get_bool()`` and ``get_src()``. ``src_pool()`` on ``Design``, ``Module``,
 ``Wire``, ``Memory``, ``Cell``, ``Process``, ``CaseRule`` and ``SwitchRule``
-returns the design's pool. It offers ``add_parsed``, ``merge``, ``str`` and
-``locations``, and ``locations`` returns the locations of a set as a list of
+returns the design's pool. It offers ``add_parsed()``, ``merge()``, ``str()`` and
+``locations()``, and ``locations()`` returns the locations of a set as a list of
 strings. Python has no structured way to build locations yet, so locations are
 set from strings, by attribute name.
 
