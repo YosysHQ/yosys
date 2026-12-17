@@ -1,7 +1,9 @@
 /*_pass.sby
-/*_fail.sby
 /*_pass
+/*_fail.sby
 /*_fail
+/*_error.sby
+/*_error
 /*.ok
 /*.fst
 /vhdlpsl[0-9][0-9]

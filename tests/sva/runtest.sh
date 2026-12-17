@@ -21,10 +21,10 @@ generate_sby() {
 	EOT
 
 	if [ -f $prefix.sv ]; then
-		if [ "$1" = "fail" ]; then
-			echo "read -sv ${prefix}_fail.sv"
-		else
+		if [ "$1" == "pass" ]; then
 			echo "read -sv $prefix.sv"
+		else
+			echo "read -sv ${prefix}_${1}.sv"
 		fi
 	fi
 
@@ -55,20 +55,43 @@ generate_sby() {
 			\`include "$prefix.sv"
 		EOT
 	fi
+
+
+	if [ "$1" = "error" ]; then
+		cat <<- EOT
+
+			[file ${prefix}_error.sv]
+			\`define ERROR
+			\`include "$prefix.sv"
+		EOT
+	fi
+
 }
 
 if [ -f $prefix.ys ]; then
 	set -x
 	${YOSYS} -q -e "Assert .* failed." -s $prefix.ys
 elif [ -f $prefix.sv ]; then
-	generate_sby pass > ${prefix}_pass.sby
-	generate_sby fail > ${prefix}_fail.sby
+	modes="pass"
+	if grep -q '\<FAIL\>' $prefix.sv; then
+		modes="$modes fail"
+	fi
+	if grep -q '\<ERROR\>' $prefix.sv; then
+		modes="$modes error"
+	fi
+
+	for m in $modes
+	do
+		generate_sby $m > ${prefix}_${m}.sby
+	done
 
 	# Check that SBY is up to date enough for this yosys version
 	if ${SBY} --help | grep -q -e '--status'; then
 		set -x
-		${SBY} --yosys ${YOSYS} -f ${prefix}_pass.sby
-		${SBY} --yosys ${YOSYS} -f ${prefix}_fail.sby
+		for m in $modes
+		do
+			${SBY} --yosys ${YOSYS} -f ${prefix}_${m}.sby
+		done
 	else
 		echo "sva test '${prefix}' requires an up to date SBY, skipping"
 	fi

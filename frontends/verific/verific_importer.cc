@@ -23,6 +23,7 @@
 #include "kernel/log.h"
 #include "kernel/utils.h"
 #include "libs/sha1/sha1.h"
+#include <ranges>
 
 #include "frontends/verific/verific.h"
 
@@ -94,9 +95,9 @@ static bool is_blackbox(Netlist *nl)
 	return false;
 }
 
-RTLIL::IdString VerificImporter::new_verific_id(Verific::DesignObj *obj)
+RTLIL::IdString VerificImporter::new_verific_id(Verific::DesignObj *obj, std::string note)
 {
-	std::string s = stringf("$verific$%s", obj->Name());
+	std::string s = stringf("$verific%s$%s", note, obj->Name());
 	if (obj->Linefile())
 		s += stringf("$%s:%d", RTLIL::encode_filename(Verific::LineFile::GetFileName(obj->Linefile())), Verific::LineFile::GetLineNo(obj->Linefile()));
 	s += stringf("$%d", module->twines().next_autoidx());
@@ -1292,6 +1293,85 @@ static std::string sha1_if_contain_spaces(std::string str)
 	return str;
 }
 
+auto iter_port_refs(Instance const& inst) {
+	return std::views::iota((unsigned int)0, inst.NumOfPortRefs())
+		| std::views::transform([&](auto i) { return inst.GetPortRefAt(i); });
+}
+
+
+
+template<class PortFilter>
+struct BfsRange {
+	Instance const& inst;
+	PortFilter filter;
+
+	struct BfsBegin {
+		std::deque<Instance const*> todo;
+		pool<Instance const*> visited;
+		PortFilter filter;
+
+		BfsBegin(Instance const& i) : todo({ &i }) { }
+
+		void push_children(Instance const* next) {
+			visited.insert(next);
+			for (auto pr : iter_port_refs(*next)) {
+				log_assert(pr->GetInst() == next);
+				if (filter(pr)) {
+					auto n = pr->GetNet();
+					SetIter si;
+					PortRef* pr2;
+					FOREACH_PORTREF_OF_NET(n, si, pr2) {
+						if (pr2 != pr && pr2->GetInst()) {
+							todo.push_back(pr2->GetInst());
+						}
+					}
+				}
+			}
+		}
+
+		void operator++() {
+			log_assert(todo.size() != 0);
+			push_children(todo[0]);
+		    todo.pop_front();
+			while (todo.size() != 0) {
+				auto next = todo[0];
+				if (0 != visited.count(next)) {
+					todo.pop_front();
+				} else {
+					break;
+				}
+			}
+		}
+
+		Instance const* operator*() const {
+			log_assert(todo.size() != 0);
+			return todo[0];
+		}
+	};
+
+	struct BfsEnd {
+		friend bool operator!=(BfsBegin const& begin, BfsEnd const&) {
+			return begin.todo.size() != 0;
+		}
+	};
+
+	BfsBegin begin() {
+		return BfsBegin(inst);
+	}
+
+
+	BfsEnd end() { return BfsEnd{}; }
+};
+
+/**
+ * Returns a breadth-first search std::range that traverses all `Instance`s connected to `inst`.
+ * The ports to traverse can be filtered using the predicate `filter`.
+ */
+template<class PortFilter>
+auto iter_bfs(Instance const& inst, PortFilter filter) {
+	return BfsRange<PortFilter> { inst, std::move(filter) };
+}
+
 void VerificImporter::recurse_mem_dimensions(RTLIL::Module *module, RTLIL::Memory *memory, Net *net, const char *&ascii_initdata, int max_bits_in_addr, const RTLIL::SigSpec &prefix, TypeRange *typeRange) {
 	if (typeRange == nullptr)
 		typeRange = net->GetOrigTypeRange();
@@ -2054,6 +2134,53 @@ void VerificImporter::import_netlist(RTLIL::Design *design, Netlist *nl, std::ma
 
 			if (!mode_keep)
 				continue;
+		}
+
+		{
+
+
+			auto sampled_inst = [&](int width, auto net_in, auto net_out)
+			{
+				bool in_concurrent_assertion = false;
+                for (auto i : iter_bfs(*inst, [](auto pr) { return pr->GetPort()->IsOutput() || pr->GetPort()->IsInout(); })) {
+					if (i->Type() == PRIM_SVA_IMMEDIATE_ASSERT)
+			           log_error("%s$sampled in immediate assertions is not supported.\n", announce_src_location(inst));
+					if (i->Type() == PRIM_SVA_ASSERT)
+						in_concurrent_assertion = true;
+				}
+				log_assert(in_concurrent_assertion);
+
+
+				for (int i = 0; i < width; i++) {
+					auto net_o = net_out(i);
+					auto net_i = net_in(i);
+					if (net_o != nullptr) {
+						log_assert(net_i);
+						module->connect(net_map_at(net_o), net_map_at(net_i));
+					}
+				}
+			};
+
+			if (inst->Type() == PRIM_SVA_SAMPLED)
+			{
+				sampled_inst(1, 
+						[&](auto) { return inst->GetInput1(); } ,
+						[&](auto) { return inst->GetOutput(); } );
+
+				if (!mode_keep)
+					continue;
+			}
+
+			if (inst->Type() == OPER_SVA_SAMPLED)
+			{
+				sampled_inst(inst->Input1Size(),
+						[&](auto i) { return inst->GetInput1Bit(i); } ,
+						[&](auto i) { return inst->GetOutputBit(i); } );
+
+				if (!mode_keep)
+					continue;
+			}
+
 		}
 #endif
 
