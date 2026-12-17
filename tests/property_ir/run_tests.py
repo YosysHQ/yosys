@@ -1,3 +1,4 @@
+from collections.abc import Callable
 import shutil
 from pathlib import Path
 
@@ -21,60 +22,39 @@ def load_gate_pir(cell: ys.Cell, mod_dir: Path) -> str:
 
     return gate_pir
 
-def check_full(cell: ys.Cell, mod_dir: Path) -> bool:
-    # extract expected (gold) property
-    gold_pir = cell.get_string_attribute("\\gold_pir")
-    if not gold_pir:
-        return False
+def parse_document_from_sexpr(pir: str) -> IrContainer:
+    document = parse_raw_sexpr(pir)
+    ir_container = IrContainer()
+    parse_document(document, ir_container)
+    return ir_container
 
-    print(f" cell {cell.name} {cell.type} (full)")
+def check_full(gate_pir: str, gold_pir: str) -> tuple[bool, str]:
+    """full IR document comparison"""
+    gold_container = parse_document_from_sexpr(gold_pir)
+    gate_container = parse_document_from_sexpr(gate_pir)
+    return gate_container == gold_container, f"{gate_pir} != {gold_pir}"
 
-    # construct gold IR
-    gold_document = parse_raw_sexpr(gold_pir)
-    gold_container = IrContainer()
-    parse_document(gold_document, gold_container)
+def check_contains(gate_pir: str, gold_pir: str) -> tuple[bool, str]:
+    """raw text comparison that gold is included in gate"""
+    return gold_pir in gate_pir, f"{gate_pir} does not contain {gold_pir}"
 
-    # load dumped gate
-    gate_pir = load_gate_pir(cell, mod_dir)
+def check_not_contains(gate_pir: str, gold_pir: str) -> tuple[bool, str]:
+    """raw text comparison that gold is not included in gate"""
+    return gold_pir not in gate_pir, f"{gate_pir} should not contain {gold_pir}"
 
-    # construct gate IR
-    gate_document = parse_raw_sexpr(gate_pir)
-    gate_container = IrContainer()
-    parse_document(gate_document, gate_container)
+def check_signals(gate_pir: str, gold_pir: str) -> tuple[bool, str]:
+    """parsed IR document checking named signals (inputs)"""
+    gate_container = parse_document_from_sexpr(gate_pir)
+    gate_signals = gate_container.source_nodes.keys()
+    gold_signals = set(gold_pir.split(','))
+    return gate_signals == gold_signals, f"{gate_signals} != {gold_signals}"
 
-    # compare gate & gold
-    assert gate_container == gold_container, f"{gate_pir} != {gold_pir}"
-    return True
-
-def check_contains(cell: ys.Cell, mod_dir: Path) -> bool:
-    # extract expected (gold) property
-    gold_pir = cell.get_string_attribute("\\gold_pir_contains")
-    if not gold_pir:
-        return False
-
-    print(f" cell {cell.name} {cell.type} (contains)")
-
-    # load dumped gate
-    gate_pir = load_gate_pir(cell, mod_dir)
-
-    # check gold appears in gate
-    assert gold_pir in gate_pir, f"{gate_pir} does not contain {gold_pir}"
-    return True
-
-def check_not_contains(cell: ys.Cell, mod_dir: Path) -> bool:
-    # extract expected (gold) property
-    gold_pir = cell.get_string_attribute("\\gold_pir_not_contains")
-    if not gold_pir:
-        return False
-
-    print(f" cell {cell.name} {cell.type} (not contains)")
-
-    # load dumped gate
-    gate_pir = load_gate_pir(cell, mod_dir)
-
-    # check gold does not appear in gate
-    assert gold_pir not in gate_pir, f"{gate_pir} should not contain {gold_pir}"
-    return True
+def check_defs(gate_pir: str, gold_pir: str) -> tuple[bool, str]:
+    """parsed IR document checking named declarations"""
+    gate_container = parse_document_from_sexpr(gate_pir)
+    gate_signals = gate_container.inner_nodes.keys()
+    gold_signals = set(gold_pir.split(','))
+    return gate_signals == gold_signals, f"{gate_signals} != {gold_signals}"
 
 # check each file
 for file in files:
@@ -104,12 +84,40 @@ for file in files:
 
         properties: list[ys.Cell] = []
         for cell in mod.selected_cells():
-            if (check_full(cell, mod_dir)
-                or check_contains(cell, mod_dir)
-                or check_not_contains(cell, mod_dir)
-            ):
-                print("  Passed!")
-                properties.append(cell)
+            for attr in cell.attributes:
+                checker: Callable[[str, str], tuple[bool, str]] | None = None
+                checker_type = ""
+                match str(attr):
+                    case "\\gold_pir":
+                        checker = check_full
+                        checker_type = "full"
+                    case "\\gold_pir_contains":
+                        checker = check_contains
+                        checker_type = "contains"
+                    case "\\gold_pir_not_contains":
+                        checker = check_not_contains
+                        checker_type = "not contains"
+                    case "\\gold_pir_signals":
+                        checker = check_signals
+                        checker_type = "signals"
+                    case "\\gold_pir_defs":
+                        checker = check_defs
+                        checker_type = "defs"
+                    case other:
+                        assert not other.startswith("\\gold_pir"), f"unknown attribute {attr} for {cell.name}"
+                        continue
+
+                gate_pir = load_gate_pir(cell, mod_dir)
+                gold_pir = cell.get_string_attribute(attr)
+
+                print(f" cell {cell.name} {cell.type} ({checker_type})")
+                matches, err_str = checker(gate_pir, gold_pir)
+                if matches:
+                    print("  Passed!")
+                    properties.append(cell)
+                else:
+                    print("  " + err_str)
+                    exit(1)
 
         assert len(properties) == count, f"got {len(properties)} expected {count}"
         print(f" All {count} properties passed!")
