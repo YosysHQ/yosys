@@ -17,6 +17,7 @@
  *
  */
 
+#include "kernel/attributes/transfer.h"
 #include "kernel/ff.h"
 
 USING_YOSYS_NAMESPACE
@@ -357,7 +358,8 @@ FfData FfData::slice(const std::vector<int> &bits) {
 	res.pol_srst = pol_srst;
 	res.pol_clr = pol_clr;
 	res.pol_set = pol_set;
-	res.attributes = attributes;
+	copy_attributes(&res, this);
+	slice_specialized_attributes(&res, this, bits);
 	std::optional<Const::Builder> arst_bits;
 	if (has_arst)
 		arst_bits.emplace(bits.size());
