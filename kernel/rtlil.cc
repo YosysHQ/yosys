@@ -3014,11 +3014,12 @@ void RTLIL::copy_attr_dict(dict<IdString, RTLIL::Const> &dst,
 		dst = src;
 		return;
 	}
-	dst.clear();
+	dict<IdString, RTLIL::Const> translated;
 	for (int i = GetSize(src) - 1; i >= 0; i--) {
 		auto &it = *src.element(i);
-		dst[dst_design->twines().copy_from(src_design->twines(), it.first)] = it.second;
+		translated[dst_design->twines().copy_from(src_design->twines(), it.first)] = it.second;
 	}
+	dst = std::move(translated);
 }
 
 RTLIL::Wire *RTLIL::Module::addWire(RTLIL::IdString name, int width)
@@ -3120,9 +3121,10 @@ RTLIL::Process *RTLIL::Module::addProcess(RTLIL::IdString name, const RTLIL::Pro
 	const RTLIL::Design *src_design = other->module ? other->module->design : nullptr;
 	if (src_design && src_design != design) {
 		walk_process_attr_objects(proc, [&](RTLIL::AttrObject *obj) {
-			dict<IdString, RTLIL::Const> attributes;
-			RTLIL::copy_attr_dict(attributes, obj->attributes, src_design, design);
-			obj->attributes = std::move(attributes);
+			copy_attributes({this, obj}, {other->module, obj});
+		});
+		proc->walk_specialized([&](RTLIL::SpecializedAttributes &attributes) {
+			attributes.set_src(src_pool(design).copy_from(src_pool(src_design), attributes.get_src()));
 		});
 		for (auto *sync : proc->syncs)
 			for (auto &mwa : sync->mem_write_actions)
@@ -5783,7 +5785,8 @@ RTLIL::CaseRule *RTLIL::CaseRule::clone(RTLIL::Module *module) const
 	RTLIL::CaseRule *new_caserule = new RTLIL::CaseRule(module);
 	new_caserule->compare = compare;
 	new_caserule->actions = actions;
-	new_caserule->attributes = attributes;
+	static_cast<RTLIL::AttrObject &>(*new_caserule) = *this;
+	new_caserule->compare_attributes = compare_attributes;
 	for (auto &it : switches)
 		new_caserule->switches.push_back(it->clone(module));
 	return new_caserule;
@@ -5804,7 +5807,8 @@ RTLIL::SwitchRule *RTLIL::SwitchRule::clone(RTLIL::Module *module) const
 {
 	RTLIL::SwitchRule *new_switchrule = new RTLIL::SwitchRule(module);
 	new_switchrule->signal = signal;
-	new_switchrule->attributes = attributes;
+	static_cast<RTLIL::AttrObject &>(*new_switchrule) = *this;
+	new_switchrule->signal_attributes = signal_attributes;
 	for (auto &it : cases)
 		new_switchrule->cases.push_back(it->clone(module));
 	return new_switchrule;
