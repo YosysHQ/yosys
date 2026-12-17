@@ -751,15 +751,6 @@ size_t RTLIL::Design::gc_twines()
 				root(param.first);
 		}
 		for (auto &[_, process] : module->processes) {
-			std::vector<RTLIL::CaseRule*> case_stack{&process->root_case};
-			while (!case_stack.empty()) {
-				RTLIL::CaseRule *cs = case_stack.back();
-				case_stack.pop_back();
-				for (auto *sw : cs->switches) {
-					for (auto *case_ : sw->cases)
-						case_stack.push_back(case_);
-				}
-			}
 			for (auto *sync : process->syncs) {
 				for (auto &mwa : sync->mem_write_actions)
 					root(mwa.memid);
