@@ -99,7 +99,7 @@ struct QlIoffPass : public Pass {
 				std::swap(old_port_output->port_output, new_port_output->port_output);
 				std::swap(old_port_output->upto, new_port_output->upto);
 				std::swap(old_port_output->is_signed, new_port_output->is_signed);
-				std::swap(old_port_output->attributes, new_port_output->attributes);
+				std::swap(static_cast<RTLIL::AttrObject &>(*old_port_output), static_cast<RTLIL::AttrObject &>(*new_port_output));
 
 				// create new output FFs
 				SigSpec sig_o(old_port_output);
@@ -112,7 +112,7 @@ struct QlIoffPass : public Pass {
 						new_cell->setPort(ID::C, ioff_cells[i]->getPort(ID::C));
 						new_cell->setPort(ID::D, ioff_cells[i]->getPort(ID::D));
 						new_cell->setPort(ID::Q, sig_n[i]);
-						new_cell->set_bool_attribute(ID::keep);
+						new_cell->attributes.set_bool(ID::keep);
 					} else {
 						module->connect(sig_n[i], sig_o[i]);
 					}

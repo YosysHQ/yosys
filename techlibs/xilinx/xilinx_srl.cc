@@ -34,10 +34,10 @@ void run_fixed(XilinxSrlFixed &pm, const XilinxSrlFixed::Match &st)
 		if (cell->type.in(ID($_DFF_N_), ID($_DFF_P_), ID($_DFFE_NN_), ID($_DFFE_NP_), ID($_DFFE_PN_), ID($_DFFE_PP_))) {
 			SigBit Q = cell->getPort(ID::Q);
 			log_assert(Q.wire);
-			auto it = Q.wire->attributes.find(ID::init);
-			if (it != Q.wire->attributes.end()) {
-				initval.append(it->second[Q.offset]);
-				it->second.set(Q.offset, State::Sx);
+			if (Q.wire->attributes.has(ID::init)) {
+				Const &init = Q.wire->attributes.at(ID::init);
+				initval.append(init[Q.offset]);
+				init.set(Q.offset, State::Sx);
 			}
 			else
 				initval.append(State::Sx);
@@ -122,10 +122,9 @@ void run_variable(XilinxSrlVariable &pm, const XilinxSrlVariable::Match &st)
 		if (cell->type.in(ID($_DFF_N_), ID($_DFF_P_), ID($_DFFE_NN_), ID($_DFFE_NP_), ID($_DFFE_PN_), ID($_DFFE_PP_), ID($dff), ID($dffe))) {
 			SigBit Q = cell->getPort(ID::Q)[slice];
 			log_assert(Q.wire);
-			auto it = Q.wire->attributes.find(ID::init);
 			// keep init, the flops can stay alive
-			if (it != Q.wire->attributes.end())
-				initval.append(it->second[Q.offset]);
+			if (Q.wire->attributes.has(ID::init))
+				initval.append(Q.wire->attributes.at(ID::init)[Q.offset]);
 			else
 				initval.append(State::Sx);
 		}

@@ -80,8 +80,8 @@ void proc_clean_switch(RTLIL::SwitchRule *sw, RTLIL::CaseRule *parent, bool &did
 			if (max_depth != 0)
 				proc_clean_case(cs, did_something, count, max_depth-1);
 
-		bool is_parallel_case = sw->get_bool_attribute(ID::parallel_case);
-		bool is_full_case = sw->get_bool_attribute(ID::full_case);
+		bool is_parallel_case = sw->attributes.get_bool(ID::parallel_case);
+		bool is_full_case = sw->attributes.get_bool(ID::full_case);
 
 		// Empty case removal.  The rules are:
 		//

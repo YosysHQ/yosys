@@ -215,7 +215,7 @@ struct AddPass : public Pass {
 			log_assert(module != nullptr);
 			if (!design->selected_whole_module(module->name))
 				continue;
-			if (module->get_bool_attribute(ID::blackbox))
+			if (module->attributes.get_bool(ID::blackbox))
 				continue;
 
 			selected_anything = true;

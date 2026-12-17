@@ -363,17 +363,17 @@ prop rm::operator==(rm op) const { return mode == op.mode; }
 void rtlil_traits::precondition(const prop &cond)
 {
 	Cell *cell = symfpu_mod->addAssert(NEW_ID, cond.bit, State::S1);
-	cell->set_bool_attribute(ID(symfpu_pre));
+	cell->attributes.set_bool(ID(symfpu_pre));
 }
 void rtlil_traits::postcondition(const prop &cond)
 {
 	Cell *cell = symfpu_mod->addAssert(NEW_ID, cond.bit, State::S1);
-	cell->set_bool_attribute(ID(symfpu_post));
+	cell->attributes.set_bool(ID(symfpu_post));
 }
 void rtlil_traits::invariant(const prop &cond)
 {
 	Cell *cell = symfpu_mod->addAssert(NEW_ID, cond.bit, State::S1);
-	cell->set_bool_attribute(ID(symfpu_inv));
+	cell->attributes.set_bool(ID(symfpu_inv));
 }
 
 ubv input_ubv(IdString name, int width)

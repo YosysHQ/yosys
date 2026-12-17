@@ -19,6 +19,7 @@
 
 #include "kernel/yosys.h"
 #include "kernel/rtlil.h"
+#include "kernel/attributes/import_export.h"
 
 YOSYS_NAMESPACE_BEGIN
 
@@ -83,16 +84,16 @@ public:
 
 	std::string compare_attributes(const RTLIL::AttrObject *a, const RTLIL::AttrObject *b)
 	{
-		for (const auto &it : a->attributes) {
-			IdString in_b = bridge.a_to_b(it.first);
-			if (b->attributes.count(in_b) == 0)
-				return "missing attribute " + std::string(mod_a->twines().unescaped_str(it.first)) + " in second design";
-			if (it.second != b->attributes.at(in_b))
-				return "attribute " + std::string(mod_a->twines().unescaped_str(it.first)) + " mismatch: " + log_const(it.second) + " != " + log_const(b->attributes.at(in_b));
+		for (auto &[name, value] : export_attributes({mod_a, a})) {
+			std::optional<RTLIL::Const> in_b = export_attribute({mod_b, b}, bridge.a_to_b(name));
+			if (!in_b)
+				return "missing attribute " + std::string(mod_a->twines().unescaped_str(name)) + " in second design";
+			if (value != *in_b)
+				return "attribute " + std::string(mod_a->twines().unescaped_str(name)) + " mismatch: " + log_const(value) + " != " + log_const(*in_b);
 		}
-		for (const auto &it : b->attributes)
-			if (a->attributes.count(bridge.b_to_a(it.first)) == 0)
-				return "missing attribute " + std::string(mod_b->twines().unescaped_str(it.first)) + " in first design";
+		for (auto &[name, value] : export_attributes({mod_b, b}))
+			if (!export_attribute({mod_a, a}, bridge.b_to_a(name)))
+				return "missing attribute " + std::string(mod_b->twines().unescaped_str(name)) + " in first design";
 		return "";
 	}
 
@@ -303,6 +304,14 @@ public:
 		for (size_t i = 0; i < a->syncs.size(); i++)
 			if (std::string mismatch = compare_sync_rules(a->syncs[i], b->syncs[i]); !mismatch.empty())
 				return "sync " + std::to_string(i) + " " + mismatch;
+		std::vector<std::string> srcs_a, srcs_b;
+		a->walk_specialized([&](const RTLIL::SpecializedAttributes &attributes) { srcs_a.push_back(src_string({mod_a, &attributes})); });
+		b->walk_specialized([&](const RTLIL::SpecializedAttributes &attributes) { srcs_b.push_back(src_string({mod_b, &attributes})); });
+		if (srcs_a.size() != srcs_b.size())
+			return "source location count mismatch: " + std::to_string(srcs_a.size()) + " != " + std::to_string(srcs_b.size());
+		for (size_t i = 0; i < srcs_a.size(); i++)
+			if (srcs_a[i] != srcs_b[i])
+				return "source location mismatch: " + srcs_a[i] + " != " + srcs_b[i];
 		return "";
 	}
 
