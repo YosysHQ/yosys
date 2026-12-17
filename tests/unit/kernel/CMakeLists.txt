@@ -1,4 +1,5 @@
 yosys_gtest(kernel
+	attributesTest.cc
 	bitpatternTest.cc
 	cellTypesTest.cc
 	designStateTest.cc
