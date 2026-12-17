@@ -354,7 +354,8 @@ void RTLIL_BACKEND::dump_cell(std::ostream &f, std::string indent, const RTLIL::
 
 void RTLIL_BACKEND::dump_proc_case_body(std::ostream &f, std::string indent, const RTLIL::CaseRule *cs, const RTLIL::Design *design, DumpMode mode)
 {
-	for (const auto& [lhs, rhs, _] : cs->actions) {
+	for (const auto& [lhs, rhs, attributes] : cs->actions) {
+		dump_specialized(f, indent, "\\src", attributes, src_pool(cs), mode);
 		f << stringf("%s" "assign ", indent);
 		dump_sigspec(f, lhs, true, mode);
 		f << stringf(" ");
@@ -369,6 +370,7 @@ void RTLIL_BACKEND::dump_proc_case_body(std::ostream &f, std::string indent, con
 void RTLIL_BACKEND::dump_proc_switch(std::ostream &f, std::string indent, const RTLIL::SwitchRule *sw, const RTLIL::Design *design, DumpMode mode)
 {
 	dump_attributes(f, indent, sw, design, mode);
+	dump_specialized(f, indent, "$signal_src", sw->signal_attributes, src_pool(sw), mode);
 
 	f << stringf("%s" "switch ", indent);
 	dump_sigspec(f, sw->signal, true, mode);
@@ -377,6 +379,7 @@ void RTLIL_BACKEND::dump_proc_switch(std::ostream &f, std::string indent, const 
 	for (const auto case_ : sw->cases)
 	{
 		dump_attributes(f, indent, case_, design, mode);
+		dump_specialized(f, indent, "$compare_src", case_->compare_attributes, src_pool(case_), mode);
 		f << stringf("%s  case ", indent);
 		for (size_t i = 0; i < case_->compare.size(); i++) {
 			if (i > 0)
@@ -408,7 +411,8 @@ void RTLIL_BACKEND::dump_proc_sync(std::ostream &f, std::string indent, const RT
 	case RTLIL::STi: f << stringf("init\n"); break;
 	}
 
-	for (const auto& [lhs, rhs, _] : sy->actions) {
+	for (const auto& [lhs, rhs, attributes] : sy->actions) {
+		dump_specialized(f, indent + "  ", "\\src", attributes, src_pool(module), mode);
 		f << stringf("%s  update ", indent);
 		dump_sigspec(f, lhs, true, mode);
 		f << stringf(" ");
@@ -544,8 +548,12 @@ void RTLIL_BACKEND::dump_design(std::ostream &f, RTLIL::Design *design, bool onl
 				flag_m = true;
 			if (design->selected(module)) {
 				count_selected_mods++;
-				if (module->has_processes())
-					log_warning("Module %s contains processes. Case action sources attributes will be lost.\n", module);
+				bool has_srcs = false;
+				if (mode == DumpMode::Readable)
+					for (auto &[_, process] : module->processes)
+						process->walk_specialized([&](const RTLIL::SpecializedAttributes &attributes) { has_srcs |= attributes.has_src(); });
+				if (has_srcs)
+					log_warning("Module %s contains processes. Source locations inside them will be lost.\n", module);
 			}
 		}
 		if (count_selected_mods > 1)
