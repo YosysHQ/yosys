@@ -116,10 +116,11 @@ Verilog Attributes and non-standard features
   HDL front-ends set it on the modules, wires, cells and processes they create,
   in the form ``<file-name>:<line>.<column>-<line>.<column>``.
   An explicit ``(* src = "..." *)`` attribute in the source replaces this
-  location. Passes carry it in a specialized data structure through synthesis.
+  location, and may use a shorter form such as ``<file-name>:<line>``.
+  Passes carry it in a specialized data structure through synthesis.
   `write_verilog` writes it back out as a ``(* src = "..." *)`` attribute,
   reconstructing it from the data structure. When objects are combined,
-  the result lists all original locations, separated by \|.
+  the result lists all original locations, separated by a vertical bar ``|``.
   Commands that take attribute names, such as :yoscrypt:`select a:src=...`
   and :yoscrypt:`setattr -set src ...`, read and write this location as if it
   were an attribute.
