@@ -231,7 +231,7 @@ static void map_fsm(RTLIL::Cell *fsm_cell, RTLIL::Module *module)
 	}
 
 	if (encoding_is_onehot)
-		state_wire->set_bool_attribute(ID::onehot);
+		state_wire->attributes.set_bool(ID::onehot);
 
 	// generate next_state signal
 

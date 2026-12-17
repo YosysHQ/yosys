@@ -25,6 +25,7 @@
 //  - break up Index into something smaller
 //  - (C++20) remove snprintf-into-std::ostream weirdness
 
+#include "kernel/attributes/import_export.h"
 #include "kernel/register.h"
 #include "kernel/newcelltypes.h"
 #include "kernel/rtlil.h"
@@ -142,7 +143,7 @@ struct Index {
 			Module *submodule = cell_def(m->design, cell);
 
 			if (submodule && flatten &&
-					!submodule->get_bool_attribute(ID::keep_hierarchy) &&
+					!submodule->attributes.get_bool(ID::keep_hierarchy) &&
 					!submodule->get_blackbox_attribute(inline_whiteboxes)) {
 				info.suboffsets[cell] = pos;
 				pos += index_module(submodule);
@@ -155,7 +156,7 @@ struct Index {
 					// can't bail at this point. If they are hit by a traversal
 					// (which can only really happen with $tribuf not
 					// $connect), we can still detect this as an error later.
-					if (cell->type == ID($connect) || (cell->type == ID($tribuf) && cell->has_attribute(ID(aiger2_zbuf))))
+					if (cell->type == ID($connect) || (cell->type == ID($tribuf) && cell->attributes.has(ID(aiger2_zbuf))))
 						continue;
 					if (!submodule || submodule->get_blackbox_attribute())
 						log_error("Unsupported cell type: %s (%s in %s)\n",
@@ -1172,7 +1173,7 @@ struct XAigerAnalysis : Index<XAigerAnalysis, int, 0, 0> {
 
 		Cell *driver = bit.wire->driverCell();
 		Module *mod = design->module(driver->type);
-		if (!mod || !mod->has_attribute(ID::abc9_box_id))
+		if (!mod || !mod->attributes.has(ID::abc9_box_id))
 			return false;
 
 		int max = 1;
@@ -1208,7 +1209,7 @@ struct XAigerAnalysis : Index<XAigerAnalysis, int, 0, 0> {
 		HierCursor cursor;
 		for (auto box : top_minfo->found_blackboxes) {
 			Module *def = design->module(box->type);
-			if (!(def && def->has_attribute(ID::abc9_box_id)))
+			if (!(def && def->attributes.has(ID::abc9_box_id)))
 				for (auto &conn : box->connections_) {
 					RTLIL::PortDir dir = box->port_dir(conn.first);
 					if (!opaque_box_output(dir))
@@ -1225,7 +1226,7 @@ struct XAigerAnalysis : Index<XAigerAnalysis, int, 0, 0> {
 		}
 
 		for (auto w : top->wires()) {
-			if (w->port_output || (!w->port_input && w->get_bool_attribute(ID::keep))) {
+			if (w->port_output || (!w->port_input && w->attributes.get_bool(ID::keep))) {
 				for (auto bit : SigSpec(w))
 					(void) eval_po(bit);
 			}
@@ -1233,7 +1234,7 @@ struct XAigerAnalysis : Index<XAigerAnalysis, int, 0, 0> {
 
 		for (auto box : top_minfo->found_blackboxes) {
 			Module *def = design->module(box->type);
-			if (!(def && def->has_attribute(ID::abc9_box_id)))
+			if (!(def && def->attributes.has(ID::abc9_box_id)))
 				for (auto &conn : box->connections_)
 					if (opaque_box_input(box->port_dir(conn.first)))
 						for (auto bit : conn.second)
@@ -1251,7 +1252,7 @@ std::vector<IdString> box_ports(Module *def)
 		Wire *w = def->wire(port_id);
 		log_assert(w);
 
-		if (!w->get_bool_attribute(ID::abc9_carry)) {
+		if (!w->attributes.get_bool(ID::abc9_carry)) {
 			ports.push_back(port_id);
 			continue;
 		}
@@ -1309,20 +1310,20 @@ struct XAigerWriter : AigerWriter {
 	void move_init_to_kept(const pool<Wire *> &to_remove)
 	{
 		for (auto wire : to_remove) {
-			auto it = wire->attributes.find(ID::init);
-			if (it == wire->attributes.end())
+			if (!wire->attributes.has(ID::init))
 				continue;
-			for (int i = 0; i < GetSize(wire) && i < GetSize(it->second); i++) {
+			const Const &wire_init = wire->attributes.at(ID::init);
+			for (int i = 0; i < GetSize(wire) && i < GetSize(wire_init); i++) {
 				SigBit bit(wire, i);
 				for (int n = 0; n < GetSize(to_remove) && bit.wire && to_remove.count(bit.wire) &&
 						bit.wire->known_driver() && bit.wire->driverCell()->type == ID($buf); n++)
 					bit = bit.wire->driverCell()->getPort(ID::A)[bit.offset];
-				if (!bit.wire || to_remove.count(bit.wire) || it->second[i] == State::Sx)
+				if (!bit.wire || to_remove.count(bit.wire) || wire_init[i] == State::Sx)
 					continue;
 				Const &init = bit.wire->attributes[ID::init];
 				init.resize(GetSize(bit.wire), State::Sx);
 				if (init[bit.offset] == State::Sx)
-					init.set(bit.offset, it->second[i]);
+					init.set(bit.offset, wire_init[i]);
 			}
 		}
 	}
@@ -1430,16 +1431,10 @@ struct XAigerWriter : AigerWriter {
 		if (design->scratchpad_get_bool("abc9.locations") && map_file.is_open()) {
 			map_file << "name " << lit << " " << bit.offset
 				<< " " << design->twines().ref_token(bit.wire->name) << "\n";
-			if (bit.wire->has_attribute(ID::src)) {
-				for (auto source : bit.wire->get_strpool_attribute(ID::src)) {
-					map_file << "source " << lit << " " << bit.offset << " " << source << '\n';
-				}
-			}
-			if (bit.wire->driverCell()->has_attribute(ID::src)) {
-				for (auto source : bit.wire->driverCell()->get_strpool_attribute(ID::src)) {
-					map_file << "source " << lit << " " << bit.offset << " " << source << '\n';
-				}
-			}
+			for (IdString source : src_locations(bit.wire))
+				map_file << "source " << lit << " " << bit.offset << " " << design->twines().str(source) << '\n';
+			for (IdString source : src_locations(bit.wire->driverCell()))
+				map_file << "source " << lit << " " << bit.offset << " " << design->twines().str(source) << '\n';
 		}
 	}
 
@@ -1483,7 +1478,7 @@ struct XAigerWriter : AigerWriter {
 				}
 
 				std::string box_type = "opaque";
-				if (box_derived && box_derived->has_attribute(ID::abc9_box_id)) {
+				if (box_derived && box_derived->attributes.has(ID::abc9_box_id)) {
 					// This is an ABC9 box, we have timing data, maybe even a whitebox model
 					// These need to go last in the AIGER port list.
 					nonopaque_boxes.push_back(std::make_tuple(cursor, box, box_derived));
@@ -1518,7 +1513,7 @@ struct XAigerWriter : AigerWriter {
 
 		for (auto [cursor, box, def] : nonopaque_boxes) {
 			// no whitebox model: holes outputs are tied to zero
-			bool have_model = def->get_bool_attribute(ID::whitebox);
+			bool have_model = def->attributes.get_bool(ID::whitebox);
 			// use `def->name` not `box->type` as we want the derived type
 			Cell *holes_wb = have_model ? holes_module->addCell(NEW_ID, def->name) : nullptr;
 			int holes_pi_idx = 0;
@@ -1661,7 +1656,7 @@ struct XAigerWriter : AigerWriter {
 
 	static bool is_keep_po(Wire *w)
 	{
-		return !w->port_input && !w->port_output && w->get_bool_attribute(ID::keep);
+		return !w->port_input && !w->port_output && w->attributes.get_bool(ID::keep);
 	}
 
 	void add_proper_po(Wire *w, int i, const char *symbol)

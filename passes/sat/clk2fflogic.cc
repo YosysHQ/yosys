@@ -110,8 +110,8 @@ struct Clk2fflogicPass : public Pass {
 		if (set_attribute) {
 			for (auto &chunk : sig.chunks())
 				if (chunk.wire != nullptr)
-					chunk.wire->set_bool_attribute(ID::keep);
-			cell->set_bool_attribute(ID(clk2fflogic));
+					chunk.wire->attributes.set_bool(ID::keep);
+			cell->attributes.set_bool(ID(clk2fflogic));
 		}
 
 		return {sampled_sig, sig};
@@ -276,7 +276,7 @@ struct Clk2fflogicPass : public Pass {
 					cell->setParam(ID::TRG_ENABLE, false);
 					cell->setParam(ID::TRG_WIDTH, 0);
 					cell->setParam(ID::TRG_POLARITY, false);
-					cell->set_bool_attribute(ID(trg_on_gclk));
+					cell->attributes.set_bool(ID(trg_on_gclk));
 
 					continue;
 				}

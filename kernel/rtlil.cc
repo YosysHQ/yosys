@@ -19,6 +19,8 @@
 
 #include "kernel/rtlil.h"
 #include "kernel/yosys.h"
+#include "kernel/attributes/import_export.h"
+#include "kernel/attributes/transfer.h"
 #include "kernel/macc.h"
 #include "kernel/newcelltypes.h"
 #include "kernel/sigtools.h"
@@ -1023,7 +1025,7 @@ RTLIL::Module *RTLIL::Design::top_module() const
 	int module_count = 0;
 
 	for (auto mod : selected_modules()) {
-		if (mod->get_bool_attribute(ID::top))
+		if (mod->attributes.get_bool(ID::top))
 			return mod;
 		module_count++;
 		module = mod;
@@ -1366,7 +1368,7 @@ void RTLIL::Module::makeblackbox()
 	connections_.clear();
 
 	remove(delwires);
-	set_bool_attribute(ID::blackbox);
+	attributes.set_bool(ID::blackbox);
 }
 
 void RTLIL::Module::expand_interfaces(RTLIL::Design *, const dict<RTLIL::IdString, RTLIL::Module *> &)
@@ -2392,9 +2394,9 @@ void RTLIL::Module::sort()
 	for (auto &it : cells_)
 		it.second->sort();
 	for (auto &it : wires_)
-		it.second->attributes.sort(sort_by_id_str(design->twines()));
+		plain_attribute_dict(it.second->attributes).sort(sort_by_id_str(design->twines()));
 	for (auto &it : memories)
-		it.second->attributes.sort(sort_by_id_str(design->twines()));
+		plain_attribute_dict(it.second->attributes).sort(sort_by_id_str(design->twines()));
 }
 
 #ifndef NDEBUG
@@ -2417,7 +2419,7 @@ void check_module(RTLIL::Module *module, ParallelDispatchThreadPool &thread_pool
 		log_assert(it.first != IdString::Null);
 		log_assert(it.second->width >= 0);
 		log_assert(it.second->size >= 0);
-		check_id_keys(it.second->attributes);
+		check_id_keys(plain_attribute_dict(it.second->attributes));
 		memory_strings.insert(it.second->name.str());
 	}
 
@@ -2434,7 +2436,7 @@ void check_module(RTLIL::Module *module, ParallelDispatchThreadPool &thread_pool
 				log_assert(it2.first != IdString::Null);
 				it2.second.check(const_module);
 			}
-			check_id_keys(it.second->attributes);
+			check_id_keys(plain_attribute_dict(it.second->attributes));
 			check_id_keys(it.second->parameters);
 			InternalCellChecker checker(const_module, it.second);
 			checker.check();
@@ -2468,7 +2470,7 @@ void check_module(RTLIL::Module *module, ParallelDispatchThreadPool &thread_pool
 			log_assert(it.first != IdString::Null);
 			log_assert(it.second->width >= 0);
 			log_assert(it.second->port_id >= 0);
-			check_id_keys(it.second->attributes);
+			check_id_keys(plain_attribute_dict(it.second->attributes));
 			if (it.second->port_id) {
 				log_assert(GetSize(const_module->ports) >= it.second->port_id);
 				log_assert(const_module->ports.at(it.second->port_id-1) == it.second->name);
@@ -2526,7 +2528,7 @@ void check_module(RTLIL::Module *module, ParallelDispatchThreadPool &thread_pool
 		it.second.check(module);
 	}
 
-	check_id_keys(module->attributes);
+	check_id_keys(plain_attribute_dict(module->attributes));
 #endif
 }
 
@@ -2558,7 +2560,7 @@ void RTLIL::Module::cloneInto(RTLIL::Module *new_mod) const
 	for (auto &conn : connections())
 		new_mod->connect(conn);
 
-	RTLIL::copy_attr_dict(new_mod->attributes, attributes, design, new_mod->design);
+	copy_attributes(new_mod, this);
 
 	dict<RTLIL::Wire*, RTLIL::Wire*> wire_map;
 
@@ -3041,10 +3043,7 @@ RTLIL::Wire *RTLIL::Module::addWire(IdString name, const RTLIL::Wire *other)
 	wire->port_output = other->port_output;
 	wire->upto = other->upto;
 	wire->is_signed = other->is_signed;
-	{
-		const RTLIL::Design *src_design = other->module ? other->module->design : nullptr;
-		RTLIL::copy_attr_dict(wire->attributes, other->attributes, src_design, this->design);
-	}
+	copy_attributes(wire, other);
 	return wire;
 }
 
@@ -3069,7 +3068,7 @@ RTLIL::Cell *RTLIL::Module::addCell(IdString name, const RTLIL::Cell *other)
 
 	RTLIL::Cell *cell = addCell(name, type);
 	RTLIL::copy_attr_dict(cell->parameters, other->parameters, src_design, this->design);
-	RTLIL::copy_attr_dict(cell->attributes, other->attributes, src_design, this->design);
+	copy_attributes(cell, other);
 
 	if (!cross_pool)
 		cell->connections_ = other->connections_;
@@ -3098,8 +3097,7 @@ RTLIL::Memory *RTLIL::Module::addMemory(IdString name, const RTLIL::Memory *othe
 	mem->width = other->width;
 	mem->start_offset = other->start_offset;
 	mem->size = other->size;
-	RTLIL::copy_attr_dict(mem->attributes, other->attributes,
-			other->module ? other->module->design : nullptr, design);
+	copy_attributes(mem, other);
 	memories[name] = mem;
 	return mem;
 }
@@ -4305,7 +4303,7 @@ void RTLIL::Cell::sort()
 {
 	connections_.sort(sort_by_id_str(module->twines()));
 	parameters.sort(sort_by_id_str(module->twines()));
-	attributes.sort(sort_by_id_str(module->twines()));
+	plain_attribute_dict(attributes).sort(sort_by_id_str(module->twines()));
 }
 
 void RTLIL::Cell::check()
@@ -4389,8 +4387,8 @@ void RTLIL::Cell::fixup_parameters(bool set_a_signed, bool set_b_signed)
 }
 
 bool RTLIL::Cell::has_keep_attr() const {
-	return get_bool_attribute(ID::keep) || (module && module->design && module->design->module(type.ref()) &&
-			module->design->module(type.ref())->get_bool_attribute(ID::keep));
+	return attributes.get_bool(ID::keep) || (module && module->design && module->design->module(type.ref()) &&
+			module->design->module(type.ref())->attributes.get_bool(ID::keep));
 }
 
 bool RTLIL::Cell::has_memid() const

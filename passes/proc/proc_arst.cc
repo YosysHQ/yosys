@@ -304,7 +304,7 @@ struct ProcArstPass : public Pass {
 						for (auto &act : sync->actions) {
 							RTLIL::SigSpec arst_sig, arst_val;
 							for (auto &chunk : act.lhs.chunks())
-								if (chunk.wire && chunk.wire->attributes.count(ID::init)) {
+								if (chunk.wire && chunk.wire->attributes.has(ID::init)) {
 									RTLIL::SigSpec value = chunk.wire->attributes.at(ID::init);
 									value.extend_u0(chunk.wire->width, false);
 									arst_sig.append(chunk);
@@ -314,7 +314,7 @@ struct ProcArstPass : public Pass {
 							if (arst_sig.size()) {
 								log("Added global reset to process %s: %s <- %s\n",
 										proc->name, log_signal(arst_sig), log_signal(arst_val));
-								arst_actions.push_back({arst_sig, arst_val, act.src});
+								arst_actions.push_back({arst_sig, arst_val, act.attributes.get_src()});
 							}
 						}
 				if (!arst_actions.empty()) {

@@ -17,6 +17,7 @@
  *
  */
 
+#include "kernel/attributes/import_export.h"
 #include "kernel/rtlil.h"
 #include "kernel/register.h"
 #include "kernel/sigtools.h"
@@ -119,7 +120,7 @@ struct Smt2Worker
 		   dict<IdString, int> &mod_stbv_width, dict<IdString, dict<IdString, pair<bool, bool>>> &mod_clk_cache)
 	    : ct(module->design), sigmap(module), module(module), bvmode(bvmode), memmode(memmode), wiresmode(wiresmode), verbose(verbose),
 	      statebv(statebv), statedt(statedt), forallmode(forallmode), mod_stbv_width(mod_stbv_width),
-	      is_smtlib2_module(module->has_attribute(ID::smtlib2_module))
+	      is_smtlib2_module(module->attributes.has(ID::smtlib2_module))
 	{
 		pool<SigBit> noclock;
 
@@ -243,11 +244,11 @@ struct Smt2Worker
 
 		for (auto wire : module->wires())
 		{
-			auto gclk_attr = wire->attributes.find(ID::replaced_by_gclk);
-			if (gclk_attr != wire->attributes.end()) {
-				if (gclk_attr->second == State::S1)
+			if (wire->attributes.has(ID::replaced_by_gclk)) {
+				const Const &gclk_attr = wire->attributes.at(ID::replaced_by_gclk);
+				if (gclk_attr == State::S1)
 					clock_posedge.insert(sigmap(wire));
-				else if (gclk_attr->second == State::S0)
+				else if (gclk_attr == State::S0)
 					clock_negedge.insert(sigmap(wire));
 			}
 		}
@@ -615,21 +616,21 @@ struct Smt2Worker
 			{
 				auto QY = cell->type == ID($anyinit) ? ID::Q : ID::Y;
 				registers.insert(cell);
-				string infostr = cell->attributes.count(ID::src) ? cell->attributes.at(ID::src).decode_string().c_str() : get_id(cell);
-				if (cell->attributes.count(ID::reg))
+				string infostr = cell->attributes.has_src() ? src_string(cell) : std::string(get_id(cell));
+				if (cell->attributes.has(ID::reg))
 					infostr += " " + cell->attributes.at(ID::reg).decode_string();
 				decls.push_back(stringf("; yosys-smt2-%s %s#%d %d %s\n", cell->type.str().substr(1), get_id(module), idcounter, GetSize(cell->getPort(QY)), infostr));
-				if (cell->getPort(QY).is_wire() && cell->getPort(QY).as_wire()->get_bool_attribute(ID::maximize)){
+				if (cell->getPort(QY).is_wire() && cell->getPort(QY).as_wire()->attributes.get_bool(ID::maximize)){
 					decls.push_back(stringf("; yosys-smt2-maximize %s#%d\n", get_id(module), idcounter));
 					log("Wire %s is maximized\n", cell->getPort(QY).as_wire()->name.str());
 				}
-				else if (cell->getPort(QY).is_wire() && cell->getPort(QY).as_wire()->get_bool_attribute(ID::minimize)){
+				else if (cell->getPort(QY).is_wire() && cell->getPort(QY).as_wire()->attributes.get_bool(ID::minimize)){
 					decls.push_back(stringf("; yosys-smt2-minimize %s#%d\n", get_id(module), idcounter));
 					log("Wire %s is minimized\n", cell->getPort(QY).as_wire()->name.str());
 				}
 
 				bool init_only = cell->type.in(ID($anyconst), ID($anyinit), ID($allconst));
-				bool clk2fflogic = cell->type == ID($anyinit) && cell->get_bool_attribute(ID(clk2fflogic));
+				bool clk2fflogic = cell->type == ID($anyinit) && cell->attributes.get_bool(ID(clk2fflogic));
 				int smtoffset = 0;
 				for (auto chunk : cell->getPort(clk2fflogic ? ID::D : QY).chunks()) {
 					if (chunk.is_wire())
@@ -990,11 +991,11 @@ struct Smt2Worker
 				if (clock_posedge.count(sig_bit) || clock_negedge.count(sig_bit))
 					contains_clock = true;
 			}
-			bool is_smtlib2_comb_expr = wire->has_attribute(ID::smtlib2_comb_expr);
+			bool is_smtlib2_comb_expr = wire->attributes.has(ID::smtlib2_comb_expr);
 			if (is_smtlib2_comb_expr && !is_smtlib2_module)
 				log_error("smtlib2_comb_expr is only valid in a module with the smtlib2_module attribute: wire %s.%s\n", module,
 					  wire);
-			if (wire->port_id || is_register || contains_clock || wire->get_bool_attribute(ID::keep) || (wiresmode && wire->name.isPublic())) {
+			if (wire->port_id || is_register || contains_clock || wire->attributes.get_bool(ID::keep) || (wiresmode && wire->name.isPublic())) {
 				RTLIL::SigSpec sig = sigmap(wire);
 				std::vector<std::string> comments;
 				if (wire->port_input)
@@ -1003,7 +1004,7 @@ struct Smt2Worker
 					comments.push_back(stringf("; yosys-smt2-output %s %d\n", get_id(wire), wire->width));
 				if (is_register)
 					comments.push_back(stringf("; yosys-smt2-register %s %d\n", get_id(wire), wire->width));
-				if (wire->get_bool_attribute(ID::keep) || (wiresmode && wire->name.isPublic()))
+				if (wire->attributes.get_bool(ID::keep) || (wiresmode && wire->name.isPublic()))
 					comments.push_back(stringf("; yosys-smt2-wire %s %d\n", get_id(wire), wire->width));
 				if (contains_clock && GetSize(wire) == 1 && (clock_posedge.count(sig) || clock_negedge.count(sig)))
 					comments.push_back(stringf("; yosys-smt2-clock %s%s%s\n", get_id(wire),
@@ -1022,7 +1023,7 @@ struct Smt2Worker
 				std::string smtlib2_comb_expr;
 				if (is_smtlib2_comb_expr) {
 					smtlib2_comb_expr =
-					  "(let (\n" + smtlib2_inputs + ")\n" + wire->get_string_attribute(ID::smtlib2_comb_expr) + "\n)";
+					  "(let (\n" + smtlib2_inputs + ")\n" + wire->attributes.get_string(ID::smtlib2_comb_expr) + "\n)";
 					if (wire->port_input || !wire->port_output)
 						log_error("smtlib2_comb_expr is only valid on output: wire %s.%s\n", module, wire);
 					if (!bvmode && GetSize(sig) > 1)
@@ -1073,7 +1074,7 @@ struct Smt2Worker
 
 		vector<string> init_list;
 		for (auto wire : module->wires())
-			if (wire->attributes.count(ID::init)) {
+			if (wire->attributes.has(ID::init)) {
 				if (is_smtlib2_module)
 					log_error("init attribute not allowed on wires in module with smtlib2_module attribute: wire %s.%s\n",
 						  module, wire);
@@ -1129,8 +1130,8 @@ struct Smt2Worker
 				string name_en = get_bool(cell->getPort(ID::EN));
 				bool private_name = !cell->name.isPublic();
 
-				if (!private_name && cell->has_attribute(ID::hdlname)) {
-					for (auto const &part : cell->get_hdlname_attribute()) {
+				if (!private_name && cell->attributes.has(ID::hdlname)) {
+					for (auto const &part : cell->attributes.get_hdlname()) {
 						if (part == "_witness_") {
 							private_name = true;
 							break;
@@ -1138,8 +1139,8 @@ struct Smt2Worker
 					}
 				}
 
-				if (private_name && cell->attributes.count(ID::src))
-					decls.push_back(stringf("; yosys-smt2-%s %d %s %s\n", cell->type.str().substr(1), id, get_id(cell), cell->get_src_attribute()));
+				if (private_name && cell->attributes.has_src())
+					decls.push_back(stringf("; yosys-smt2-%s %d %s %s\n", cell->type.str().substr(1), id, get_id(cell), src_string(cell)));
 				else
 					decls.push_back(stringf("; yosys-smt2-%s %d %s\n", cell->type.str().substr(1), id, get_id(cell)));
 
@@ -1519,7 +1520,7 @@ struct Smt2Worker
 	template<class T> static std::vector<std::string> witness_path(T *obj) {
 		std::vector<std::string> path;
 		if (obj->name.isPublic()) {
-			auto hdlname = obj->get_string_attribute(ID::hdlname);
+			auto hdlname = obj->attributes.get_string(ID::hdlname);
 			for (auto token : split_tokens(hdlname))
 				path.push_back("\\" + token);
 		}
@@ -1532,7 +1533,7 @@ struct Smt2Worker
 	{
 		std::vector<std::string> hiername;
 		if (wire->name.isPublic()) {
-			auto hdlname = wire->get_string_attribute(ID::hdlname);
+			auto hdlname = wire->attributes.get_string(ID::hdlname);
 			for (auto token : split_tokens(hdlname))
 				hiername.push_back("\\" + token);
 		}
@@ -1904,7 +1905,7 @@ struct Smt2Backend : public Backend {
 
 		for (auto module : sorted_modules)
 		{
-			if (module->get_blackbox_attribute() && !module->has_attribute(ID::smtlib2_module))
+			if (module->get_blackbox_attribute() && !module->attributes.has(ID::smtlib2_module))
 				continue;
 
 			if (module->has_processes_warn())

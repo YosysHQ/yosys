@@ -23,6 +23,7 @@
 #include <vector>
 #include <algorithm>
 
+#include "kernel/attributes/import_export.h"
 #include "kernel/yosys.h"
 #include "kernel/celltypes.h"
 
@@ -339,7 +340,7 @@ std::vector<IdString> parse_hdlname(const O* object)
 	TwinePool &twines = object->design()->twines();
 	IdString name = object->name;
 	std::vector<IdString> path;
-	for (auto const &item : object->get_hdlname_attribute())
+	for (auto const &item : object->attributes.get_hdlname())
 		path.push_back(twines.add("\\" + item));
 	bool synthetic = !name.isPublic() && !object->name.begins_with("$paramod")
 			&& !object->name.begins_with("$abstract");
@@ -358,14 +359,14 @@ std::pair<std::vector<IdString>, IdString> parse_scopename(const O* object)
 	TwinePool &twines = object->design()->twines();
 	std::vector<IdString> path;
 	IdString trailing = object->name;
-	for (auto const &item : object->get_hdlname_attribute())
+	for (auto const &item : object->attributes.get_hdlname())
 		path.push_back(twines.add("\\" + item));
 	if (!path.empty()) {
 		if (object->name.isPublic() || object->name.begins_with("$paramod") || object->name.begins_with("$abstract"))
 			trailing = path.back();
 		path.pop_back();
 	} else {
-		for (auto const &item : split_tokens(object->get_string_attribute(ID(scopename)), " "))
+		for (auto const &item : split_tokens(object->attributes.get_string(ID(scopename)), " "))
 			path.push_back(twines.add("\\" + item));
 	}
 	return {path, trailing};
@@ -420,7 +421,7 @@ public:
 	std::vector<std::string> sources(O *object) {
 		auto pair = parse_scopename(object);
 		std::vector<std::string> result = scope_sources(tree.cursor(pair.first));
-		result.push_back(object->get_src_attribute());
+		result.push_back(src_string(object));
 		return result;
 	}
 };

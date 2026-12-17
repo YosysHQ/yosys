@@ -48,7 +48,7 @@ struct SimpleContext
 		// - bit2gate: the AND/OR cell and bit index that drives it, if any
 
 		for (auto wire : worker.module->wires()) {
-			if (wire->get_bool_attribute(ID::keep))
+			if (wire->attributes.get_bool(ID::keep))
 				for (auto bit : worker.sigmap(wire))
 					kept_bits.insert(bit);
 

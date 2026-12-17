@@ -454,7 +454,6 @@ struct WreduceWorker
 	static int count_nontrivial_wire_attrs(RTLIL::Wire *w)
 	{
 		int count = w->attributes.size();
-		count -= w->attributes.count(ID::src);
 		return count;
 	}
 
@@ -465,7 +464,7 @@ struct WreduceWorker
 		initvals.set(&init_attr_sigmap, module);
 
 		for (auto w : module->wires()) {
-			if (w->get_bool_attribute(ID::keep))
+			if (w->attributes.get_bool(ID::keep))
 				for (auto bit : mi.sigmap(w))
 					keep_bits.insert(bit);
 		}

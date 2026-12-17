@@ -78,7 +78,7 @@ void OptExprWorker::replace_undriven()
 	}
 
 	for (auto wire : module->wires()) {
-		if (wire->attributes.count(ID::init)) {
+		if (wire->attributes.has(ID::init)) {
 			SigSpec sig = sigmap(wire);
 			Const initval = wire->attributes.at(ID::init);
 			for (int i = 0; i < GetSize(initval) && i < GetSize(wire); i++) {
@@ -88,7 +88,7 @@ void OptExprWorker::replace_undriven()
 		}
 		if (wire->port_input)
 			driven_signals.add(sigmap(wire));
-		if (wire->port_output || wire->get_bool_attribute(ID::keep))
+		if (wire->port_output || wire->attributes.get_bool(ID::keep))
 			used_signals.add(sigmap(wire));
 		all_signals.add(sigmap(wire));
 	}

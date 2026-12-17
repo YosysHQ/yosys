@@ -767,7 +767,7 @@ statdata_t hierarchy_builder(RTLIL::Design *design, const RTLIL::Module *top_mod
 	for (auto cell : top_mod->selected_cells()) {
 		if (cell_area.count(cell->type) == 0) {
 			if (design->has(cell->type)) {
-				if (!(design->module(cell->type)->attributes.count(ID::blackbox))) {
+				if (!(design->module(cell->type)->attributes.has(ID::blackbox))) {
 					// deal with modules
 					mod_data.add(
 					  hierarchy_builder(design, design->module(cell->type), mod_stat, width_mode, cell_area, techname));
@@ -786,7 +786,7 @@ statdata_t hierarchy_builder(RTLIL::Design *design, const RTLIL::Module *top_mod
 					mod_data.local_area_cells_by_type.erase(cell->type);
 				} else {
 					// deal with blackbox cells
-					if (design->module(cell->type)->attributes.count(ID::area) &&
+					if (design->module(cell->type)->attributes.has(ID::area) &&
 					    design->module(cell->type)->attributes.at(ID::area).size() == 0) {
 						mod_data.num_submodules_by_type[cell->type]++;
 						mod_data.num_submodules++;
@@ -1018,7 +1018,7 @@ struct StatPass : public Pass {
 		}
 		for (auto mod : design->selected_modules()) {
 			if (!top_mod && design->full_selection())
-				if (mod->get_bool_attribute(ID::top))
+				if (mod->attributes.get_bool(ID::top))
 					top_mod = mod;
 			statdata_t data = mod_stat.at(mod->name);
 			if (json_mode) {

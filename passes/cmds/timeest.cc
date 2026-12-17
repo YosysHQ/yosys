@@ -17,6 +17,7 @@
  *
  */
 
+#include "kernel/attributes/import_export.h"
 #include "kernel/sigtools.h"
 #include "kernel/register.h"
 #include "kernel/cellaigs.h"
@@ -340,8 +341,8 @@ struct EstimateSta {
 				if (!printed.count(cell)) {
 					to_select.insert(cell->name);
 					std::string cell_src;
-					if (cell->has_attribute(ID::src)) {
-						std::string src_attr = cell->get_src_attribute();
+					if (cell->attributes.has_src()) {
+						std::string src_attr = src_string(cell);
 						cell_src = stringf(" source: %s", src_attr);
 					}
 					log("    cell %s (%s)%s\n", cell, cell->type.unescape(), cell_src);
@@ -351,8 +352,8 @@ struct EstimateSta {
 				SigBit bit = std::get<0>(node);
 				bits_to_select.add(bit);
 				std::string wire_src;
-				if (bit.wire && bit.wire->has_attribute(ID::src)) {
-					std::string src_attr = bit.wire->get_src_attribute();
+				if (bit.wire && bit.wire->attributes.has_src()) {
+					std::string src_attr = src_string(bit.wire);
 					wire_src = stringf(" source: %s", src_attr);
 				}
 				log("    wire %s%s (level %ld)\n", log_signal(bit), wire_src, levels[node]);
