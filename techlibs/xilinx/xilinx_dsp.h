@@ -203,6 +203,8 @@ struct XilinxDspPack : MatchPattern<XilinxDspPack, XilinxDspPackMatch>
 		if (preadder_usable(m)) {
 			MatchFrame frame(ctx);
 			for (Cell *cell : candidates(index.find(m.sigA))) {
+				if (!xilinx_dsp_preadder_fits(*this, cell, port(m.dsp, ID::A), 25))
+					continue;
 				Match n = m;
 				n.*state = cell;
 				if (descend(frame, cell, next, n))

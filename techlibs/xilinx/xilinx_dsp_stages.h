@@ -5,6 +5,35 @@
 
 YOSYS_NAMESPACE_BEGIN
 
+template <typename Pattern>
+bool xilinx_dsp_preadder_fits(const Pattern &pm, Cell *cell, const SigSpec &sig, int width)
+{
+	auto range = [](int size, bool is_signed) -> std::pair<int64_t, int64_t> {
+		if (size == 0)
+			return {0, 0};
+		if (is_signed)
+			return {-(int64_t(1) << (size-1)), (int64_t(1) << (size-1)) - 1};
+		return {0, (int64_t(1) << size) - 1};
+	};
+
+	bool is_signed = pm.param(cell, ID::A_SIGNED).as_bool();
+	if (pm.param(cell, ID::B_SIGNED).as_bool() != is_signed)
+		return false;
+	auto [a_low, a_high] = range(GetSize(pm.port(cell, ID::A)), is_signed);
+	auto [b_low, b_high] = range(GetSize(pm.port(cell, ID::B)), is_signed);
+	int64_t low = a_low + (cell->type == ID($add) ? b_low : -b_high);
+	int64_t high = a_high + (cell->type == ID($add) ? b_high : -b_low);
+
+	int y_size = GetSize(pm.port(cell, ID::Y));
+	if (y_size >= width)
+		return true;
+	bool y_signed = sig[y_size] == sig[y_size-1];
+	if (!y_signed && sig[y_size] != State::S0)
+		return false;
+	auto [y_low, y_high] = range(y_size, y_signed);
+	return low >= y_low && high <= y_high;
+}
+
 // Stages shared by the DSP48E1 and DSP48A patterns
 
 template <typename Pattern>
