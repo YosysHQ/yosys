@@ -603,7 +603,7 @@ struct AST_INTERNAL::ProcessGenerator
 	void addChunkActions(std::vector<RTLIL::SyncAction> &actions, RTLIL::SigSpec lvalue, RTLIL::SigSpec rvalue, AstNode *ast, bool inSyncRule = false)
 	{
 		if (inSyncRule && initSyncSignals.size() > 0) {
-			init_actions.push_back({lvalue.extract(initSyncSignals), lvalue.extract(initSyncSignals, &rvalue), ast->loc_string()});
+			init_actions.push_back({lvalue.extract(initSyncSignals), lvalue.extract(initSyncSignals, &rvalue), src_ref(ast)});
 			lvalue.remove2(initSyncSignals, &rvalue);
 		}
 		log_assert(lvalue.size() == rvalue.size());
@@ -615,7 +615,7 @@ struct AST_INTERNAL::ProcessGenerator
 			if (inSyncRule && lvalue_c.wire && lvalue_c.wire->get_bool_attribute(ID::nosync))
 				rhs = RTLIL::SigSpec(RTLIL::State::Sx, rhs.size());
 			remove_unwanted_lvalue_bits(lhs, rhs);
-			actions.push_back({lhs, rhs, ast->loc_string()});
+			actions.push_back({lhs, rhs, src_ref(ast)});
 			offset += lhs.size();
 		}
 	}
@@ -671,7 +671,7 @@ struct AST_INTERNAL::ProcessGenerator
 						current_case_assigned_bits.insert(bit);
 
 				remove_unwanted_lvalue_bits(lvalue, rvalue);
-				current_case->actions.push_back({lvalue, rvalue, ast->loc_string()});
+				current_case->actions.push_back({lvalue, rvalue, src_ref(ast)});
 			}
 			break;
 
@@ -684,7 +684,7 @@ struct AST_INTERNAL::ProcessGenerator
 				RTLIL::SwitchRule *sw = new RTLIL::SwitchRule;
 				set_src_attr(sw, ast);
 				sw->signal = ast->children[0]->genWidthRTLIL(width_hint, sign_hint, &subst_rvalue_map.stdmap());
-				sw->signal_src = ast->children[0]->loc_string();
+				sw->signal_attributes.set_src(src_ref(ast->children[0].get()));
 				current_case->switches.push_back(sw);
 
 				for (auto &attr : ast->attributes) {
@@ -719,7 +719,7 @@ struct AST_INTERNAL::ProcessGenerator
 					current_case = new RTLIL::CaseRule;
 					pool<RTLIL::SigBit> backup_assigned_bits = std::move(current_case_assigned_bits);
 					current_case_assigned_bits.clear();
-					current_case->compare_src = child->loc_string();
+					current_case->compare_attributes.set_src(src_ref(child.get()));
 					last_generated_case = current_case;
 					AstNode *block = nullptr;
 					for (auto& node : child->children) {
@@ -818,9 +818,9 @@ struct AST_INTERNAL::ProcessGenerator
 				IdString name = intern_src_name(current_module->design, ast->location, ast->str, ast_autoidx());
 
 				Wire *en = current_module->addWire(TwineSpec::Suffix{name, "_EN"}, 1);
-				set_src_attr(en, ast);
-				proc->root_case.actions.push_back({en, SigSpec(false), ast->loc_string()});
-				current_case->actions.push_back({en, SigSpec(true), ast->loc_string()});
+				set_src(en, ast);
+				proc->root_case.actions.push_back({en, SigSpec(false), src_ref(ast)});
+				current_case->actions.push_back({en, SigSpec(true), src_ref(ast)});
 
 				RTLIL::SigSpec triggers;
 				RTLIL::Const::Builder polarity_builder;
@@ -916,9 +916,9 @@ struct AST_INTERNAL::ProcessGenerator
 					check = current_module->ReduceBool(NEW_ID, check);
 
 				Wire *en = current_module->addWire(TwineSpec::Suffix{cellname, "_EN"}, 1);
-				set_src_attr(en, ast);
-				proc->root_case.actions.push_back({en, SigSpec(false), ast->loc_string()});
-				current_case->actions.push_back({en, SigSpec(true), ast->loc_string()});
+				set_src(en, ast);
+				proc->root_case.actions.push_back({en, SigSpec(false), src_ref(ast)});
+				current_case->actions.push_back({en, SigSpec(true), src_ref(ast)});
 
 				RTLIL::SigSpec triggers;
 				RTLIL::Const::Builder polarity_builder;

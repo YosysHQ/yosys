@@ -1195,9 +1195,26 @@ IdString AST::intern_src_name(RTLIL::Design *design, const AstSrcLocType &locati
 			stringf("%s$%d", kind, idx)});
 }
 
-void AST::set_src_attr(RTLIL::AttrObject *obj, const AstNode *ast)
+SrcRef AST::src_ref(const AstNode *ast)
 {
-	obj->attributes[ID::src] = ast->loc_string();
+	SrcPool &srcs = src_pool(current_module);
+	auto it = ast->attributes.find(ID::src);
+	if (it != ast->attributes.end()) {
+		if (it->second->type != AST_CONSTANT)
+			it->second->input_error("Attribute `src' with non-constant value!\n");
+		RTLIL::Const value = it->second->asAttrConst();
+		if (!(value.flags & RTLIL::CONST_FLAG_STRING))
+			it->second->input_error("Attribute `src' must be a string!\n");
+		return srcs.add_parsed(value.decode_string());
+	}
+	const auto &loc = ast->location;
+	IdString file = srcs.file(*loc.begin.filename);
+	return srcs.add(srcs.location(file, loc.begin.line, loc.begin.column, loc.end.line, loc.end.column));
+}
+
+void AST::set_src(RTLIL::AttrObject *obj, const AstNode *ast)
+{
+	obj->attributes.set_src(src_ref(ast));
 }
 
 static bool param_has_no_default(const AstNode* param) {
