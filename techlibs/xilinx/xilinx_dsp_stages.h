@@ -25,7 +25,9 @@ bool xilinx_dsp_preadder_fits(const Pattern &pm, Cell *cell, const SigSpec &sig,
 	int64_t high = a_high + (cell->type == ID($add) ? b_high : -b_low);
 
 	int y_size = GetSize(pm.port(cell, ID::Y));
-	bool y_signed = y_size >= width || sig[y_size] == sig[y_size-1];
+	if (y_size >= width)
+		return true;
+	bool y_signed = sig[y_size] == sig[y_size-1];
 	if (!y_signed && sig[y_size] != State::S0)
 		return false;
 	auto [y_low, y_high] = range(y_size, y_signed);
