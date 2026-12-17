@@ -227,7 +227,7 @@ Cell *VerificClocking::addDff(IdString name, SigSpec sig_d, SigSpec sig_q, Const
 			Const initval(State::Sx, GetSize(sig_q));
 			int offset = 0;
 			for (auto c : sig_q.chunks()) {
-				if (c.wire && c.wire->attributes.count(ID::init)) {
+				if (c.wire && c.wire->attributes.has(ID::init)) {
 					Const val = c.wire->attributes.at(ID::init);
 					for (int i = 0; i < GetSize(c); i++)
 						initval.set(offset+i, val[c.offset+i]);
@@ -298,7 +298,7 @@ Cell *VerificClocking::addAldff(IdString name, RTLIL::SigSpec sig_aload, RTLIL::
 		Const initval(State::Sx, GetSize(sig_q));
 		int offset = 0;
 		for (auto c : sig_q.chunks()) {
-			if (c.wire && c.wire->attributes.count(ID::init)) {
+			if (c.wire && c.wire->attributes.has(ID::init)) {
 				Const val = c.wire->attributes.at(ID::init);
 				for (int i = 0; i < GetSize(c); i++)
 					initval.set(offset+i, val[c.offset+i]);

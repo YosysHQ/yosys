@@ -38,7 +38,7 @@ void manufacture_info(InputType flop, OutputType& info, FfInitVals *initvals) {
 	if constexpr (have_cell) {
 		info.sig_q = cell->getPort(ID::Q);
 		info.width = GetSize(info.sig_q);
-		info.attributes = cell->attributes;
+		copy_attributes(&info, cell);
 		if (initvals)
 			info.val_init = (*initvals)(info.sig_q);
 	}
@@ -749,7 +749,7 @@ Cell *FfData::emit() {
 			}
 		}
 	}
-	cell->attributes = attributes;
+	copy_attributes(cell, this);
 	return cell;
 }
 

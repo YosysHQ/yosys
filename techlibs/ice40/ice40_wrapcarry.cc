@@ -124,9 +124,9 @@ struct Ice40WrapCarryPass : public Pass {
 					module->swap_names(carry, cell);
 					TwinePool &twines = module->twines();
 					IdString lut_name_attr = twines.add("\\SB_LUT4.name");
-					auto lut_name = cell->attributes.find(lut_name_attr);
-					auto lut = lut_name != cell->attributes.end()
-						? module->addCell(lut_name->second.decode_string(), ID($lut))
+					std::optional<Const> lut_name = export_attribute(cell, lut_name_attr);
+					auto lut = lut_name
+						? module->addCell(lut_name->decode_string(), ID($lut))
 						: module->addCell(NEW_ID, ID($lut));
 					lut->setParam(ID::WIDTH, 4);
 					lut->setParam(ID::LUT, cell->getParam(ID::LUT));
@@ -134,24 +134,18 @@ struct Ice40WrapCarryPass : public Pass {
 					lut->setPort(ID::A, { I3, cell->getPort(ID::B), cell->getPort(ID::A), cell->getPort(ID(I0)) });
 					lut->setPort(ID::Y, cell->getPort(ID::O));
 
-					Const src;
-					for (const auto &a : cell->attributes) {
-						std::string aname = twines.str(a.first);
+					carry->attributes.set_src(cell->attributes.get_src());
+					lut->attributes.set_src(cell->attributes.get_src());
+					for (const auto &[name, value] : export_attributes(cell)) {
+						std::string aname = twines.str(name);
 						if (aname.starts_with("\\SB_CARRY.\\"))
-							carry->attributes[twines.add(aname.substr(strlen("\\SB_CARRY.")))] = a.second;
+							import_attribute(carry, twines.add(aname.substr(strlen("\\SB_CARRY."))), value);
 						else if (aname.starts_with("\\SB_LUT4.\\"))
-							lut->attributes[twines.add(aname.substr(strlen("\\SB_LUT4.")))] = a.second;
-						else if (a.first == ID::src)
-							src = a.second;
-						else if (a.first.in(lut_name_attr, ID::keep, ID::module_not_derived))
+							import_attribute(lut, twines.add(aname.substr(strlen("\\SB_LUT4."))), value);
+						else if (name.in(lut_name_attr, ID::keep, ID::module_not_derived, ID::src))
 							continue;
 						else
 							log_abort();
-					}
-
-					if (!src.empty()) {
-						carry->attributes.insert(std::make_pair(ID::src, src));
-						lut->attributes.insert(std::make_pair(ID::src, src));
 					}
 
 					module->remove(cell);

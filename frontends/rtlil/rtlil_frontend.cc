@@ -452,13 +452,13 @@ struct RTLILFrontendWorker {
 			if (!flag_overwrite && (flag_lib || (attrbuf.count(ID::blackbox) && attrbuf.at(ID::blackbox).as_bool()))) {
 				log("Ignoring blackbox re-definition of module %s.\n", design->twines().str(module_name));
 				delete_current_module = true;
-			} else if (!flag_nooverwrite && !flag_overwrite && !existing_mod->get_bool_attribute(ID::blackbox)) {
+			} else if (!flag_nooverwrite && !flag_overwrite && !existing_mod->attributes.get_bool(ID::blackbox)) {
 				error("RTLIL error: redefinition of module %s.", design->twines().str(module_name).c_str());
 			} else if (flag_nooverwrite) {
 				log("Ignoring re-definition of module %s.\n", design->twines().str(module_name));
 				delete_current_module = true;
 			} else {
-				log("Replacing existing%s module %s.\n", existing_mod->get_bool_attribute(ID::blackbox) ? " blackbox" : "", design->twines().str(module_name));
+				log("Replacing existing%s module %s.\n", existing_mod->attributes.get_bool(ID::blackbox) ? " blackbox" : "", design->twines().str(module_name));
 				design->remove(existing_mod);
 			}
 		}

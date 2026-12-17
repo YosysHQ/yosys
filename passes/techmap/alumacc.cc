@@ -95,13 +95,13 @@ struct AlumaccWorker
 
 		RTLIL::SigSpec get_eq() {
 			if (GetSize(cached_eq) == 0)
-				cached_eq = alu_cell->module->ReduceAnd(NEW_ID, alu_cell->getPort(ID::X), false, alu_cell->get_src_attribute());
+				cached_eq = alu_cell->module->ReduceAnd(NEW_ID, alu_cell->getPort(ID::X), false, alu_cell->attributes.get_src());
 			return cached_eq;
 		}
 
 		RTLIL::SigSpec get_ne() {
 			if (GetSize(cached_ne) == 0)
-				cached_ne = alu_cell->module->Not(NEW_ID, get_eq(), false, alu_cell->get_src_attribute());
+				cached_ne = alu_cell->module->Not(NEW_ID, get_eq(), false, alu_cell->attributes.get_src());
 			return cached_ne;
 		}
 
@@ -109,7 +109,7 @@ struct AlumaccWorker
 			if (GetSize(cached_cf) == 0) {
 				cached_cf = alu_cell->getPort(ID::CO);
 				log_assert(GetSize(cached_cf) >= 1);
-				cached_cf = alu_cell->module->Not(NEW_ID, cached_cf[GetSize(cached_cf)-1], false, alu_cell->get_src_attribute());
+				cached_cf = alu_cell->module->Not(NEW_ID, cached_cf[GetSize(cached_cf)-1], false, alu_cell->attributes.get_src());
 			}
 			return cached_cf;
 		}
@@ -163,7 +163,7 @@ struct AlumaccWorker
 
 		// merging through a kept wire would leave the old cell alive next to the $macc
 		for (auto wire : module->wires())
-			if (wire->get_bool_attribute(ID::keep))
+			if (wire->attributes.get_bool(ID::keep))
 				for (auto bit : sigmap(wire))
 					bit_users[bit]++;
 
@@ -431,7 +431,7 @@ struct AlumaccWorker
 
 			log("  creating $macc cell for %s: %s\n", n->cell, cell);
 
-			cell->set_src_attribute(n->cell->get_src_attribute());
+			copy_specialized_attributes(cell, n->cell);
 
 			n->macc.optimize(GetSize(n->y));
 			n->macc.to_cell(cell);
@@ -587,7 +587,7 @@ struct AlumaccWorker
 			log("%s: %s\n", message, n->alu_cell);
 
 			if (n->cells.size() > 0)
-				n->alu_cell->set_src_attribute(n->cells[0]->get_src_attribute());
+				copy_specialized_attributes(n->alu_cell, n->cells[0]);
 
 			n->alu_cell->setPort(ID::A, n->a);
 			n->alu_cell->setPort(ID::B, n->b);

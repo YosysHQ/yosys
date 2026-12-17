@@ -20,6 +20,7 @@
 #include "kernel/register.h"
 #include "kernel/log.h"
 #include "kernel/mem.h"
+#include "kernel/attributes/import_export.h"
 #include <sstream>
 #include <set>
 #include <stdlib.h>
@@ -131,9 +132,9 @@ struct MemoryMapWorker
 
 		// check if attributes allow us to infer FFRAM for this memory
 		for (const auto &attr : attributes) {
-			IdString attr_ref = design->twines().find(attr.first);
-			if (attr_ref != IdString::Null && mem.attributes.count(attr_ref)) {
-				const auto &cell_attr = mem.attributes[attr_ref];
+			std::optional<Const> found = export_attribute(&mem, design->twines().find(attr.first));
+			if (found) {
+				const Const &cell_attr = *found;
 				if (attr.second.empty()) {
 					log("Not mapping memory %s in module %s (attribute %s is set).\n",
 							mem.memid, module->name, attr.first);
@@ -272,11 +273,11 @@ struct MemoryMapWorker
 				wire_names.insert(w_out->name.str());
 
 				if (formal && mem.packed && mem.cell->name.isPublic()) {
-					auto hdlname = mem.cell->get_hdlname_attribute();
+					auto hdlname = mem.cell->attributes.get_hdlname();
 					if (hdlname.empty())
 						hdlname.push_back(mem.cell->name.unescape());
 					hdlname.push_back(stringf("[%d]", addr));
-					w_out->set_hdlname_attribute(hdlname);
+					w_out->attributes.set_hdlname(hdlname);
 				}
 
 				if (!w_init.is_fully_undef())

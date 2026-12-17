@@ -201,7 +201,7 @@ struct BugpointPass : public Pass {
 				if (module->get_blackbox_attribute())
 					continue;
 
-				if (module->get_bool_attribute(ID::bugpoint_keep))
+				if (module->attributes.get_bool(ID::bugpoint_keep))
 				    continue;
 
 				if (index++ == seed)
@@ -228,10 +228,10 @@ struct BugpointPass : public Pass {
 					if (!wire->port_id)
 						continue;
 
-					if (!stage2 && wire->get_bool_attribute(ID($bugpoint)))
+					if (!stage2 && wire->attributes.get_bool(ID($bugpoint)))
 						continue;
 
-					if (wire->get_bool_attribute(ID::bugpoint_keep))
+					if (wire->attributes.get_bool(ID::bugpoint_keep))
 						continue;
 
 					if (index++ == seed)
@@ -254,7 +254,7 @@ struct BugpointPass : public Pass {
 				Cell *removed_cell = nullptr;
 				for (auto cell : mod->cells())
 				{
-					if (cell->get_bool_attribute(ID::bugpoint_keep))
+					if (cell->attributes.get_bool(ID::bugpoint_keep))
 						continue;
 
 					if (index++ == seed)
@@ -301,7 +301,7 @@ struct BugpointPass : public Pass {
 						{
 							log_header(design, "Trying to expose cell port %s.%s.%s as module port.\n", mod, cell, PooledName(design_copy.get(), it.first).unescape());
 							RTLIL::Wire *wire = mod->addWire(NEW_ID, port.size());
-							wire->set_bool_attribute(ID($bugpoint));
+							wire->attributes.set_bool(ID($bugpoint));
 							wire->port_input = cell->input(it.first);
 							wire->port_output = cell->output(it.first);
 							cell->unsetPort(it.first);
@@ -323,7 +323,7 @@ struct BugpointPass : public Pass {
 				RTLIL::Process *removed_process = nullptr;
 				for (auto process : mod->processes)
 				{
-					if (process.second->get_bool_attribute(ID::bugpoint_keep))
+					if (process.second->attributes.get_bool(ID::bugpoint_keep))
 						continue;
 
 					if (index++ == seed)
@@ -423,7 +423,7 @@ struct BugpointPass : public Pass {
 				Wire *removed_wire = nullptr;
 				for (auto wire : mod->wires())
 				{
-					if (wire->get_bool_attribute(ID::bugpoint_keep))
+					if (wire->attributes.get_bool(ID::bugpoint_keep))
 						continue;
 
 					if (wire->name.begins_with("$delete_wire") || wire->name.begins_with("$auto$bugpoint"))

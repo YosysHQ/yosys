@@ -17,6 +17,7 @@
  *
  */
 
+#include "kernel/attributes/transfer.h"
 #include "kernel/register.h"
 #include "kernel/sigtools.h"
 #include "kernel/consteval.h"
@@ -55,12 +56,11 @@ RTLIL::SigSpec find_any_lvalue(const RTLIL::Process *proc)
 
 void transfer_wire_sources(const SigSpec &sig, Cell *cell)
 {
-	pool<std::string> sources;
+	std::vector<SrcRef> sources{cell->attributes.get_src()};
 	for (auto chunk : sig.chunks())
-		if (chunk.wire && chunk.wire->has_attribute(ID::src))
-			sources.insert(chunk.wire->attributes[ID::src].decode_string());
-	if (!sources.empty())
-		cell->add_strpool_attribute(ID::src, sources);
+		if (chunk.wire && chunk.wire->attributes.has_src())
+			sources.push_back(chunk.wire->attributes.get_src());
+	cell->attributes.set_src(src_pool(cell).merge(std::span<const SrcRef>{sources}));
 }
 
 void gen_dffsr_complex(RTLIL::Module *mod, RTLIL::SigSpec sig_d, RTLIL::SigSpec sig_q, RTLIL::SigSpec clk, bool clk_polarity,
@@ -92,7 +92,7 @@ void gen_dffsr_complex(RTLIL::Module *mod, RTLIL::SigSpec sig_d, RTLIL::SigSpec 
 	sstr << "$procdff$" << (mod->twines().next_autoidx());
 
 	RTLIL::Cell *cell = mod->addDffsr(sstr.str(), clk, sig_sr_set, sig_sr_clr, sig_d, sig_q, clk_polarity);
-	cell->attributes = proc->attributes;
+	copy_attributes(cell, proc);
 	transfer_wire_sources(sig_q, cell);
 
 	log("  created %s cell `%s' with %s edge clock and multiple level-sensitive resets.\n",
@@ -106,7 +106,7 @@ void gen_aldff(RTLIL::Module *mod, RTLIL::SigSpec sig_in, RTLIL::SigSpec sig_set
 	sstr << "$procdff$" << (mod->twines().next_autoidx());
 
 	RTLIL::Cell *cell = mod->addCell(sstr.str(), ID($aldff));
-	cell->attributes = proc->attributes;
+	copy_attributes(cell, proc);
 	transfer_wire_sources(sig_out, cell);
 
 	cell->parameters[ID::WIDTH] = RTLIL::Const(sig_in.size());
@@ -129,7 +129,7 @@ void gen_dff(RTLIL::Module *mod, RTLIL::SigSpec sig_in, RTLIL::Const val_rst, RT
 	sstr << "$procdff$" << (mod->twines().next_autoidx());
 
 	RTLIL::Cell *cell = mod->addCell(sstr.str(), clk.empty() ? ID($ff) : arst ? ID($adff) : ID($dff));
-	cell->attributes = proc->attributes;
+	copy_attributes(cell, proc);
 	transfer_wire_sources(sig_out, cell);
 
 	cell->parameters[ID::WIDTH] = RTLIL::Const(sig_in.size());
@@ -158,15 +158,14 @@ void gen_dff(RTLIL::Module *mod, RTLIL::SigSpec sig_in, RTLIL::Const val_rst, RT
 	log("%s.\n", message);
 }
 
-template<typename T>
-static void error_at_src(const RTLIL::Process *proc, const RTLIL::Const *src, T msg)
+static void error_at_src(const RTLIL::Process *proc, SrcRef src, const std::string &msg)
 {
-	if ((!src || src->empty()) && proc->attributes.count(ID::src))
-		src = &proc->attributes.at(ID::src);
-	if (!src || src->empty())
+	if (src == SrcRef::Null)
+		src = proc->attributes.get_src();
+	if (src == SrcRef::Null)
 		log_error("%s\n", msg);
 	else
-		log_error("%s: %s\n", src->decode_string(), msg);
+		log_error("%s: %s\n", src_pool(proc->module->design).str(src), msg);
 }
 
 void proc_dff(RTLIL::Module *mod, RTLIL::Process *proc, ConstEval &ce)
@@ -194,8 +193,8 @@ void proc_dff(RTLIL::Module *mod, RTLIL::Process *proc, ConstEval &ce)
 		// works with pointers to SyncRule
 		RTLIL::SyncRule single_async_rule;
 
-		const RTLIL::Const *always_src = nullptr;
-		const RTLIL::Const *any_src = nullptr;
+		SrcRef always_src = SrcRef::Null;
+		SrcRef any_src = SrcRef::Null;
 
 		for (auto sync : proc->syncs)
 		for (auto &action : sync->actions)
@@ -203,8 +202,8 @@ void proc_dff(RTLIL::Module *mod, RTLIL::Process *proc, ConstEval &ce)
 			if (action.lhs.extract(sig).size() == 0)
 				continue;
 
-			if (!any_src)
-				any_src = &action.src;
+			if (any_src == SrcRef::Null)
+				any_src = action.attributes.get_src();
 
 			if (sync->type == RTLIL::SyncType::ST0 || sync->type == RTLIL::SyncType::ST1) {
 				RTLIL::SigSpec rstval = RTLIL::SigSpec(RTLIL::State::Sz, sig.size());
@@ -213,23 +212,23 @@ void proc_dff(RTLIL::Module *mod, RTLIL::Process *proc, ConstEval &ce)
 			}
 			else if (sync->type == RTLIL::SyncType::STp || sync->type == RTLIL::SyncType::STn) {
 				if (sync_edge != NULL && sync_edge != sync)
-					error_at_src(proc, &action.src, stringf("Multiple edge sensitive events found for signal %s", log_signal(sig)));
+					error_at_src(proc, action.attributes.get_src(), stringf("Multiple edge sensitive events found for signal %s", log_signal(sig)));
 				sig.replace(action.lhs, action.rhs, &insig);
 				sync_edge = sync;
 			}
 			else if (sync->type == RTLIL::SyncType::STa) {
 				if (sync_always != NULL && sync_always != sync)
-					error_at_src(proc, &action.src, stringf("Multiple always events found for signal %s", log_signal(sig)));
+					error_at_src(proc, action.attributes.get_src(), stringf("Multiple always events found for signal %s", log_signal(sig)));
 				sig.replace(action.lhs, action.rhs, &insig);
 				sync_always = sync;
-				always_src = &action.src;
+				always_src = action.attributes.get_src();
 			}
 			else if (sync->type == RTLIL::SyncType::STg) {
 				sig.replace(action.lhs, action.rhs, &insig);
 				global_clock = true;
 			}
 			else {
-				error_at_src(proc, &action.src, stringf("Event with any-edge sensitivity found for signal %s", log_signal(sig)));
+				error_at_src(proc, action.attributes.get_src(), stringf("Event with any-edge sensitivity found for signal %s", log_signal(sig)));
 			}
 
 			action.lhs.remove2(sig, &action.rhs);
@@ -256,7 +255,7 @@ void proc_dff(RTLIL::Module *mod, RTLIL::Process *proc, ConstEval &ce)
 			single_async_rule.type = RTLIL::SyncType::ST1;
 			single_async_rule.signal = mod->ReduceOr(NEW_ID, triggers, false, proc->attributes.get_src());
 			// TODO: merge the src of the collapsed rules' actions once something reads it
-			single_async_rule.actions.push_back({sig, rstval, Const("")});
+			single_async_rule.actions.push_back({sig, rstval});
 
 			// Replace existing rules with this new rule
 			async_rules.clear();
