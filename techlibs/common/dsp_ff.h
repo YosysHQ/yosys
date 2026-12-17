@@ -65,10 +65,33 @@ inline bool dsp_same_ff_controls(const MatchPatternBase &pm, Cell *ff, Cell *oth
 	return true;
 }
 
-inline bool dsp_is_extension_of(const SigSpec &sig, const SigSpec &low)
+inline int dsp_signed_width(const SigSpec &sig)
 {
+	int i = GetSize(sig) - 1;
+	while (i > 0 && sig[i] == sig[i-1])
+		i--;
+	return i + 1;
+}
+
+inline bool dsp_postadd_has_product(const MatchPatternBase &pm, Cell *dsp, Cell *add, IdString AB, const SigSpec &low)
+{
+	bool add_signed = pm.param(add, ID::A_SIGNED).as_bool() && pm.param(add, ID::B_SIGNED).as_bool();
+	SigSpec sig = pm.port(add, AB);
+	sig.extend_u0(GetSize(pm.port(add, ID::Y)), add_signed);
+	if (GetSize(sig) <= GetSize(low))
+		return true;
+	SigSpec A = pm.port(dsp, ID::A);
+	SigSpec B = pm.port(dsp, ID::B);
+	bool product_nonnegative = A.msb() == State::S0 && B.msb() == State::S0;
+	int product_width = dsp_signed_width(A) + dsp_signed_width(B);
+	// a nonnegative product does not use its top bit
+	if (product_nonnegative)
+		product_width--;
 	SigSpec high = sig.extract_end(GetSize(low));
-	return high == SigSpec(low[GetSize(low)-1], GetSize(high)) || high == SigSpec(State::S0, GetSize(high));
+	if (high == SigSpec(low.msb(), GetSize(high)))
+		return GetSize(low) >= product_width;
+	// zero extension also drops the sign bit
+	return product_nonnegative && high.is_fully_zero() && GetSize(low) >= product_width - 1;
 }
 
 struct DspFf
