@@ -1,0 +1,19 @@
+read_verilog <<EOT
+module top(input a, input [1:0] b, output y1, output y2, output y3, output y4, output [1:0] y5);
+    wire xw = 1'bx;
+    wire zw = 1'bz;
+    assign y1 = a & xw;
+    assign y2 = a & 1'bx;
+    assign y3 = 1'bx;
+    assign y4 = a | zw;
+    assign y5 = b & 2'b0x;
+endmodule
+EOT
+hierarchy -top top
+
+logger -expect warning "Wire .xw in module top is driven by an undefined value" 1
+logger -expect warning "Wire .zw in module top is driven by an undefined value" 1
+logger -expect warning "Wire .y3 in module top is driven by an undefined value" 1
+logger -expect warning "Undefined constant 1'x used in module top" 1
+check -noundef
+logger -check-expected

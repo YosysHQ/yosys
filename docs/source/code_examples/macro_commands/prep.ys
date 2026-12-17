@@ -12,6 +12,8 @@ formal:    (if -formal)
     setundef -undriven -allconst a:allconst
     peepopt -formalclk
     check
+    techmap -D KEEPDC -max_iter 1 t:$shiftx
+    techmap       -map +/pmux_x.v t:$pmux
     setundef -undriven -anyseq
     check -assert
     memory_nordff
