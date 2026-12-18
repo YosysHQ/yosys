@@ -2484,12 +2484,7 @@ bool AstNode::simplify(bool const_fold, int stage, int width_hint, bool sign_hin
 			}
 			if (children[0]->type == AST_CONSTANT) {
 				if (width != int(children[0]->bits.size())) {
-					RTLIL::Const val;
-					if (children[0]->is_unsized) {
-						val = children[0]->bitsAsUnsizedConst(width);
-					} else {
-						val = children[0]->bitsAsConst(width);
-					}
+					RTLIL::Const val = children[0]->bitsAsConst(width);
 					children[0] = mkconst_bits(location, val.to_bits(), is_signed);
 					fixup_hierarchy_flags();
 				}
@@ -4735,6 +4730,8 @@ replace_fcall_later:;
 		case AST_TO_SIGNED:
 		case AST_TO_UNSIGNED:
 			if (children[0]->type == AST_CONSTANT) {
+				// The cast argument is self-determined. Only the cast result sees the outer width.
+				children[0]->is_unsized = false;
 				RTLIL::Const y = children[0]->bitsAsConst(width_hint, sign_hint);
 				newNode = mkconst_bits(location, y.to_bits(), type == AST_TO_SIGNED);
 			}
@@ -4919,11 +4916,7 @@ replace_fcall_later:;
 				int width = children[0]->bitsAsConst().as_int();
 				if (width <= 0)
 					input_error("Static cast with zero or negative size!\n");
-				RTLIL::Const val;
-				if (children[1]->is_unsized)
-					val = children[1]->bitsAsUnsizedConst(width);
-				else
-					val = children[1]->bitsAsConst(width);
+				RTLIL::Const val = children[1]->bitsAsConst(width);
 				newNode = mkconst_bits(location, val.to_bits(), children[1]->is_signed);
 			}
 			break;

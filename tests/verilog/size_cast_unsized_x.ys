@@ -1,0 +1,20 @@
+design -reset
+read_verilog -formal -sv <<EOT
+module top();
+	// IEEE 1800-2017 6.24.1: a size cast yields a value of the cast width, also
+	// for an unsized literal whose leftmost x extends it
+	localparam logic [7:0] P1 = 4'('hx5);
+	localparam logic [7:0] P2 = 4'('1);
+	localparam logic [7:0] P3 = 4'('hz);
+
+	// reference values from icarus verilog
+	always @* begin
+		assert(P1 === 8'h05);
+		assert(P2 === 8'h0F);
+		assert(P3 === 8'b0000_zzzz);
+	end
+endmodule
+EOT
+prep -top top
+chformal -lower
+sat -verify -enable_undef -set-def-inputs -prove-asserts -show-all

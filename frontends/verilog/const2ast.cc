@@ -255,13 +255,14 @@ std::optional<ConstParser::Parsed> ConstParser::parse(std::string code, char cas
 		default:
 			char next_char = char(tolower(*(endptr+1)));
 			if (next_char == '0' || next_char == '1' || next_char == 'x' || next_char == 'z') {
-				is_unsized = true;
-				my_strtobin(data, endptr+1, 1, 2, case_type, is_unsized);
-			} else {
-				return std::nullopt;
+				my_strtobin(data, endptr+1, 1, 2, case_type, true);
+				return Parsed{std::move(data), is_signed, true, false};
 			}
+			return std::nullopt;
 		}
-		if (len_in_bits < 0) {
+		if (is_unsized) {
+			// Only a leading X or Z in an unsized based literal fills the context (IEEE 1800-2017 5.7.1).
+			is_unsized = data.back() != State::S0 && data.back() != State::S1;
 			if (is_signed && data.back() == State::S1)
 				data.push_back(State::S0);
 		}
