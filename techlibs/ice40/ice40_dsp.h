@@ -308,8 +308,16 @@ struct Ice40Dsp : MatchPattern<Ice40Dsp, Ice40DspMatch>
 			int natural_mul_width = GetSize(n.sigA) + GetSize(n.sigB);
 			int actual_mul_width = GetSize(n.sigH);
 			int actual_acc_width = GetSize(n.sigCD);
+			int add_mul_width = GetSize(port(n.add, n.addAB));
+			int add_width = GetSize(port(n.add, ID::Y));
+			bool mul_signed = param(n.mul, ID::A_SIGNED).as_bool() || param(n.mul, ID::B_SIGNED).as_bool();
+			bool add_signed = param(n.add, ID::A_SIGNED).as_bool() && param(n.add, ID::B_SIGNED).as_bool();
 
-			if ((actual_acc_width > actual_mul_width) && (natural_mul_width > actual_mul_width))
+			if (add_width > add_mul_width && (add_mul_width < natural_mul_width || add_signed != mul_signed))
+				return;
+			if (add_width > 32 && actual_acc_width > 32)
+				return;
+			if (add_width > 32 && add_signed && std::max(natural_mul_width, actual_acc_width) >= 32)
 				return;
 			// If accumulator, check adder width and signedness
 			if (n.sigCD == n.sigH && (actual_acc_width != actual_mul_width) && (param(n.mul, ID::A_SIGNED).as_bool() != param(n.add, ID::A_SIGNED).as_bool()))
@@ -354,7 +362,8 @@ struct Ice40Dsp : MatchPattern<Ice40Dsp, Ice40DspMatch>
 			dff = nullptr;
 
 			// First try entire sigO
-			if (nusers(n.sigO) == 2) {
+			// CO has no register
+			if (nusers(n.sigO) == 2 && GetSize(n.sigO) <= 32) {
 				n.argD = n.sigO;
 				n.argSdff = !n.mux;
 				out_dffe(n);
