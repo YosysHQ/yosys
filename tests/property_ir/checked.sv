@@ -35,38 +35,33 @@ module scope (input clk, input a);
     aa: assert property (@(posedge clk) a);
 endmodule
 
-(* gold_pir_count = 5 *)
+(* gold_pir_count = 4 *)
 module enables (input clk, en, input a);
     always @(posedge clk) begin
-        (* gold_pir_contains = ":enable" *)
-        assert property (@(posedge clk) a);
-
-        (* gold_pir_contains = ":enable (rising-gclk clk (constant false))" *)
+        (* gold_pir_enable = "(rising-gclk clk (constant false))" *)
         assert property (@(posedge clk) a);
 
         if (en) begin
-            (* gold_pir_contains = ":enable (and (rising-gclk clk (constant false)) en)" *)
+            (* gold_pir_enable = "(and (rising-gclk clk (constant false)) en)" *)
             assert property (@(posedge clk) a);
 
             // TODO
-            // (* gold_pir_contains = ":enable (and (rising-gclk clk (constant false)) en)" *)
+            // (* gold_pir_enable = "(and (rising-gclk clk (constant false)) en)" *)
             // assert property (a);
         end
     end
 
     (* gold_pir_contains = "(clk-prop-clocked (and (rising-gclk clk (constant false)) en)" *)
-    assert property (@(posedge clk iff en) a);
-
-    (* gold_pir_not_contains = ":enable" *)
+    (* gold_pir_enable = "" *)
     assert property (@(posedge clk iff en) a);
 endmodule
 
 (* gold_pir_count = 2 *)
 module disables (input clk, rst, input a);
-    (* gold_pir_contains = ":disable-iff rst" *)
+    (* gold_pir_disable = "rst" *)
     assert property (@(posedge clk) disable iff (rst) a);
 
-    (* gold_pir_not_contains = ":disable-iff" *)
+    (* gold_pir_disable = "" *)
     assert property (@(posedge clk) a);
 endmodule
 

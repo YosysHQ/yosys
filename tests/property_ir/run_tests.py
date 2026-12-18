@@ -3,8 +3,16 @@ import shutil
 from pathlib import Path
 
 from pyosys import libyosys as ys
-from ir.base import IrContainer
-from ir.parsing import parse_document, parse_raw_sexpr
+from ir.base import (
+    IrContainer,
+    PropertyDirective,
+    NodeId,
+)
+from ir.parsing import (
+    parse_document,
+    parse_raw_sexpr,
+    parse_expression,
+)
 
 __file_dir__ = Path(__file__).absolute().parent
 
@@ -56,6 +64,68 @@ def check_defs(gate_pir: str, gold_pir: str) -> tuple[bool, str]:
     gold_signals = set(gold_pir.split(','))
     return gate_signals == gold_signals, f"{gate_signals} != {gold_signals}"
 
+def get_directive(container: IrContainer) -> PropertyDirective | str:
+    if len(container.directives) != 1:
+        return "Unable to compare multiple directives"
+
+    directive = container.directives[0]
+    if not isinstance(directive, PropertyDirective):
+        return f"{type(directive)} != PropertyDirective"
+
+    return directive
+
+def check_node_equivalence(gate: NodeId, gold: NodeId, container: IrContainer) -> bool:
+    if gate == gold:
+        return True
+
+    gate_node = container[gate]
+    gold_node = container[gold]
+
+    if gate_node.node_type() != gold_node.node_type():
+        return False
+
+    for gate_child, gold_child in zip(gate_node.get_child_ids(), gold_node.get_child_ids()):
+        if not check_node_equivalence(gate_child, gold_child, container):
+            return False
+
+    return True
+
+def check_wrapped_equivalence(gate: NodeId | None, gold_pir: str, container: IrContainer) -> bool:
+    match (gate, gold_pir):
+        case None, "":
+            return True
+        case None, _:
+            return False
+        case _, "":
+            return False
+
+    if gold_pir.startswith("("):
+        gold_expr = parse_raw_sexpr(gold_pir)
+    else:
+        gold_expr = gold_pir
+    gold = parse_expression(gold_expr, None, container.global_nodes, container)
+    return check_node_equivalence(gate, gold, container)
+
+def check_enable(gate_pir: str, gold_pir: str) -> tuple[bool, str]:
+    container = parse_document_from_sexpr(gate_pir)
+    directive = get_directive(container)
+    if isinstance(directive, str):
+        return False, directive
+
+    enable = directive.enable
+    expected_str = f"':enable {gold_pir}'" if gold_pir else "empty enable"
+    return check_wrapped_equivalence(enable, gold_pir, container), f"Expected {expected_str}, got {gate_pir}"
+
+def check_disable(gate_pir: str, gold_pir: str) -> tuple[bool, str]:
+    container = parse_document_from_sexpr(gate_pir)
+    directive = get_directive(container)
+    if isinstance(directive, str):
+        return False, directive
+
+    disable = directive.disable_iff
+    expected_str = f"':disable_iff {gold_pir}'" if gold_pir else "empty disable"
+    return check_wrapped_equivalence(disable, gold_pir, container), f"Expected {expected_str}, got {gate_pir}"
+
 # check each file
 for file in files:
     d = ys.Design()
@@ -93,19 +163,24 @@ for file in files:
                         checker_type = "full"
                     case "\\gold_pir_contains":
                         checker = check_contains
-                        checker_type = "contains"
                     case "\\gold_pir_not_contains":
                         checker = check_not_contains
-                        checker_type = "not contains"
                     case "\\gold_pir_signals":
                         checker = check_signals
-                        checker_type = "signals"
                     case "\\gold_pir_defs":
                         checker = check_defs
-                        checker_type = "defs"
+                    case "\\gold_pir_enable":
+                        checker = check_enable
+                    case "\\gold_pir_disable":
+                        checker = check_disable
                     case other:
                         assert not other.startswith("\\gold_pir"), f"unknown attribute {attr} for {cell.name}"
                         continue
+
+                if not checker_type:
+                    attr_parts = str(attr).split('_', 2)
+                    if attr_parts[0:2] == ["\\gold", "pir"]:
+                        checker_type = attr_parts[2].replace('_', ' ')
 
                 gate_pir = load_gate_pir(cell, mod_dir)
                 gold_pir = cell.get_string_attribute(attr)
@@ -116,6 +191,7 @@ for file in files:
                     print("  Passed!")
                     properties.append(cell)
                 else:
+                    print("  Failed!")
                     print("  " + err_str)
                     exit(1)
 
