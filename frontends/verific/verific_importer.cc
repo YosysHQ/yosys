@@ -1611,10 +1611,8 @@ void VerificImporter::import_netlist(RTLIL::Design *design, Netlist *nl, std::ma
 					log_error("%sVerific RamNet %s is connected to unsupported instance type %s (%s).\n", announce_src_location(inst),
 							net->Name(), inst->View()->Owner()->Name(), inst->Name());
 
-				if (bits_in_word < min_bits_in_word) {
-					min_bits_in_word = bits_in_word;
-					max_bits_in_addr = inst->Input1Size();
-				}
+				min_bits_in_word = min(min_bits_in_word, bits_in_word);
+				max_bits_in_addr = max(max_bits_in_addr, int(inst->Input1Size()));
 			}
 			ram_word_abits[net] = max_bits_in_addr;
 

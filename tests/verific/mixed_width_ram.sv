@@ -78,3 +78,15 @@ module signed_byte_en(input logic clk, we, input logic [3:0] addr,
   always_ff @(posedge clk) if (we) m[addr][7:0] <= din;
   assign dout = m[addr];
 endmodule
+
+module size1_dim_bit(input logic clk, we, input logic [3:0] a, input logic din, output logic dout);
+  logic [0:0] m [15:0];
+  always_ff @(posedge clk) if (we) m[a] <= din;
+  assign dout = m[a][0];
+endmodule
+
+module size1_dim_word(input logic clk, we, input logic [2:0] a, input logic [3:0] din, output logic [3:0] dout);
+  logic [1:1][3:0] m [7:0];
+  always_ff @(posedge clk) if (we) m[a] <= din;
+  assign dout = m[a][1];
+endmodule
