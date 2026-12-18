@@ -160,9 +160,9 @@ void add_spec(ShardedSigPool::Builder &builder, const ThreadIndex &thread, const
 			builder.insert(thread, {bit, bit.hash_top().yield()});
 }
 
-bool check_any(const ShardedSigPool &sigs, const RTLIL::SigSpec &spec) {
+bool any_used(const ShardedSigPool &used, const RTLIL::SigSpec &spec) {
 	for (SigBit b : spec)
-		if (sigs.find({b, b.hash_top().yield()}) != nullptr)
+		if (b.wire == nullptr || used.find({b, b.hash_top().yield()}) != nullptr)
 			return true;
 	return false;
 }
@@ -318,30 +318,15 @@ struct DeferredUpdates {
 	ShardedVector<RTLIL::Wire*> initialized_wires;
 	DeferredUpdates(ParallelDispatchThreadPool::Subpool &subpool) : update_connections(subpool), initialized_wires(subpool) {}
 };
-struct UsedSignals {
-	// here, "connected" means "driven or driving something"
-	// sigmapped
-	ShardedSigPool connected;
-	// pre-sigmapped
-	ShardedSigPool raw_connected;
 
-	void clear(ParallelDispatchThreadPool::Subpool &subpool) {
-		subpool.run([this](const ParallelDispatchThreadPool::RunCtx &ctx) {
-			connected.clear(ctx);
-			raw_connected.clear(ctx);
-		});
-	}
-};
-
-DeferredUpdates analyse_connectivity(UsedSignals& used, SigConnKinds& sig_analysis, const AnalysisContext& actx) {
+DeferredUpdates analyse_connectivity(ShardedSigPool& used, SigConnKinds& sig_analysis, const AnalysisContext& actx) {
 	DeferredUpdates deferred(actx.subpool);
-	ShardedSigPool::Builder conn_builder(actx.subpool);
-	ShardedSigPool::Builder raw_conn_builder(actx.subpool);
+	ShardedSigPool::Builder used_builder(actx.subpool);
 
 	// gather the usage information for cells and update cell connections with the altered sigmap
 	// also gather the usage information for ports, wires with `keep`
 	// also gather init bits
-	actx.subpool.run([&deferred, &conn_builder, &raw_conn_builder, &sig_analysis, &actx](const ParallelDispatchThreadPool::RunCtx &ctx) {
+	actx.subpool.run([&deferred, &used_builder, &sig_analysis, &actx](const ParallelDispatchThreadPool::RunCtx &ctx) {
 		// Parallel destruction of these sharded structures
 		sig_analysis.clear(ctx);
 
@@ -351,33 +336,23 @@ DeferredUpdates analyse_connectivity(UsedSignals& used, SigConnKinds& sig_analys
 				SigSpec spec = actx.assign_map(sig);
 				if (spec != sig)
 					deferred.update_connections.insert(ctx, {cell, port, spec});
-				add_spec(raw_conn_builder, ctx, spec);
-				add_spec(conn_builder, ctx, spec);
+				add_spec(used_builder, ctx, spec);
 			}
 		}
 		for (int i : ctx.item_range(actx.mod->wires_size())) {
 			RTLIL::Wire *wire = actx.mod->wire_at(i);
-			if (wire->port_id > 0) {
-				RTLIL::SigSpec sig = RTLIL::SigSpec(wire);
-				add_spec(raw_conn_builder, ctx, sig);
-				actx.assign_map.apply(sig);
-				add_spec(conn_builder, ctx, sig);
-			}
-			if (wire->get_bool_attribute(ID::keep)) {
-				RTLIL::SigSpec sig = RTLIL::SigSpec(wire);
-				actx.assign_map.apply(sig);
-				add_spec(conn_builder, ctx, sig);
-			}
 			auto it = wire->attributes.find(ID::init);
-			if (it != wire->attributes.end())
+			bool has_init = it != wire->attributes.end();
+			if (has_init)
 				deferred.initialized_wires.insert(ctx, wire);
+			if (wire->port_id > 0 || wire->get_bool_attribute(ID::keep) || (has_init && !it->second.is_fully_undef()))
+				add_spec(used_builder, ctx, actx.assign_map(wire));
 		}
 	});
-	actx.subpool.run([&conn_builder, &raw_conn_builder](const ParallelDispatchThreadPool::RunCtx &ctx) {
-		conn_builder.process(ctx);
-		raw_conn_builder.process(ctx);
+	actx.subpool.run([&used_builder](const ParallelDispatchThreadPool::RunCtx &ctx) {
+		used_builder.process(ctx);
 	});
-	used = {conn_builder, raw_conn_builder};
+	used = used_builder;
 	return deferred;
 }
 
@@ -386,12 +361,12 @@ struct WireDeleter {
 	ShardedVector<RTLIL::Wire*> remove_init;
 	ShardedVector<std::pair<RTLIL::Wire*, RTLIL::Const>> set_init;
 	ShardedVector<RTLIL::SigSig> new_connections;
-	WireDeleter(UsedSignals& used_sig_analysis, bool purge_mode, const AnalysisContext& actx) :
+	WireDeleter(const ShardedSigPool& used, bool purge_mode, const AnalysisContext& actx) :
 		remove_init(actx.subpool),
 		set_init(actx.subpool),
 		new_connections(actx.subpool) {
 		ShardedVector<RTLIL::Wire*> del_wires(actx.subpool);
-		actx.subpool.run([&actx, purge_mode, &del_wires, &used_sig_analysis, this](const ParallelDispatchThreadPool::RunCtx &ctx) {
+		actx.subpool.run([&actx, purge_mode, &del_wires, &used, this](const ParallelDispatchThreadPool::RunCtx &ctx) {
 			for (int i : ctx.item_range(actx.mod->wires_size())) {
 				RTLIL::Wire *wire = actx.mod->wire_at(i);
 				SigSpec s1 = SigSpec(wire), s2 = actx.assign_map(s1);
@@ -414,13 +389,11 @@ struct WireDeleter {
 				} else
 				if (wire->port_id != 0 || wire->get_bool_attribute(ID::keep) || !initval.is_fully_undef()) {
 					// do not delete anything with "keep" or module ports or initialized wires
-				} else
-				if (!purge_mode && check_public_name(wire) && (check_any(used_sig_analysis.raw_connected, s1) || check_any(used_sig_analysis.connected, s2) || s1 != s2)) {
-					// do not get rid of public names unless in purge mode or if the wire is entirely unused, not even aliased
-				} else
-				if (!check_any(used_sig_analysis.raw_connected, s1)) {
-					// delete wires that aren't used by anything directly
-					goto delete_this_wire;
+				} else {
+					bool is_used = !purge_mode && check_public_name(wire) && any_used(used, s2);
+					is_used = is_used || any_used(used, s1);
+					if (!is_used)
+						goto delete_this_wire;
 				}
 
 				if (0)
@@ -504,7 +477,7 @@ bool rmunused_module_signals(RTLIL::Module *module, ParallelDispatchThreadPool::
 	// Remove all wire-wire connections
 	module->connections_.clear();
 
-	UsedSignals used;
+	ShardedSigPool used;
 	DeferredUpdates deferred = analyse_connectivity(used, conn_kinds, actx);
 	fixup_cell_ports(deferred.update_connections);
 	// Rip up and re-apply init attributes onto representative wires with x-bits
@@ -513,7 +486,9 @@ bool rmunused_module_signals(RTLIL::Module *module, ParallelDispatchThreadPool::
 
 	WireDeleter deleter(used, clean_ctx.flags.purge, actx);
 
-	used.clear(subpool);
+	subpool.run([&used](const ParallelDispatchThreadPool::RunCtx &ctx) {
+		used.clear(ctx);
+	});
 
 	deleter.commit_changes(module);
 	int deleted_and_unreported = deleter.delete_wires(module, clean_ctx.flags.verbose);
