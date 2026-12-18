@@ -1,7 +1,7 @@
 (* gold_pir_count = 4 *)
 module declares (input clk, input a, b);
     always @(posedge clk) begin
-        (* gold_pir_contains = "document" *) // implicit in evaluating the other checks
+        (* gold_pir_contains_sexpr = "document" *) // implicit in evaluating the other checks
         (* gold_pir_defs = "named" *) // should this be forced?
         named: assert property (a);
 

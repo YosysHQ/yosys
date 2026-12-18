@@ -7,6 +7,7 @@ from ir.base import (
     IrContainer,
     PropertyDirective,
     NodeId,
+    RawSExpr,
 )
 from ir.parsing import (
     parse_document,
@@ -92,6 +93,7 @@ def check_scope(gate_pir: str, gold_pir: str) -> tuple[bool, str]:
     gate = directive.evaluation_scope.value
     return gate == gold_pir, f"{gate} != {gold_pir}"
 
+# TODO literals can differ without failing?
 def check_node_equivalence(gate: NodeId, gold: NodeId, container: IrContainer) -> bool:
     if gate == gold:
         return True
@@ -143,6 +145,21 @@ def check_disable(gate_pir: str, gold_pir: str) -> tuple[bool, str]:
     disable = directive.disable_iff
     expected_str = f"':disable_iff {gold_pir}'" if gold_pir else "empty disable"
     return check_wrapped_equivalence(disable, gold_pir, container), f"Expected {expected_str}, got {gate_pir}"
+
+def nested_sexpr_contains(gate: RawSExpr, gold: RawSExpr) -> bool:
+    if not isinstance(gate, list):
+        return gate == gold
+    for node in gate:
+        if nested_sexpr_contains(node, gold):
+            return True
+    return False
+
+def check_contains_sexpr(gate_pir: str, gold_pir: str) -> tuple[bool, str]:
+    document = parse_raw_sexpr(gate_pir)
+    for gold in gold_pir.split(','):
+        if not nested_sexpr_contains(document, gold):
+            return False, f"{gold_pir} not in {document}"
+    return True, ""
 
 def check_contains_node(gate_pir: str, gold_pir: str) -> tuple[bool, str]:
     container = parse_document_from_sexpr(gate_pir)
@@ -210,6 +227,8 @@ for file in files:
                         checker = check_enable
                     case "\\gold_pir_disable":
                         checker = check_disable
+                    case "\\gold_pir_contains_sexpr":
+                        checker = check_contains_sexpr
                     case "\\gold_pir_contains_node":
                         checker = check_contains_node
                     case other:
