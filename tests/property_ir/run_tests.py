@@ -144,6 +144,21 @@ def check_disable(gate_pir: str, gold_pir: str) -> tuple[bool, str]:
     expected_str = f"':disable_iff {gold_pir}'" if gold_pir else "empty disable"
     return check_wrapped_equivalence(disable, gold_pir, container), f"Expected {expected_str}, got {gate_pir}"
 
+def check_contains_node(gate_pir: str, gold_pir: str) -> tuple[bool, str]:
+    container = parse_document_from_sexpr(gate_pir)
+    stop_before = container.next_raw_node_id
+
+    gold_expr = parse_raw_sexpr(gold_pir)
+    gold = parse_expression(gold_expr, None, container.source_nodes, container)
+
+    for node in container.nodes.keys():
+        if node.raw >= stop_before:
+            break
+        if check_node_equivalence(node, gold, container):
+            return True, ""
+
+    return False, f"{gold_pir} not in {gate_pir}"
+
 # check each file
 for file in files:
     d = ys.Design()
@@ -195,6 +210,8 @@ for file in files:
                         checker = check_enable
                     case "\\gold_pir_disable":
                         checker = check_disable
+                    case "\\gold_pir_contains_node":
+                        checker = check_contains_node
                     case other:
                         assert not other.startswith("\\gold_pir"), f"unknown attribute {attr} for {cell.name}"
                         continue

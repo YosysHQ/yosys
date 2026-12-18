@@ -57,7 +57,8 @@ module enables (input clk, en, input a);
         end
     end
 
-    (* gold_pir_contains = "(clk-prop-clocked (and (rising-gclk clk (constant false)) en)" *)
+    // should we check this is the first child of a 'clk-prop-clocked'?
+    (* gold_pir_contains_node = "(and (rising-gclk clk (constant false)) en)" *)
     (* gold_pir_enable = "" *)
     assert property (@(posedge clk iff en) a);
 endmodule
