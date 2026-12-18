@@ -36,10 +36,10 @@ void rmunused_module(RTLIL::Module *module, bool rminit, CleanRunContext &clean_
 	ParallelDispatchThreadPool::Subpool subpool(clean_ctx.thread_pool, num_worker_threads);
 	remove_temporary_cells(module, subpool, clean_ctx.flags.verbose);
 	rmunused_module_cells(module, subpool, clean_ctx);
-	while (rmunused_module_signals(module, subpool, clean_ctx)) { }
+	rmunused_module_signals(module, subpool, clean_ctx);
 
 	if (rminit && rmunused_module_init(module, subpool, clean_ctx.flags.verbose))
-		while (rmunused_module_signals(module, subpool, clean_ctx)) { }
+		rmunused_module_signals(module, subpool, clean_ctx);
 }
 
 struct OptCleanPass : public Pass {

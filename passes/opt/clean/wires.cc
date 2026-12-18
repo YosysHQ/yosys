@@ -434,8 +434,12 @@ struct WireDeleter {
 			wire->attributes.erase(ID::init);
 		for (auto &p : set_init)
 			p.first->attributes[ID::init] = std::move(p.second);
-		for (auto &conn : new_connections)
-			mod->connect(std::move(conn));
+		for (auto &conn : new_connections) {
+			if (!del_wires_queue.empty())
+				conn.second.remove2(del_wires_queue, &conn.first);
+			if (!conn.first.empty())
+				mod->connect(std::move(conn));
+		}
 	}
 	int delete_wires(RTLIL::Module* mod, bool verbose) {
 		int deleted_and_unreported = 0;
@@ -454,7 +458,7 @@ PRIVATE_NAMESPACE_END
 
 YOSYS_NAMESPACE_BEGIN
 
-bool rmunused_module_signals(RTLIL::Module *module, ParallelDispatchThreadPool::Subpool &subpool, CleanRunContext &clean_ctx)
+void rmunused_module_signals(RTLIL::Module *module, ParallelDispatchThreadPool::Subpool &subpool, CleanRunContext &clean_ctx)
 {
 	// Passing actx to function == function does parallel work
 	// Not passing module as function argument == function does not modify module
@@ -501,8 +505,6 @@ bool rmunused_module_signals(RTLIL::Module *module, ParallelDispatchThreadPool::
 
 	if (deleted_total)
 		module->design->scratchpad_set_bool("opt.did_something", true);
-
-	return deleted_total != 0;
 }
 
 YOSYS_NAMESPACE_END
