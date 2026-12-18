@@ -74,6 +74,24 @@ def get_directive(container: IrContainer) -> PropertyDirective | str:
 
     return directive
 
+def check_directive(gate_pir: str, gold_pir: str) -> tuple[bool, str]:
+    container = parse_document_from_sexpr(gate_pir)
+    directive = get_directive(container)
+    if isinstance(directive, str):
+        return False, directive
+
+    gate = directive.op_symbol()
+    return gate == gold_pir, f"{gate} != {gold_pir}"
+
+def check_scope(gate_pir: str, gold_pir: str) -> tuple[bool, str]:
+    container = parse_document_from_sexpr(gate_pir)
+    directive = get_directive(container)
+    if isinstance(directive, str):
+        return False, directive
+
+    gate = directive.evaluation_scope.value
+    return gate == gold_pir, f"{gate} != {gold_pir}"
+
 def check_node_equivalence(gate: NodeId, gold: NodeId, container: IrContainer) -> bool:
     if gate == gold:
         return True
@@ -169,6 +187,10 @@ for file in files:
                         checker = check_signals
                     case "\\gold_pir_defs":
                         checker = check_defs
+                    case "\\gold_pir_directive":
+                        checker = check_directive
+                    case "\\gold_pir_scope":
+                        checker = check_scope
                     case "\\gold_pir_enable":
                         checker = check_enable
                     case "\\gold_pir_disable":

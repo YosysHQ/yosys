@@ -13,25 +13,31 @@ module declares (input clk, input a, b);
     assert property (@(posedge clk) b);
 endmodule
 
-(* gold_pir_count = 2 *)
+(* gold_pir_count = 4 *)
 module properties (input clk, input a);
     always @(posedge clk) begin
-        (* gold_pir_contains = "assert-property a1" *)
-        a1: assert property (a);
+        (* gold_pir_directive = "assert-property" *)
+        assert property (a);
 
-        (* gold_pir_contains = "cover-property a2" *)
-        a2: cover property (a);
+        (* gold_pir_directive = "assume-property" *)
+        assume property (a);
+
+        (* gold_pir_directive = "cover-property" *) // could this equally be cover-sequence?
+        cover property (a);
+
+        (* gold_pir_directive = "restrict-property" *)
+        restrict property (a);
     end
 endmodule
 
 (* gold_pir_count = 2 *)
 module scope (input clk, input a);
     initial begin
-        (* gold_pir_contains = ":evaluation-scope initial" *)
+        (* gold_pir_scope = "initial" *)
         ia: assert property (@(posedge clk) a);
     end
 
-    (* gold_pir_contains = ":evaluation-scope always" *)
+    (* gold_pir_scope = "always" *)
     aa: assert property (@(posedge clk) a);
 endmodule
 
