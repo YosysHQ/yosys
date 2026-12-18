@@ -29,6 +29,7 @@
 #include "kernel/rtlil.h"
 #include "kernel/fmt.h"
 #include "frontends/verilog/verilog_location.h"
+#include "frontends/common/common.h"
 #include <stdint.h>
 #include <mutex>
 #include <set>
@@ -211,12 +212,6 @@ namespace AST
 		// set for IDs typed to an enumeration, not used
 		bool is_enum;
 
-		// Declared range for array dimension.
-		struct dimension_t {
-			int range_right;     // lsb in [msb:lsb]
-			int range_width;     // msb - lsb + 1
-			bool range_swapped;  // if the declared msb < lsb, msb and lsb above are swapped
-		};
 		// Packed and unpacked dimensions for arrays.
 		// Unpacked dimensions go first, to follow the order of indexing.
 		std::vector<dimension_t> dimensions;

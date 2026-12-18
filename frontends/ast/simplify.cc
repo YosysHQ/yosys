@@ -327,9 +327,8 @@ static std::vector<int> array_indices_from_position(AstNode *mem, const std::vec
 
 	std::vector<int> indices(num_dims);
 	for (int d = 0; d < num_dims; d++) {
-		int low = mem->dimensions[d].range_right;
-		int high = low + mem->dimensions[d].range_width - 1;
-		indices[d] = mem->dimensions[d].range_swapped ? (low + position[d]) : (high - position[d]);
+		const dimension_t &dim = mem->dimensions[d];
+		indices[d] = dim.index(dim.range_width - 1 - position[d]);
 	}
 	return indices;
 }

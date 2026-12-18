@@ -1,0 +1,5 @@
+logger -expect error "mixed_width_ram_err.sv:[0-9]+\.[0-9]+-[0-9]+\.[0-9]+: Can't split 8-chunk port of RAM 'm' along its dimensions." 1
+verific -sv mixed_width_ram_err.sv
+verific -import top
+logger -check-expected
+design -reset
