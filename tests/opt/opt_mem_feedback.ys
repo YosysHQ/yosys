@@ -41,7 +41,11 @@ select -assert-count 1 t:$memrd_v2
 memory_map
 design -save postopt
 
-equiv_opt -assert -run prepare: :
+design -copy-from preopt -as gold A:top
+design -copy-from postopt -as gate A:top
+equiv_make gold gate equiv
+equiv_induct equiv
+equiv_status -assert equiv
 
 
 
@@ -90,7 +94,11 @@ select -assert-count 1 t:$memrd
 memory_map
 design -save postopt
 
-equiv_opt -assert -run prepare: :
+design -copy-from preopt -as gold A:top
+design -copy-from postopt -as gate A:top
+equiv_make gold gate equiv
+equiv_induct equiv
+equiv_status -assert equiv
 
 
 
@@ -139,7 +147,11 @@ select -assert-count 1 t:$memrd
 memory_map
 design -save postopt
 
-equiv_opt -assert -run prepare: :
+design -copy-from preopt -as gold A:top
+design -copy-from postopt -as gate A:top
+equiv_make gold gate equiv
+equiv_induct equiv
+equiv_status -assert equiv
 
 
 
@@ -186,7 +198,11 @@ select -assert-count 1 t:$memrd_v2
 memory_map
 design -save postopt
 
-equiv_opt -assert -run prepare: :
+design -copy-from preopt -as gold A:top
+design -copy-from postopt -as gate A:top
+equiv_make gold gate equiv
+equiv_induct equiv
+equiv_status -assert equiv
 
 # $bmux on feedback path
 
@@ -231,4 +247,8 @@ select -assert-none t:$memrd
 memory_map
 design -save postopt
 
-equiv_opt -assert -run prepare: :
+design -copy-from preopt -as gold A:top
+design -copy-from postopt -as gate A:top
+equiv_make gold gate equiv
+equiv_induct equiv
+equiv_status -assert equiv
