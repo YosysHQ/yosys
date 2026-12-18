@@ -1,0 +1,123 @@
+read_rtlil <<EOT
+module \connected_to_private
+  wire \a
+  wire $b
+  connect \a $b
+end
+
+module \connected_to_cell
+  wire \a
+  wire \b
+  connect \a \b
+  attribute \keep 1
+  cell $_NOT_ \driver
+    connect \A 1'0
+    connect \Y \b
+  end
+end
+
+module \connected_to_port
+  wire input 1 \i
+  wire \a
+  connect \a \i
+end
+
+module \connected_to_keep
+  wire \a
+  attribute \keep 1
+  wire \k
+  connect \a \k
+end
+
+module \connected_to_constant
+  wire \a
+  connect \a 1'0
+end
+
+module \connected_to_init
+  wire \a
+  attribute \init 1'1
+  wire \b
+  connect \a \b
+end
+
+module \connected_to_undef_init
+  wire \a
+  attribute \init 1'x
+  wire \b
+  connect \a \b
+end
+
+module \connected_to_spare_bit_of_a
+  wire input 1 \i
+  wire width 2 \a
+  wire \b
+  connect \a [0] \i
+  connect \a [1] \b
+end
+
+module \connected_to_spare_bit_of_b
+  wire input 1 \i
+  wire \a
+  wire width 2 \b
+  connect \b [0] \i
+  connect \b [1] \a
+end
+
+module \only_spare_bit_connected
+  wire \a
+  wire width 2 \b
+  connect \b [1] \a
+  attribute \keep 1
+  cell $_NOT_ \driver
+    connect \A 1'0
+    connect \Y \b [0]
+  end
+end
+
+module \overlapping
+  wire width 2 \a
+  wire width 2 \b
+  wire width 2 \c
+  connect \b [0] \a [1]
+  connect \c [0] \b [1]
+end
+
+module \keeps_connected_by_public
+  attribute \keep 1
+  wire \k
+  attribute \keep 1
+  wire \l
+  attribute \foo 1
+  attribute \bar 1
+  wire \a
+  connect \k \a
+  connect \l \a
+end
+EOT
+design -save gold
+
+opt_clean
+select -assert-none connected_to_private/w:*
+select -assert-count 1 connected_to_cell/w:a
+select -assert-count 1 connected_to_cell/w:b
+select -assert-count 1 connected_to_port/w:a
+select -assert-count 1 connected_to_keep/w:a
+select -assert-count 1 connected_to_constant/w:a
+select -assert-count 1 connected_to_init/w:a
+select -assert-count 1 connected_to_init/w:b
+select -assert-none connected_to_undef_init/w:*
+select -assert-count 1 connected_to_spare_bit_of_a/w:a
+select -assert-none connected_to_spare_bit_of_a/w:b
+select -assert-count 1 connected_to_spare_bit_of_b/w:b
+select -assert-none connected_to_spare_bit_of_b/w:a
+select -assert-count 1 only_spare_bit_connected/w:b
+select -assert-none only_spare_bit_connected/w:a
+select -assert-none overlapping/w:*
+
+write_rtlil opt_clean_public_wires.out
+! ! grep -qF 'connect { } { }' opt_clean_public_wires.out
+
+design -load gold
+opt_clean -purge
+select -assert-count 1 keeps_connected_by_public/w:k %x* keeps_connected_by_public/w:l %i
