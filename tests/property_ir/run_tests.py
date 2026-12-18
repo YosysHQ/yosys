@@ -19,6 +19,7 @@ __file_dir__ = Path(__file__).absolute().parent
 
 files = [
     "checked.sv",
+    "basic.sv",
 ]
 
 def load_gate_pir(cell: ys.Cell, mod_dir: Path) -> str:

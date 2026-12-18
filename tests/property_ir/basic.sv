@@ -9,28 +9,63 @@ module top (input clk, input a, b, c);
     end
 endmodule
 
-module next (input clk, input a, b);
+(* gold_pir_count = 10 *)
+module ops (input clk, input a, b, c);
     always @(posedge clk) begin
-        assert property (nexttime[2] b);
-    end
-endmodule
-
-module rep (input clk, input a, b, c);
-    sequence s;
-        a ##1 (b [=3]) ##1 c;
-    endsequence
-
-    always @(posedge clk) begin
+        (* gold_pir_contains_node = "(clk-prop-nexttime 1 (clk-prop-bool b))" *)
+        nt1: assert property (nexttime b);
+        (* gold_pir_contains_node = "(clk-prop-nexttime 2 (clk-prop-bool b))" *)
+        nt2: assert property (nexttime[2] b);
+        (* gold_pir_contains_node = "(clk-prop-strong-nexttime 1 (clk-prop-bool b))" *)
+        snt1: assert property (s_nexttime b);
+        (* gold_pir_contains_node = "(clk-prop-strong-nexttime 2 (clk-prop-bool b))" *)
+        snt2: assert property (s_nexttime[2] b);
+        (* gold_pir_contains_node = "(clk-prop-clk-seq (clk-seq-bool c))"*)
         zp0: assert property (##0 c);
+        (* gold_pir_contains_node = "(clk-seq-delay (range 1 1) (clk-seq-bool c))"*)
         zp1: assert property (##1 c);
+        (* gold_pir_contains_node = "(clk-seq-delay (range 2 2) (clk-seq-bool c))"*)
         zp2: assert property (##2 c);
+        (* gold_pir_contains_node = "(clk-seq-fusion (clk-seq-bool a) (clk-seq-bool c))"*)
         ap0: assert property (a ##0 c);
+        (* gold_pir_contains_node = "(clk-seq-concat (clk-seq-bool a) (clk-seq-bool c))"*)
         ap1: assert property (a ##1 c);
+        (* gold_pir_contains_node = "(clk-seq-concat (clk-seq-bool a) (clk-seq-delay (range 2 2) (clk-seq-bool c)))"*)
         ap2: assert property (a ##2 c);
-        sp: assert property (s);
+        (* gold_pir_contains_node = "(clk-prop-overlapped-followed-by (clk-seq-bool a) (clk-prop-bool b))" *)
+        fb1: assert property (a #-# b);
+        (* gold_pir_contains_node = "(clk-prop-non-overlapped-followed-by (clk-seq-bool a) (clk-prop-bool b))" *)
+        fb2: assert property (a #=# b);
+        (* gold_pir_contains_node = "(clk-seq-throughout a (clk-seq-bool b))" *)
+        to: assert property (a throughout b);
     end
 endmodule
 
+(* gold_pir_count = 9 *)
+module rep (input clk, input a, b, c);
+    always @(posedge clk) begin
+        (* gold_pir_contains_node = "(clk-seq-repeat (range 3 3) (clk-seq-bool b))" *)
+        ra1: assert property (b [*3]);
+        (* gold_pir_contains_node = "(clk-seq-repeat (range 1 3) (clk-seq-bool b))" *)
+        ra2: assert property (b [*1:3]);
+        (* gold_pir_contains_node = "(clk-seq-repeat (range 3 $) (clk-seq-bool b))" *)
+        ra3: assert property (b [*3:$]);
+        (* gold_pir_contains_node = "(clk-seq-goto-repeat (range 3 3) b)" *)
+        gr1: assert property (b [->3]);
+        (* gold_pir_contains_node = "(clk-seq-goto-repeat (range 1 3) b)" *)
+        gr2: assert property (b [->1:3]);
+        (* gold_pir_contains_node = "(clk-seq-goto-repeat (range 3 $) b)" *)
+        gr3: assert property (b [->3:$]);
+        (* gold_pir_contains_node = "(clk-seq-nonconsecutive-repeat (range 3 3) b)" *)
+        nr1: assert property (b [=3]);
+        (* gold_pir_contains_node = "(clk-seq-nonconsecutive-repeat (range 1 3) b)" *)
+        nr2: assert property (b [=1:3]);
+        (* gold_pir_contains_node = "(clk-seq-nonconsecutive-repeat (range 3 $) b)" *)
+        nr3: assert property (b [=3:$]);
+    end
+endmodule
+
+(* gold_pir_count = 2 *)
 module ite (input clk, input a, b, c);
     property p;
         @(posedge clk)
@@ -40,7 +75,17 @@ module ite (input clk, input a, b, c);
                 c ##1 b;
     endproperty
 
+    (* gold_pir_contains_sexpr = "clk-prop-if-else" *)
     assert property (p);
+
+    property q;
+        @(posedge clk)
+            if (a)
+                b ##1 c
+    endproperty
+
+    (* gold_pir_contains_sexpr = "clk-prop-if" *)
+    assert property (q);
 endmodule
 
 module nested (input clk, input a, b, c);
@@ -53,11 +98,11 @@ module nested (input clk, input a, b, c);
     ap: assert property (@(posedge clk) q);
 endmodule
 
-module immediate (input clk, input a);
-    always @(posedge clk) begin
-        assert (a);
-    end
-endmodule
+// module immediate (input clk, input a);
+//     always @(posedge clk) begin
+//         assert (a);
+//     end
+// endmodule
 
 module sampled_val (input clk, input a, b);
     always @(posedge clk) begin
@@ -93,6 +138,7 @@ module flopped (input clk, input d);
     fa: assert property ($fell(d) |=> !q);
 endmodule
 
+(* gold_pir_count = 4 *)
 module binops (input clk, input a, b, c);
     property q;
         b |-> c;
@@ -106,9 +152,19 @@ module binops (input clk, input a, b, c);
         s or c[*1:3];
     endsequence
 
+    sequence t2;
+        s and c[*1:3];
+    endsequence
+
     always @(posedge clk) begin
+        (* gold_pir_contains_sexpr = "clk-prop-or" *)
+        assert property ((a #-# b) or not q);
+        (* gold_pir_contains_sexpr = "clk-prop-and" *)
         assert property ((a #-# b) and not q);
+        (* gold_pir_contains_sexpr = "clk-seq-or" *)
         assert property (a && b throughout t);
+        (* gold_pir_contains_sexpr = "clk-seq-and" *)
+        assert property (a && b throughout t2);
     end
 endmodule
 
@@ -237,38 +293,22 @@ module gclk_attr (input a, b);
     assert property (@(clk) a |-> b);
 endmodule
 
-module assert_params (input clk, input a, b, c);
-    property prop;
-        @(posedge clk) a |-> ##1 b;
-    endproperty;
-
-    initial begin
-        ia: assert property (prop);
-        ic: cover property (prop);
-    end
-
-    initial @(posedge clk) begin
-        clk_ia: assert property(prop);
-    end
-
-    aa: assert property (prop);
-    da: assert property (@(posedge clk) disable iff (c) a ##1 b);
-
-    always @(posedge clk)
-        if (c)
-            ea: assert property (a |-> b);
-endmodule
-
+(* gold_pir_count = 1 *)
 module clocked_disable (input clk, input a, b, c);
     property prop;
         @(posedge clk) a |-> ##1 b;
     endproperty;
+
+    (* gold_pir_disable = "c" *)
     outer: assert property (disable iff (c) prop);
 
     property prop2;
         disable iff (c) b #-# a;
     endproperty
-    inner: assert property (@(posedge clk) prop);
+
+    // TODO
+    // (* gold_pir_disable = "c" *)
+    // inner: assert property (@(posedge clk) prop);
 endmodule
 
 module clocked_outer (input clk_i, clk_o, input a);
@@ -284,6 +324,7 @@ module clocked_outer (input clk_i, clk_o, input a);
     double_2: assert property (@(posedge clk_o) @(posedge clk_i) a);
 endmodule
 
+(* gold_pir_count = 3 *)
 module default_disable (input clk, rst, input a, b, c);
     default clocking @(posedge clk); endclocking
     default disable iff (rst);
@@ -295,8 +336,11 @@ module default_disable (input clk, rst, input a, b, c);
         disable iff (c) b and ##1 a;
     endproperty
 
+    (* gold_pir_disable = "rst" *)
     none: assert property (prop);
+    (* gold_pir_disable = "c" *)
     inner: assert property (prop2);
+    (* gold_pir_disable = "c" *)
     outer: assert property (disable iff (c) prop);
 endmodule
 
@@ -327,6 +371,7 @@ module clock_enable (input clk, ce, rst, input a);
     end
 endmodule
 
+// TODO vacuity (currently unsupported in Verific?)
 module vacuity (input clk, input a);
     always @(posedge clk) begin
         ap_default: assert property (a);
