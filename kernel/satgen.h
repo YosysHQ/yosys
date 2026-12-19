@@ -76,6 +76,7 @@ struct SatGen
 	bool model_undef;
 	bool def_formal = false;
 	bool model_barriers = false;
+	bool free_undef = false;
 
 	SatGen(ezSAT *ez, const SigMap *sigmap, std::string prefix = std::string()) :
 			ez(ez), sigmap(sigmap), prefix(prefix), ignore_div_by_zero(false), model_undef(false)
@@ -98,7 +99,8 @@ struct SatGen
 
 		for (auto &bit : sig)
 			if (bit.wire == NULL) {
-				if (model_undef && dup_undef && bit == RTLIL::State::Sx)
+				bool undef_const = bit == RTLIL::State::Sx || (free_undef && bit == RTLIL::State::Sz);
+				if ((model_undef || free_undef) && dup_undef && undef_const)
 					vec.push_back(ez->frozen_literal());
 				else
 					vec.push_back(bit == (undef_mode ? RTLIL::State::Sx : RTLIL::State::S1) ? ez->CONST_TRUE : ez->CONST_FALSE);
