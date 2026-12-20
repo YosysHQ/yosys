@@ -108,7 +108,8 @@ struct XilinxDsp48aPack : MatchPattern<XilinxDsp48aPack, XilinxDsp48aPackMatch>
 		return (m.sigD.empty() || m.sigD.is_fully_zero()) &&
 				param(m.dsp, ID::B0REG).as_int() == 0 &&
 				// Ensure that preAdder not already used
-				port(m.dsp, ID::OPMODE, SigSpec()).extract(4, 1).is_fully_zero();
+				port(m.dsp, ID::OPMODE, SigSpec()).extract(4, 1).is_fully_zero() &&
+				(!m.ffB1 || xilinx_dsp_ff_private(*this, m.ffB1, m.dsp, ID::B));
 	}
 
 	// (1) Starting from a DSP48A/DSP48A1 cell

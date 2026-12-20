@@ -150,7 +150,8 @@ struct XilinxDspPack : MatchPattern<XilinxDspPack, XilinxDspPackMatch>
 		return (m.sigD.empty() || m.sigD.is_fully_zero()) &&
 				// Ensure that preAdder not already used
 				param(m.dsp, ID::USE_DPORT).decode_string() == "FALSE" &&
-				port(m.dsp, ID::INMODE, Const(0, 5)).is_fully_zero();
+				port(m.dsp, ID::INMODE, Const(0, 5)).is_fully_zero() &&
+				(!m.ffAD || xilinx_dsp_ff_private(*this, m.ffAD, m.dsp, ID::A));
 	}
 
 	// (1) Starting from a DSP48E1 cell

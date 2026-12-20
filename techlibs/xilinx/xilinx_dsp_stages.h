@@ -34,6 +34,21 @@ bool xilinx_dsp_preadder_fits(const Pattern &pm, Cell *cell, const SigSpec &sig,
 	return low >= y_low && high <= y_high;
 }
 
+template <typename Pattern>
+bool xilinx_dsp_ff_private(const Pattern &pm, Cell *ff, Cell *dsp, IdString portname)
+{
+	SigSpec Q = pm.port(ff, ID::Q);
+	if (pm.nusers(Q) != 2)
+		return false;
+	pool<SigBit> bits = Q.to_sigbit_pool();
+	for (auto &conn : dsp->connections())
+		if (conn.first != portname)
+			for (auto bit : pm.port(dsp, conn.first))
+				if (bits.count(bit))
+					return false;
+	return true;
+}
+
 // Stages shared by the DSP48E1 and DSP48A patterns
 
 template <typename Pattern>
