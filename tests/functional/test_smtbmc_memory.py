@@ -9,6 +9,8 @@ pytestmark = pytest.mark.skipif(shutil.which("z3") is None, reason="z3 not avail
 BODIES = {
     # mem[0] does not exist and reads 0 (#2465)
     "nonpow2_oob_read": "reg [3:0] mem [1:3]; always @* assert(mem[0] == 0);",
+    # mem[3] is past the last word and reads 0
+    "nonpow2_oob_read_above": "reg [3:0] mem [0:2]; always @* assert(mem[3] == 0);",
     # mem[2] keeps its init
     "init_start_offset": "reg [3:0] mem [2:5]; initial mem[2] = 1; always @* assert(mem[2] == 1);",
 }
