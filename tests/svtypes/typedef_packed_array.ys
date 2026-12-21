@@ -1,0 +1,14 @@
+read_verilog -sv <<EOT
+typedef struct packed { logic [1:0] a; logic [1:0] b; } pair_t;
+module top(input pair_t [3:0] x, output [15:0] y, z, output [3:0] hi, lo);
+	pair_t [0:3] t;
+	assign t = x;
+	assign y = x;
+	assign z = t;
+	assign hi = t[0];
+	assign lo = x[0];
+endmodule
+EOT
+prep -top top
+check -assert
+sat -verify -set x 16'habcd -prove y 16'habcd -prove z 16'habcd -prove hi 4'ha -prove lo 4'hd
