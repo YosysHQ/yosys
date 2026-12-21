@@ -832,7 +832,7 @@ struct OnehotPass : public Pass {
 						log("  replacing with constant 0 driver.\n");
 					else
 						log("Replacing one-hot $eq(%s, %s) cell %s/%s with constant 0 driver.\n", log_signal(A), log_signal(B), module, cell);
-					module->connect(Y, SigSpec(1, GetSize(Y)));
+					module->connect(Y, SigSpec(0, GetSize(Y)));
 				}
 				else
 				{
