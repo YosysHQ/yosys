@@ -425,17 +425,6 @@ void database_reduce(std::vector<mutate_t> &database, const mutate_opts_t &opts,
 	log("Covered %d/%d wire bits (%.2f%%).\n", covered_wirebit_cnt, GetSize(coverdb.wirebit_db), 100.0 * covered_wirebit_cnt / GetSize(coverdb.wirebit_db));
 }
 
-bool mem_fixed_bit(Cell *cell, IdString port, int bit)
-{
-	if (cell->type.in(ID($meminit), ID($meminit_v2)))
-		return true;
-	if (cell->type.in(ID($memrd), ID($memrd_v2)))
-		return port.in(ID::EN, ID::ARST, ID::SRST) && !cell->getParam(ID::CLK_ENABLE).as_bool();
-	if (cell->type.in(ID($mem), ID($mem_v2)))
-		return port.in(ID::RD_EN, ID::RD_ARST, ID::RD_SRST) && cell->getParam(ID::RD_CLK_ENABLE)[bit] != State::S1;
-	return false;
-}
-
 void mutate_list(Design *design, const mutate_opts_t &opts, const string &filename, const string &srcsfile, int N)
 {
 	pool<string> sources;
@@ -492,10 +481,15 @@ void mutate_list(Design *design, const mutate_opts_t &opts, const string &filena
 			if (!opts.cell.empty() && cell->name != opts.cell)
 				continue;
 
+			const auto cell_src = cell->get_strpool_attribute(ID::src);
+			if (!srcsfile.empty())
+				sources.insert(cell_src.begin(), cell_src.end());
+
 			for (auto &conn : cell->connections())
 			{
+				const auto fixed = cell->fixed_input_mask(conn.first);
 				for (int i = 0; i < GetSize(conn.second); i++) {
-					if (mem_fixed_bit(cell, conn.first, i))
+					if (!fixed.empty() && fixed[i])
 						continue;
 
 					mutate_t entry;
@@ -504,19 +498,19 @@ void mutate_list(Design *design, const mutate_opts_t &opts, const string &filena
 					entry.port = conn.first;
 					entry.portbit = i;
 
-					for (auto &s : cell->get_strpool_attribute(ID::src))
+					for (auto &s : cell_src)
 						entry.src.insert(s);
 
 					SigBit bit = sigmap(conn.second[i]);
 					if (bit.wire && bit.wire->name.isPublic() && (cell->output(conn.first) || bit_user_cnt[bit] == 1)) {
-						for (auto &s : bit.wire->get_strpool_attribute(ID::src))
+						for (auto &s : bit.wire->get_strpool_attribute(ID::src)) {
 							entry.src.insert(s);
+							if (!srcsfile.empty())
+								sources.insert(s);
+						}
 						entry.wire = bit.wire->name;
 						entry.wirebit = bit.offset;
 					}
-
-					if (!srcsfile.empty())
-						sources.insert(entry.src.begin(), entry.src.end());
 
 					entry.mode = "inv";
 					database_add(database, opts, entry);

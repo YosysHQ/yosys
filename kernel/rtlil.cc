@@ -4301,6 +4301,53 @@ RTLIL::PortDir RTLIL::Cell::port_dir(RTLIL::IdString portname) const
 	return PortDir::PD_UNKNOWN;
 }
 
+std::vector<bool> RTLIL::Cell::fixed_input_mask(IdString port) const
+{
+	if (type.in(ID($meminit), ID($meminit_v2)))
+		return std::vector<bool>(GetSize(getPort(port)), true);
+
+	if (type.in(ID($memrd), ID($memrd_v2)) && port.in(ID::EN, ID::ARST, ID::SRST))
+		return {!getParam(ID::CLK_ENABLE).as_bool()};
+
+	if (type.in(ID($mem), ID($mem_v2)) && port.in(ID::RD_EN, ID::RD_ARST, ID::RD_SRST)) {
+		const auto &clocked = getParam(ID::RD_CLK_ENABLE);
+		std::vector<bool> fixed(GetSize(getPort(port)));
+		for (int i = 0; i < GetSize(fixed); i++)
+			fixed[i] = clocked[i] != State::S1;
+		return fixed;
+	}
+
+	if (port == ID::ADDR && has_memid()) {
+		auto memid = twines().find(getParam(ID::MEMID).decode_string());
+		auto mem = module->memories.at(memid);
+		log_assert(mem->width > 0);
+		int wide_log2 = ceil_log2(GetSize(getPort(ID::DATA)) / mem->width);
+		std::vector<bool> fixed(wide_log2, true);
+		fixed.resize(GetSize(getPort(port)), false);
+		return fixed;
+	}
+
+	if (type == ID($mem_v2) && port.in(ID::RD_ADDR, ID::WR_ADDR)) {
+		const auto &continuation = getParam(port == ID::RD_ADDR ? ID::RD_WIDE_CONTINUATION : ID::WR_WIDE_CONTINUATION);
+		if (continuation.is_fully_zero())
+			return {};
+		int abits = getParam(ID::ABITS).as_int();
+		std::vector<bool> fixed(GetSize(getPort(port)));
+		for (int first = 0, next; first < GetSize(continuation); first = next) {
+			next = first + 1;
+			while (next < GetSize(continuation) && continuation[next] == State::S1)
+				next++;
+			int wide_log2 = ceil_log2(next - first);
+			for (int sub = first; sub < next; sub++)
+				for (int bit = 0; bit < wide_log2; bit++)
+					fixed.at(sub * abits + bit) = true;
+		}
+		return fixed;
+	}
+
+	return {};
+}
+
 bool RTLIL::Cell::hasParam(RTLIL::IdString paramname) const
 {
 	return parameters.count(paramname) != 0;

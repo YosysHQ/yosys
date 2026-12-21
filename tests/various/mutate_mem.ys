@@ -1,39 +1,72 @@
 ! mkdir -p temp
 read_verilog <<EOT
-module top(input [2:0] a, output reg [2:0] y);
-	always @*
-		case (a)
-			0: y = 3;
-			1: y = 6;
-			2: y = 1;
-			3: y = 4;
-			4: y = 7;
-			5: y = 2;
-			6: y = 5;
-			7: y = 0;
-		endcase
+module top(input clk, input [2:0] a, b, output x, output reg y, output [2:0] z);
+	reg mem [0:7];
+	initial mem[0] = 1;
+	initial mem[1] = 0;
+	assign x = mem[a];
+	always @(posedge clk) y <= mem[b];
+	assign z = a + 3'd1;
+endmodule
+EOT
+design -save rtl
+
+proc
+select -assert-count 2 t:$meminit_v2
+mutate -list 0 -ctrl mutsel 8 0 -o temp/mutate_proc.ys t:$mem*
+script temp/mutate_proc.ys
+select -assert-count 1 w:mutsel
+memory_collect
+
+design -load rtl
+proc
+mutate -list 0 -mode inv -port B -o temp/mutate_const.ys t:$add
+script temp/mutate_const.ys
+select -assert-count 3 t:$not
+
+design -load rtl
+prep
+select -assert-count 1 t:$mem_v2
+mutate -list 0 -mode inv -o temp/mutate_prep.ys t:$mem_v2
+script temp/mutate_prep.ys
+select -assert-min 1 t:$not
+memory
+
+design -load rtl
+proc
+memory_dff
+memory_collect
+mutate -list 0 -mode inv -port RD_EN -o temp/mutate_en.ys
+script temp/mutate_en.ys
+select -assert-count 1 t:$not
+memory_collect
+
+design -reset
+read_verilog <<EOT
+module top(input clk, input [1:0] a, b, d, output [1:0] q);
+	reg mem [0:7];
+	assign q = {mem[{a, 1'b1}], mem[{a, 1'b0}]};
+	always @(posedge clk) begin
+		mem[{b, 1'b0}] <= d[0];
+		mem[{b, 1'b1}] <= d[1];
+	end
 endmodule
 EOT
 proc
+memory_share
 select -assert-count 1 t:$memrd_v2
-select -assert-count 1 t:$meminit
-design -save rom
-
-mutate -list 1000 -o temp/mutate_mem_proc.txt
-script temp/mutate_mem_proc.txt
-select -assert-min 1 t:$not
+select -assert-count 1 t:$memwr_v2
+design -save wide
+mutate -list 0 -mode inv -port ADDR -o temp/mutate_wide.ys
+script temp/mutate_wide.ys
+select -assert-count 4 t:$not
 memory_collect
 
-design -load rom
-mutate -list 1000 -ctrl mutsel 8 0 -o temp/mutate_mem_ctrl.txt
-script temp/mutate_mem_ctrl.txt
-select -assert-count 1 w:mutsel
+design -load wide
 memory_collect
-
-design -load rom
-memory_collect
-select -assert-count 1 t:$mem_v2
-mutate -list 1000 -ctrl mutsel 8 0 -o temp/mutate_mem_collect.txt
-script temp/mutate_mem_collect.txt
-select -assert-count 1 w:mutsel
+mutate -list 0 -mode inv -port RD_ADDR -o temp/mutate_rd.ys
+mutate -list 0 -mode inv -port WR_ADDR -o temp/mutate_wr.ys
+script temp/mutate_rd.ys
+script temp/mutate_wr.ys
+select -assert-count 8 t:$not
 memory_collect

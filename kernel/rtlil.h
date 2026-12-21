@@ -2062,6 +2062,7 @@ public:
 	bool input(RTLIL::IdString portname) const;
 	bool output(RTLIL::IdString portname) const;
 	PortDir port_dir(RTLIL::IdString portname) const;
+	std::vector<bool> fixed_input_mask(RTLIL::IdString portname) const;
 
 	bool hasParam(RTLIL::IdString paramname) const;
 	void unsetParam(RTLIL::IdString paramname);
