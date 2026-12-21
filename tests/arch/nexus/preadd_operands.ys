@@ -1,0 +1,34 @@
+read_verilog <<EOT
+module top(input [7:0] a, b, c, output [17:0] p);
+	assign p = (a + c) * b;
+endmodule
+EOT
+synth_nexus -top top
+select -assert-count 1 t:MULTPREADD18X18
+design -stash syn
+read_verilog +/nexus/cells_sim.v
+design -copy-from syn -as top top
+hierarchy -top top
+proc
+flatten
+opt_clean
+check -assert
+sat -verify -set a 10 -set b 5 -set c 3 -prove p 65
+sat -verify -set a 255 -set b 255 -set c 255 -prove p 130050
+
+design -reset
+read_verilog <<EOT
+module top(input [7:0] a, b, c, output [17:0] p);
+	assign p = (a - c) * b;
+endmodule
+EOT
+synth_nexus -top top
+design -stash syn
+read_verilog +/nexus/cells_sim.v
+design -copy-from syn -as top top
+hierarchy -top top
+proc
+flatten
+opt_clean
+check -assert
+sat -verify -set a 3 -set b 5 -set c 10 -prove p 262109
