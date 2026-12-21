@@ -37,6 +37,7 @@ copy cone_z cone_z_gold
 copy lit lit_gold
 copy pmux pmux_gold
 share cone cone_z lit pmux
+select -assert-count 1 lit/t:$mul
 
 setundef -one
 techmap pmux/t:$pmux pmux_gold/t:$pmux
