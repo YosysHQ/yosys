@@ -14,14 +14,15 @@ BODIES = {
 }
 
 
+@pytest.mark.parametrize("mode", ["", "-stbv"], ids=["array", "stbv"])
 @pytest.mark.parametrize("body", BODIES.values(), ids=BODIES.keys())
-def test_memory_index(tmp_path, body):
+def test_memory_index(tmp_path, body, mode):
     vfile = tmp_path / "design.v"
     smt2 = tmp_path / "design.smt2"
     vfile.write_text(f"module top; {body} endmodule\n")
     yosys = os.environ.get("YOSYS", "../../yosys")
     smtbmc = os.environ.get("YOSYS_SMTBMC", "../../yosys-smtbmc")
-    script = f"read_verilog -formal {vfile}; prep -top top; async2sync; write_smt2 {smt2}"
+    script = f"read_verilog -formal {vfile}; prep -top top; async2sync; write_smt2 {mode} {smt2}"
     subprocess.run([yosys, "-Q", "-p", script], check=True)
     result = subprocess.run([smtbmc, "-s", "z3", "-t", "1", smt2], capture_output=True, text=True)
     assert result.returncode == 0, result.stdout

@@ -1387,7 +1387,9 @@ struct Smt2Worker
 					if (gen_init_constr)
 					{
 						if (statebv)
-							/* FIXME */;
+							init_list.push_back(stringf("(= (bvand ((_ extract %d %d) (|%s#%d#0| state)) #b%s) #b%s) ; %s[%d]",
+									mem->width*(i+1)-1, mem->width*i, get_id(module), arrayid,
+									initmask.as_string(), initword.as_string(), get_id(mem->memid), i + mem->start_offset));
 						else
 							init_list.push_back(stringf("(= (bvand (select (|%s#%d#0| state) #b%s) #b%s) #b%s) ; %s[%d]",
 									get_id(module), arrayid, Const(i + mem->start_offset, abits).as_string(),
