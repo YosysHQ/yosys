@@ -1,0 +1,17 @@
+read_verilog <<EOT
+module top(input clk, en, input [7:0] a, output reg [17:0] p);
+	always @(posedge clk)
+		if (en) p <= (a + a) * a;
+endmodule
+EOT
+synth_nexus -top top
+design -stash syn
+read_verilog +/nexus/cells_sim.v
+design -copy-from syn -as top top
+hierarchy -top top
+proc
+flatten
+opt_clean
+check -assert
+sat -verify -seq 5 -set-init-zero -set-at 1 a 2 -set-at 2 a 3 -set-at 3 a 4 -set-at 4 a 5 \
+	-set en 0 -set-at 1 en 1 -set-at 3 en 1 -prove p 32 -prove-skip 3

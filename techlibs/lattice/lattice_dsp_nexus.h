@@ -336,7 +336,7 @@ struct NexusPreadd18 : MatchPattern<NexusPreadd18, NexusPreadd18Match>
 			if (cell->type.in(ID($mul)) && GetSize(port(cell, ID::Y)) <= 48)
 				for (IdString mul_AB : {ID::A, ID::B})
 					mul_index.add(port(cell, mul_AB)[0], cell);
-			if (cell->type.in(ID($dff), ID($dffe), ID($sdff), ID($sdffe)))
+			if (cell->type == ID($dff) && cell->getParam(ID::CLK_POLARITY).as_bool())
 				pipe_ff_index.add(port(cell, ID::D)[0], cell);
 		}
 	}
@@ -355,7 +355,7 @@ struct NexusPreadd18 : MatchPattern<NexusPreadd18, NexusPreadd18Match>
 	{
 		MatchFrame frame(ctx);
 		for (Cell *pipe_ff : candidates(pipe_ff_index.find(port(m.mul, ID::Y)[0]))) {
-			if (nusers(port(m.mul, ID::Y)) != 2)
+			if (nusers(port(m.mul, ID::Y)) != 2 || port(m.mul, ID::Y) != port(pipe_ff, ID::D))
 				continue;
 			Match n = m;
 			n.pipe_ff = pipe_ff;
