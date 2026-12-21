@@ -269,9 +269,7 @@ struct EquivSimpleWorker : public EquivWorker<EquivSimpleConfig>
 	}
 	void construct_ezsat(const pool<SigBit>& input_bits, int step)
 	{
-		log("ezsat\n");
 		if (cfg.set_assumes) {
-			log("yep assume\n");
 			if (cfg.verbose && step == cfg.max_seq) {
 				RTLIL::SigSpec assumes_a, assumes_en;
 				satgen.getAssumes(assumes_a, assumes_en, step+1);
@@ -454,6 +452,7 @@ struct EquivSimplePass : public Pass {
 		ct.setup_stdcells();
 		ct.setup_internals_ff();
 		ct.setup_stdcells_mem();
+		ct.setup_design(design);
 
 		for (auto module : design->selected_modules())
 		{
@@ -486,7 +485,7 @@ struct EquivSimplePass : public Pass {
 				if (!ct.cell_known(cell->type))
 					continue;
 				for (auto &conn : cell->connections())
-					if (yosys_celltypes.cell_output(cell->type, conn.first))
+					if (ct.cell_output(cell->type, conn.first))
 						for (auto bit : sigmap(conn.second))
 							bit2driver[bit] = cell;
 			}
