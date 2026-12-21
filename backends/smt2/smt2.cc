@@ -1591,6 +1591,7 @@ struct Smt2Worker
 			{ "type", "mem" },
 			{ "width", mem->width },
 			{ "size", mem->size },
+			{ "start_offset", mem->start_offset },
 			{ "rom", mem->wr_ports.empty() },
 			{ "statebv", statebv },
 			{ "smtname", smtname },

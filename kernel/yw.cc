@@ -34,6 +34,8 @@ static const char *pretty_name(const std::string &id)
 
 	if (*p == '[') {
 		p++;
+		if (*p == '-')
+			p++;
 		while (*p >= '0' && *p <= '9')
 			p++;
 		if (p[0] != ']' || p[1] != 0)
@@ -83,8 +85,11 @@ bool IdPath::get_address(int &addr) const
 		addr = 0;
 		return true;
 	}
-	char first = last.c_str()[2];
-	if (first < '1' || first > '9')
+	// a negative start_offset gives negative addresses
+	const char *digits = last.c_str() + 2;
+	if (*digits == '-')
+		digits++;
+	if (*digits < '1' || *digits > '9')
 		return false;
 	char *endptr;
 	addr = std::strtol(last.c_str() + 2, &endptr, 10);
