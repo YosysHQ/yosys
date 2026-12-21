@@ -147,7 +147,9 @@ module _90_shift_shiftx (A, B, Y);
 	localparam WIDTH = `MAX(A_WIDTH, Y_WIDTH) + (B_SIGNED ? 2**(BB_WIDTH-1) : 0);
 
 	wire [1023:0] _TECHMAP_DO_00_ = "proc;;";
+`ifndef KEEPDC // needed for prep -formal
 	wire [1023:0] _TECHMAP_DO_01_ = "CONSTMAP; opt_muxtree; opt_expr -mux_undef -mux_bool -fine;;;";
+`endif
 
 	integer i;
 	(* force_downto *)
