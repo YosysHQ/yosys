@@ -35,9 +35,10 @@ bool xilinx_dsp_preadder_fits(const Pattern &pm, Cell *cell, const SigSpec &sig,
 }
 
 template <typename Pattern>
-bool xilinx_dsp_ff_private(const Pattern &pm, Cell *ff, Cell *dsp, IdString portname)
+bool xilinx_dsp_ff_private(const Pattern &pm, Cell *ff, const SigSpec &sig, Cell *dsp, IdString portname)
 {
-	SigSpec Q = pm.port(ff, ID::Q);
+	SigSpec ffQ = pm.port(ff, ID::Q);
+	SigSpec Q = pm.port(ff, ID::D).extract(sig, &ffQ);
 	if (pm.nusers(Q) != 2)
 		return false;
 	pool<SigBit> bits = Q.to_sigbit_pool();

@@ -82,7 +82,7 @@ equiv_opt -assert -map +/xilinx/cells_sim.v synth_xilinx -family xc6s -noiopad
 design -load postopt
 cd top
 select -assert-count 1 t:DSP48A1
-select -assert-none t:DSP48A1 %ci1:+DSP48A1[D] w:x %i
+select -assert-count 1 t:DSP48A1 %ci1:+DSP48A1[D]
 
 design -reset
 read_verilog <<EOT
@@ -99,7 +99,7 @@ equiv_opt -assert -map +/xilinx/cells_sim.v synth_xilinx -family xc6s -noiopad
 design -load postopt
 cd top
 select -assert-count 1 t:DSP48A1
-select -assert-none t:DSP48A1 %ci1:+DSP48A1[D] w:x %i
+select -assert-count 1 t:DSP48A1 %ci1:+DSP48A1[D]
 
 design -reset
 read_verilog <<EOT
@@ -116,4 +116,99 @@ equiv_opt -assert -map +/xilinx/cells_sim.v synth_xilinx -family xc6s -noiopad
 design -load postopt
 cd top
 select -assert-count 1 t:DSP48A1
-select -assert-count 1 t:DSP48A1 %ci1:+DSP48A1[D] w:x %i
+select -assert-count 2 t:DSP48A1 %ci1:+DSP48A1[D]
+
+design -reset
+read_verilog <<EOT
+module top(input clk, input [3:0] x, input [3:0] y, input [5:0] w, output reg [10:0] p, output [4:0] s);
+	reg [4:0] a;
+	always @(posedge clk) begin
+		a <= y + x;
+		p <= w * a;
+	end
+	assign s = a;
+endmodule
+EOT
+proc
+equiv_opt -assert -map +/xilinx/cells_sim.v synth_xilinx -family xc6s -noiopad
+design -load postopt
+cd top
+select -assert-count 1 t:DSP48A1
+select -assert-count 1 t:DSP48A1 %ci1:+DSP48A1[D]
+
+design -reset
+read_verilog <<EOT
+module top(input clk, input [3:0] a, input [3:0] b, input [3:0] c, input [3:0] d, input [3:0] e, input [3:0] f, output reg [8:0] p, output reg [8:0] q);
+	reg [9:0] s;
+	always @(posedge clk) begin
+		s[4:0] <= a + b;
+		s[9:5] <= c + d;
+		p <= s[4:0] * e;
+		q <= s[9:5] * f;
+	end
+endmodule
+EOT
+proc
+equiv_opt -assert -map +/xilinx/cells_sim.v synth_xilinx -noiopad
+design -load postopt
+cd top
+select -assert-count 2 t:DSP48E1
+select -assert-count 2 t:DSP48E1 r:USE_DPORT=TRUE %i r:ADREG=1 %i
+
+design -reset
+read_verilog <<EOT
+module top(input clk, input [3:0] a, input [3:0] b, input [3:0] c, input [3:0] d, input [3:0] e, input [3:0] f, output reg [8:0] p, output reg [8:0] q, output o);
+	reg [9:0] s;
+	always @(posedge clk) begin
+		s[4:0] <= a + b;
+		s[9:5] <= c + d;
+		p <= s[4:0] * e;
+		q <= s[9:5] * f;
+	end
+	assign o = s[7];
+endmodule
+EOT
+proc
+rename -hide w:s
+equiv_opt -assert -map +/xilinx/cells_sim.v synth_xilinx -noiopad
+design -load postopt
+cd top
+select -assert-count 2 t:DSP48E1
+select -assert-count 1 t:DSP48E1 r:USE_DPORT=TRUE %i r:ADREG=1 %i
+
+design -reset
+read_verilog <<EOT
+module top(input clk, input [3:0] a, input [3:0] b, input [3:0] c, input [3:0] d, input [5:0] e, input [5:0] f, output reg [10:0] p, output reg [10:0] q);
+	reg [9:0] s;
+	always @(posedge clk) begin
+		s[4:0] <= a + b;
+		s[9:5] <= c + d;
+		p <= e * s[4:0];
+		q <= f * s[9:5];
+	end
+endmodule
+EOT
+proc
+equiv_opt -assert -map +/xilinx/cells_sim.v synth_xilinx -family xc6s -noiopad
+design -load postopt
+cd top
+select -assert-count 2 t:DSP48A1
+select -assert-count 4 t:DSP48A1 %ci1:+DSP48A1[D]
+
+design -reset
+read_verilog <<EOT
+module top(input clk, input signed [3:0] a, input signed [3:0] b, input signed [3:0] e, output reg signed [8:0] p, output o);
+	reg signed [5:0] s = 6'b100000;
+	always @(posedge clk) begin
+		s <= a + b;
+		p <= $signed(s[4:0]) * e;
+	end
+	assign o = s[5];
+endmodule
+EOT
+proc
+equiv_opt -assert -map +/xilinx/cells_sim.v synth_xilinx -noiopad
+design -load postopt
+cd top
+select -assert-count 1 t:DSP48E1
+select -assert-none t:DSP48E1 r:USE_DPORT=TRUE %i
