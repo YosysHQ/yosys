@@ -256,6 +256,15 @@ void detail::CheckpointWriter::protectDriver(const Netlist::Pin *pin, uint32_t r
 	}
 }
 
+// each output of a load gets a barrier too, so no pass folds later cells into a path around its pin
+void detail::CheckpointWriter::protectLoad(const Netlist::Pin *pin, uint32_t ref_index)
+{
+	for (const Netlist::Pin *output : pin->inst->pins) {
+		if (output->dir() == RTLIL::PD_OUTPUT)
+			ensureBarrierAtPin(output, ref_index);
+	}
+}
+
 // only place that makes a Barrier anchor, false if the pin gets no barrier
 bool detail::CheckpointWriter::cutPin(const Netlist::Pin *pin, uint32_t ref_index)
 {

@@ -440,13 +440,13 @@ TEST_F(NetProtectTest, newBarriersSkipIdsInUse)
 	TrackedRef again = pinRef({second.child(u_inv0)->pins[0]});
 	second.checkpoint({&in_top, &again});
 	std::vector<Cell *> barriers = barriersOf(top);
-	ASSERT_EQ(barriers.size(), 2u);
-	ASSERT_EQ(barriersOf(sub).size(), 1u);
-	barriers.push_back(barriersOf(sub)[0]);
+	ASSERT_EQ(barriers.size(), 4u);
+	for (Cell *barrier : barriersOf(sub))
+		barriers.push_back(barrier);
 	pool<int> ids;
 	for (Cell *barrier : barriers)
 		ids.insert(barrier->attributes.at(id_attr).as_int());
-	EXPECT_EQ(ids.size(), 3u);
+	EXPECT_EQ(GetSize(ids), GetSize(barriers));
 }
 
 TEST_F(NetProtectTest, inoutPinsKeepTheirCells)

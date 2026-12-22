@@ -191,6 +191,8 @@ void detail::CheckpointWriter::anchorPin(const Netlist::Pin *pin, uint32_t ref_i
 		return;
 	if (cut && pin->isDriver())
 		protectDriver(pin, ref_index);
+	if (cut && !pin->isDriver())
+		protectLoad(pin, ref_index);
 	if (cut) {
 		anchor.role = Anchor::Role::CutPin;
 		anchor.type = inst->type->name;

@@ -101,6 +101,7 @@ private:
 	void anchorIn(const Netlist::Instance *inst, RTLIL::Cell *cell, Anchor anchor);
 	void countCutUsers(RTLIL::Module *module);
 	void protectDriver(const Netlist::Pin *pin, uint32_t ref_index);
+	void protectLoad(const Netlist::Pin *pin, uint32_t ref_index);
 	bool cutPin(const Netlist::Pin *pin, uint32_t ref_index);
 	void keepCell(const Netlist::Instance *inst);
 	void protectCell(const Netlist::Instance *inst, uint32_t ref_index);
