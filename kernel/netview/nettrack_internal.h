@@ -137,6 +137,7 @@ struct CutWalk {
 	pool<ScopePortBit> exit_ports; // walk went up through them
 	PinList pins;
 	bool skipped_reader = false; // a reader on the cut wire of a driver, see ownPins
+	bool skipped_loads = false;  // a port or another barrier hides loads on the cut wire of a load, see ownPins
 	bool behind_buffer = false;  // see passDriverBuffer
 };
 
@@ -171,6 +172,7 @@ private:
 	PinList cutPins(const AnchorHit &hit, WalkReach reach = WalkReach::CutSide);
 	PinList ownPins(const AnchorHit &hit, const CutWalk &walk);
 	bool isOwnPin(uint32_t ref_index, const Netlist::Pin *pin);
+	bool hasCutPinCell(uint32_t ref_index, const PinList &pins);
 	const ModWalker &walkerOf(RTLIL::Module *module);
 	// walk along a cut wire, false when the ref is lost
 	bool addCutPins(const Netlist::Instance *scope, RTLIL::SigBit bit, WalkTarget target, CutWalk &walk);
@@ -200,6 +202,7 @@ private:
 	const TrackData &data_;
 	ListMap<std::pair<uint32_t, Anchor::Role>, AnchorHit> hits_by_ref_role_;
 	ListMap<std::pair<uint32_t, const Netlist::Instance *>, AnchorHit> cut_pin_hits_by_inst_; // CutPin hits, see isOwnPin
+	pool<uint32_t> wire_pin_refs_; // a kept load pin whose cell became a wire or a new buffer, see ownPins
 	dict<PortPlace, const Netlist::Pin *> port_pin_by_place_; // top pin at the anchored port wire
 	ListMap<const NetPlace *, const Netlist::Net *> named_nets_by_place_;
 	ListMap<const NetPlace *, const Netlist::Net *> named_nets_in_new_scopes_; // see addStagedHits

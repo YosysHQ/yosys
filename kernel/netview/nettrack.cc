@@ -109,7 +109,7 @@ void detail::CheckpointWriter::write(uint32_t ref_index, const TrackedRef &ref)
 {
 	for (const Netlist::Pin *pin : ref.pins)
 		anchorPin(pin, ref_index, ref.keeps_reach);
-	if (ref.kind == TrackedRef::Kind::Pin) {
+	if (ref.kind == TrackedRef::Kind::Pin && ref.gone) {
 		for (const Netlist::Pin *pin : ref.loads)
 			anchorPin(pin, ref_index);
 	}

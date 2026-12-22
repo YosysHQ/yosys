@@ -1040,6 +1040,46 @@ TEST_F(NetProtectTest, pinOnACutWireWithAPortGetsItsOwnBarrier)
 	EXPECT_EQ(ref.pins, Pins{t.child(u_inv2)->pins[0]});
 }
 
+// the cell of a load pin became a wire, the pin goes on as its leaf loads, its paths as all loads there
+TEST_F(NetProtectTest, loadPinOfACellThatBecameAWireTakesThePortLoads)
+{
+	Cell *load = top->addCell("\\load", ID(INV));
+	load->setPort(ID(A), out);
+	TrackedView t(d);
+	TrackedRef ref = pinRef({t.child(u_inv2)->pins[0]});
+	t.checkpoint({&ref});
+	top->connect(u_inv2->getPort(ID(Y)), u_inv2->getPort(ID(A)));
+	top->remove(u_inv2);
+	t.next({&ref});
+	EXPECT_FALSE(ref.gone);
+	EXPECT_EQ(ref.pins, Pins{t.child(load)->pins[0]});
+	EXPECT_EQ(sortedPins(ref.loads), sortedPins({t.child(load)->pins[0], t.view->top()->findPin("out", 0)}));
+	t.checkpoint({&ref}); // loads of a kept pin are no pins of it, see CheckpointWriter::write
+	t.next({&ref});
+	EXPECT_EQ(ref.pins, Pins{t.child(load)->pins[0]});
+	EXPECT_TRUE(ref.loads.empty());
+}
+
+// as above with a load behind the barrier of another ref, no port
+TEST_F(NetProtectTest, loadPinOfACellThatBecameAWireTakesTheLoadsBehindOtherRefs)
+{
+	Wire *mid = top->addWire("\\mid");
+	u_inv2->setPort(ID(Y), mid);
+	Cell *load = top->addCell("\\load", ID(INV));
+	load->setPort(ID(A), mid);
+	Cell *other = top->addCell("\\other", ID(INV));
+	other->setPort(ID(A), mid);
+	TrackedView t(d);
+	TrackedRef ref = pinRef({t.child(u_inv2)->pins[0]});
+	TrackedRef other_ref = pinRef({t.child(other)->pins[0]});
+	t.checkpoint({&ref, &other_ref});
+	top->connect(u_inv2->getPort(ID(Y)), u_inv2->getPort(ID(A)));
+	top->remove(u_inv2);
+	t.next({&ref, &other_ref});
+	EXPECT_EQ(ref.pins, Pins{t.child(load)->pins[0]});
+	EXPECT_EQ(sortedPins(ref.loads), sortedPins({t.child(load)->pins[0], t.child(other)->pins[0]}));
+}
+
 // Port added after checkpoint, outside loads are not ref pins
 TEST_F(NetProtectTest, portOnALoadCutWireKeepsThePin)
 {
@@ -1067,6 +1107,7 @@ TEST_F(NetProtectTest, portOnALoadCutWireKeepsARetypedPin)
 	u_inv2->type = inv2->name;
 	t.next({&ref});
 	EXPECT_EQ(ref.pins, Pins{t.child(u_inv2)->pins[0]});
+	EXPECT_TRUE(ref.loads.empty()); // the cell stays, see hasCutPinCell
 }
 
 TEST_F(NetProtectTest, plainBarrierOnACutWireIsPassed)

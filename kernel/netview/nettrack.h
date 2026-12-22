@@ -27,7 +27,7 @@ struct TrackedRef {
 	Netlist::InstanceList instances = {}; // the cells between its barriers when gone
 	bool gone = false;                    // not found, an Instance also when new cells bypass it
 	bool partial = false;                 // an Instance, a wire or other logic drives an old output
-	Netlist::PinList loads = {};          // behind a gone Pin, or an Instance now a wire or constant
+	Netlist::PinList loads = {};          // behind a Pin whose cell is a wire now, or an Instance now a wire or constant
 	std::vector<PortCut> port_cuts = {};  // each old port of an Instance
 	Netlist::NetList nets = {};
 	bool keeps_reach = false; // see keepFeedthroughsBelow

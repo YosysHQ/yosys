@@ -73,6 +73,8 @@ After ``resolve()``, a ref holds what its objects turned into:
 - A pin with a barrier becomes the pins now on its side of the barrier. A load
   pin that a pass moved off its barrier stays itself, unless a pass retyped its
   cell.
+  A load pin whose cell became a wire, so that its side reaches an output port
+  or another barrier, keeps the leaf loads on its side and also gets ``loads``.
 - A cell that a pass split or replaced becomes the cells now between its old
   barriers. ``port_cuts`` lists the pins on each old port. A cell that kept
   its id stays the ref, unless a new cell that other logic feeds drives one of
@@ -84,7 +86,7 @@ After ``resolve()``, a ref holds what its objects turned into:
 - If nothing is left between the barriers of a gone pin or cell, for example
   because a pass turned a cell into a wire, ``loads`` holds the pins behind
   them. A cell with an inout pin gets none. The next ``checkpoint()`` anchors
-  these for a pin ref.
+  these for a gone pin ref.
 - Else ``gone`` is set only if none of the objects were found.
 
 Barriers
@@ -130,3 +132,6 @@ Limits
 - `abc9` drops the barrier ids, so a ref on logic that it maps is lost.
 - Barriers keep the neighbor cells of a ref. They go into the module, so every
   instance of it is optimized less. Run `flatten` or `uniquify` first.
+- A pass that folds the logic inside a kept scope into a port to port
+  feedthrough moves paths off a hierarchical pin ref, and OpenSTA does not
+  apply the ref to that feedthrough.

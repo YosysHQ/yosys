@@ -204,7 +204,7 @@ void detail::Resolver::resolve(uint32_t ref_index, TrackedRef &ref)
 		ref.pins = resolvePin(ref_index);
 		ref.gone = ref.pins.empty();
 		for (const AnchorHit &hit : hits_by_ref_role_.get({ref_index, Anchor::Role::Barrier})) {
-			if (ref.gone)
+			if (ref.gone || wire_pin_refs_.count(ref_index))
 				std::ranges::copy(loadsBehind(hit), std::back_inserter(ref.loads));
 		}
 		break;
@@ -439,7 +439,19 @@ detail::PinList detail::Resolver::ownPins(const AnchorHit &hit, const CutWalk &w
 		return own;
 	if (walk.skipped_reader && !hit.anchor->hier)
 		return {};
+	// the anchored cell became a wire or a new buffer with no anchor, its loads take the paths, see addLeafPin
+	if (walk.skipped_loads && !hit.anchor->hier && !hasCutPinCell(hit.anchor->ref_index, walk.pins))
+		wire_pin_refs_.insert(hit.anchor->ref_index);
 	return walk.pins;
+}
+
+bool detail::Resolver::hasCutPinCell(uint32_t ref_index, const PinList &pins)
+{
+	for (const Netlist::Pin *pin : pins) {
+		if (!cut_pin_hits_by_inst_.get({ref_index, pin->inst}).empty())
+			return true;
+	}
+	return false;
 }
 
 // A driver survives a retype, a load does not
@@ -491,7 +503,8 @@ bool detail::Resolver::passPorts(const Netlist::Instance *scope, RTLIL::SigBit r
 	bool driver_above = !to_loads && !scope->isTop();
 	bool leaves_scope = to_loads ? on_output : on_input;
 	if (!all_loads && !driver_above && leaves_scope) {
-		// Second driver fails, outside loads are not ours
+		// a second driver fails, an outside load is noted, see ownPins
+		walk.skipped_loads |= to_loads;
 		return to_loads;
 	}
 	if (all_loads && on_output && !addPinsAbove(scope, root, WalkTarget::Loads, walk))
@@ -546,10 +559,12 @@ bool detail::Resolver::passBarrier(const Netlist::Instance *scope, const PortBit
 		return false; // a pass joined the cut wire with another signal
 	if (at.port != ID::A)
 		return true; // on its Y the barrier is behind the walk
-	// a barrier with anchors hides the loads behind it, their refs find them
+	// a barrier with anchors hides the loads behind it, their refs find them, see ownPins
 	bool stops_at_anchors = walk.reach == WalkReach::CutSide;
-	if (stops_at_anchors && !data_.anchorsOf(view_.design(), at.cell).empty())
+	if (stops_at_anchors && !data_.anchorsOf(view_.design(), at.cell).empty()) {
+		walk.skipped_loads = true;
 		return true;
+	}
 	return passCell(scope, at, target, walk);
 }
 
