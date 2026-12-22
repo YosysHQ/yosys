@@ -98,6 +98,11 @@ An object that another one is merged into absorbs its attributes:
    absorb_attributes(keep_cell, remove_cell);
    module->remove(remove_cell);
 
+This is also used for cells produced from a source cell that don't
+in some way carry its "identity", like the internal nodes
+of a technology mapping step, since they don't produce the output bits
+of that source cell.
+
 An object that covers only some bits of another slices its
 attributes, such as a wire that a pass like `splitnets` could make
 from the lowest two bits of another:
