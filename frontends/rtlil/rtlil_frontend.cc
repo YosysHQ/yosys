@@ -525,8 +525,8 @@ struct RTLILFrontendWorker {
 		}
 		IdString id = parse_twine();
 		RTLIL::Const c = parse_const();
-		if (is_src_ref(id, c))
-			pending_src = parse_src_ref(c.decode_string());
+		if (id == ID::src && (c.flags & RTLIL::CONST_FLAG_STRING))
+			pending_src = parse_src_value(c);
 		else
 			attrbuf.insert({std::move(id), std::move(c)});
 		expect_eol();
@@ -576,14 +576,6 @@ struct RTLILFrontendWorker {
 		attributes.set_src(pending_src);
 		pending_src = SrcRef::Null;
 		return attributes;
-	}
-
-	static bool is_src_ref(RTLIL::IdString id, const RTLIL::Const &c)
-	{
-		if (id != ID::src || !(c.flags & RTLIL::CONST_FLAG_STRING))
-			return false;
-		std::string text = c.decode_string();
-		return !text.empty() && (text[0] == '@' || text[0] == '$');
 	}
 
 	SrcRef parse_src_ref(const std::string &text)
