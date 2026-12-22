@@ -428,14 +428,14 @@ static void dfflibmap(cell_mappings_t &cell_mappings, RTLIL::Design *design, RTL
 		IdString cell_type = cell->type;
 		IdString cell_name = cell->name;
 		auto cell_connections = cell->connections();
-		dict<RTLIL::IdString, RTLIL::Const> attributes = std::move(cell->attributes);
+		RTLIL::AttrObject attributes = std::move(static_cast<RTLIL::AttrObject &>(*cell));
 
 		module->remove(cell);
 
 		cell_mapping &cm = cell_mappings[cell_type];
 		RTLIL::Cell *new_cell = module->addCell(cell_name, twines.add(cm.cell_name));
 
-		new_cell->attributes = std::move(attributes);
+		static_cast<RTLIL::AttrObject &>(*new_cell) = std::move(attributes);
 
 		bool has_q = false, has_qn = false;
 		for (auto &port : cm.ports) {

@@ -1514,8 +1514,8 @@ void AbcModuleState::extract(RTLIL::Design *design, RTLIL::Module *module)
 	for (auto w : mapped_mod->wires()) {
 		RTLIL::Wire *orig_wire = nullptr;
 		RTLIL::Wire *wire = module->addWire(remap_name(w->name, &orig_wire));
-		if (orig_wire != nullptr && orig_wire->attributes.count(ID::src))
-			wire->attributes[ID::src] = orig_wire->attributes[ID::src];
+		if (orig_wire != nullptr)
+			wire->attributes.set_src(orig_wire->attributes.get_src());
 		if (markgroups) wire->attributes[ID::abcgroup] = map_autoidx;
 		design->select(module, wire);
 	}
@@ -2283,7 +2283,7 @@ struct AbcPass : public Pass {
 			initvals.set(&assign_map, mod);
 
 			for (auto wire : mod->wires())
-				if (wire->port_id > 0 || wire->get_bool_attribute(ID::keep))
+				if (wire->port_id > 0 || wire->attributes.get_bool(ID::keep))
 					assign_map.addVal(SigSpec(wire), AbcSigVal(true));
 
 			typedef tuple<bool, RTLIL::SigSpec, bool, RTLIL::SigSpec, bool, RTLIL::SigSpec, bool, RTLIL::SigSpec> clkdomain_t;

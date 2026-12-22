@@ -21,6 +21,7 @@
  *
  */
 
+#include "kernel/attributes/import_export.h"
 #include "kernel/register.h"
 #include "kernel/log.h"
 #include "kernel/rtlil.h"
@@ -47,6 +48,9 @@ struct RTLILFrontendWorker {
 
 	RTLIL::Module *current_module;
 	dict<RTLIL::IdString, RTLIL::Const> attrbuf;
+	SrcRef pending_src = SrcRef::Null;
+	RTLIL::SpecializedAttributes pending_signal;
+	RTLIL::SpecializedAttributes pending_compare;
 	std::vector<std::vector<RTLIL::SwitchRule*>*> switch_stack;
 	std::vector<RTLIL::CaseRule*> case_stack;
 
@@ -61,6 +65,9 @@ struct RTLILFrontendWorker {
 	};
 	dict<size_t, TwineDesc> twine_descs;
 	bool twine_exact = false;
+
+	dict<size_t, SrcRef> src_remap;
+	dict<size_t, std::vector<size_t>> src_descs;
 
 
 
@@ -445,20 +452,20 @@ struct RTLILFrontendWorker {
 			if (!flag_overwrite && (flag_lib || (attrbuf.count(ID::blackbox) && attrbuf.at(ID::blackbox).as_bool()))) {
 				log("Ignoring blackbox re-definition of module %s.\n", design->twines().str(module_name));
 				delete_current_module = true;
-			} else if (!flag_nooverwrite && !flag_overwrite && !existing_mod->get_bool_attribute(ID::blackbox)) {
+			} else if (!flag_nooverwrite && !flag_overwrite && !existing_mod->attributes.get_bool(ID::blackbox)) {
 				error("RTLIL error: redefinition of module %s.", design->twines().str(module_name).c_str());
 			} else if (flag_nooverwrite) {
 				log("Ignoring re-definition of module %s.\n", design->twines().str(module_name));
 				delete_current_module = true;
 			} else {
-				log("Replacing existing%s module %s.\n", existing_mod->get_bool_attribute(ID::blackbox) ? " blackbox" : "", design->twines().str(module_name));
+				log("Replacing existing%s module %s.\n", existing_mod->attributes.get_bool(ID::blackbox) ? " blackbox" : "", design->twines().str(module_name));
 				design->remove(existing_mod);
 			}
 		}
 
 		current_module = new RTLIL::Module(design);
 		current_module->name = std::move(module_name);
-		current_module->attributes = std::move(attrbuf);
+		apply_attrs(current_module);
 		if (!delete_current_module)
 			design->add(current_module);
 
@@ -499,7 +506,7 @@ struct RTLILFrontendWorker {
 			error("Unexpected token in module body: %s", error_token());
 		}
 
-		if (attrbuf.size() != 0)
+		if (has_pending_attributes())
 			error("dangling attribute");
 		current_module->fixup_ports();
 		if (delete_current_module)
@@ -511,9 +518,134 @@ struct RTLILFrontendWorker {
 
 	void parse_attribute()
 	{
+		if (RTLIL::SpecializedAttributes *expression = try_parse_expression_attributes()) {
+			expression->set_src(parse_src_value(parse_const()));
+			expect_eol();
+			return;
+		}
 		IdString id = parse_twine();
 		RTLIL::Const c = parse_const();
-		attrbuf.insert({std::move(id), std::move(c)});
+		if (id == ID::src && (c.flags & RTLIL::CONST_FLAG_STRING))
+			pending_src = parse_src_value(c);
+		else
+			attrbuf.insert({std::move(id), std::move(c)});
+		expect_eol();
+	}
+
+	bool try_parse_name(std::string_view name)
+	{
+		if (line.substr(0, name.size()) != name)
+			return false;
+		char ch = line[name.size()];
+		if (ch != ' ' && ch != '\t')
+			return false;
+		line = line.substr(name.size());
+		consume_whitespace_and_comments();
+		return true;
+	}
+
+	RTLIL::SpecializedAttributes *try_parse_expression_attributes()
+	{
+		if (try_parse_name("$signal_src"))
+			return &pending_signal;
+		if (try_parse_name("$compare_src"))
+			return &pending_compare;
+		return nullptr;
+	}
+
+	SrcRef parse_src_value(const RTLIL::Const &c)
+	{
+		std::string text = c.decode_string();
+		if (!text.empty() && (text[0] == '@' || text[0] == '$'))
+			return parse_src_ref(text);
+		return src_pool(design).add_parsed(text);
+	}
+
+	static RTLIL::SpecializedAttributes take(RTLIL::SpecializedAttributes &pending)
+	{
+		RTLIL::SpecializedAttributes taken = pending;
+		pending.clear();
+		return taken;
+	}
+
+	RTLIL::SpecializedAttributes take_action_attributes()
+	{
+		if (!attrbuf.empty() || pending_signal.has_src() || pending_compare.has_src())
+			error("dangling attribute");
+		RTLIL::SpecializedAttributes attributes;
+		attributes.set_src(pending_src);
+		pending_src = SrcRef::Null;
+		return attributes;
+	}
+
+	SrcRef parse_src_ref(const std::string &text)
+	{
+		size_t file_id = 0;
+		auto [ptr, ec] = std::from_chars(text.data() + 1, text.data() + text.size(), file_id);
+		if (ec != std::errc() || ptr != text.data() + text.size())
+			error("Malformed src reference %s at line %d", text, line_num);
+		if (text[0] == '$')
+			return materialize_file_src(file_id);
+		IdString member = materialize_file_twine(file_id);
+		return src_pool(design).add(member);
+	}
+
+	bool has_pending_attributes() const
+	{
+		return attrbuf.size() != 0 || pending_src != SrcRef::Null || pending_signal.has_src() || pending_compare.has_src();
+	}
+
+	void apply_attrs(RTLIL::AttrObject *obj)
+	{
+		if (pending_signal.has_src() || pending_compare.has_src())
+			error("dangling attribute");
+		import_attributes({current_module, obj}, std::move(attrbuf));
+		if (!obj->attributes.has_src())
+			obj->attributes.set_src(pending_src);
+		pending_src = SrcRef::Null;
+		attrbuf.clear();
+	}
+
+	SrcRef materialize_file_src(size_t id)
+	{
+		auto rit = src_remap.find(id);
+		if (rit != src_remap.end())
+			return rit->second;
+		auto dit = src_descs.find(id);
+		if (dit == src_descs.end())
+			error("Unknown src reference $%zu at line %d", id, line_num);
+		std::vector<IdString> members;
+		members.reserve(dit->second.size());
+		for (size_t c : dit->second)
+			members.push_back(materialize_file_twine(c));
+		SrcRef ref = src_pool(design).add(members);
+		src_remap[id] = ref;
+		return ref;
+	}
+
+	void parse_srcs()
+	{
+		expect_eol();
+		while (true) {
+			if (try_parse_keyword("end"))
+				break;
+			if (try_parse_keyword("set")) {
+				size_t file_id = parse_integer();
+				std::vector<size_t> &members = src_descs[file_id];
+				while (!try_parse_eol())
+					members.push_back(parse_integer());
+				continue;
+			}
+			error("Expected `set` inside srcs block, got `%s'.", error_token());
+		}
+		std::vector<size_t> ordered_ids;
+		ordered_ids.reserve(src_descs.size());
+		for (auto &it : src_descs)
+			ordered_ids.push_back(it.first);
+		std::sort(ordered_ids.begin(), ordered_ids.end());
+		for (size_t id : ordered_ids)
+			materialize_file_src(id);
+		src_descs.clear();
 		expect_eol();
 	}
 
@@ -686,6 +818,8 @@ struct RTLILFrontendWorker {
 		while (!try_parse_keyword("end")) {
 			if (try_parse_keyword("twines"))
 				parse_twines();
+			else if (try_parse_keyword("srcs"))
+				parse_srcs();
 			else
 				error("Unexpected section `%s' in metadata block.", error_token());
 		}
@@ -762,7 +896,7 @@ struct RTLILFrontendWorker {
 				error("Unexpected wire option: %s", error_token());
 		}
 
-		wire->attributes = std::move(attrbuf);
+		apply_attrs(wire);
 		wire->upto = upto;
 		wire->start_offset = start_offset;
 		wire->is_signed = is_signed;
@@ -775,7 +909,7 @@ struct RTLILFrontendWorker {
 	void parse_memory()
 	{
 		RTLIL::Memory *memory = new RTLIL::Memory(current_module);
-		memory->attributes = std::move(attrbuf);
+		apply_attrs(memory);
 
 		int width = 1;
 		int start_offset = 0;
@@ -859,7 +993,7 @@ struct RTLILFrontendWorker {
 				error("RTLIL error: redefinition of cell %s.", design->twines().str(cell_name_ref).c_str());
 		}
 		RTLIL::Cell *cell = current_module->addCell(cell_name_ref, cell_type_ref);
-		cell->attributes = std::move(attrbuf);
+		apply_attrs(cell);
 
 		while (true)
 		{
@@ -907,7 +1041,7 @@ struct RTLILFrontendWorker {
 
 	void parse_connect()
 	{
-		if (attrbuf.size() != 0)
+		if (has_pending_attributes())
 			error("dangling attribute");
 		RTLIL::SigSpec s1 = parse_sigspec();
 		RTLIL::SigSpec s2 = parse_sigspec();
@@ -929,8 +1063,7 @@ struct RTLILFrontendWorker {
 			else if (try_parse_keyword("switch"))
 				parse_switch();
 			else if (try_parse_keyword("assign")) {
-				if (attrbuf.size() != 0)
-					error("dangling attribute");
+				RTLIL::SpecializedAttributes attributes = take_action_attributes();
 				// See https://github.com/YosysHQ/yosys/pull/4765 for discussion on this
 				// warning
 				if (!switch_stack.back()->empty())
@@ -938,7 +1071,7 @@ struct RTLILFrontendWorker {
 						"The assign statement is reordered to come before all switch statements.");
 				RTLIL::SigSpec s1 = parse_sigspec();
 				RTLIL::SigSpec s2 = parse_sigspec();
-				current_case->actions.push_back({std::move(s1), std::move(s2), Const("")});
+				current_case->actions.push_back({std::move(s1), std::move(s2), attributes.get_src()});
 				expect_eol();
 			} else
 				return;
@@ -947,9 +1080,10 @@ struct RTLILFrontendWorker {
 
 	void parse_switch()
 	{
-		RTLIL::SwitchRule *rule = new RTLIL::SwitchRule;
+		RTLIL::SwitchRule *rule = new RTLIL::SwitchRule(current_module);
 		rule->signal = parse_sigspec();
-		rule->attributes = std::move(attrbuf);
+		rule->signal_attributes = take(pending_signal);
+		apply_attrs(rule);
 		switch_stack.back()->push_back(rule);
 		expect_eol();
 
@@ -965,8 +1099,9 @@ struct RTLILFrontendWorker {
 			}
 
 			expect_keyword("case");
-			RTLIL::CaseRule *case_rule = new RTLIL::CaseRule;
-			case_rule->attributes = std::move(attrbuf);
+			RTLIL::CaseRule *case_rule = new RTLIL::CaseRule(current_module);
+			case_rule->compare_attributes = take(pending_compare);
+			apply_attrs(case_rule);
 			rule->cases.push_back(case_rule);
 			switch_stack.push_back(&case_rule->switches);
 			case_stack.push_back(case_rule);
@@ -1000,7 +1135,7 @@ struct RTLILFrontendWorker {
 				error("RTLIL error: redefinition of process %s.", design->twines().str(proc_name).c_str());
 		}
 		RTLIL::Process *proc = current_module->addProcess(std::move(proc_name));
-		proc->attributes = std::move(attrbuf);
+		apply_attrs(proc);
 
 		switch_stack.clear();
 		switch_stack.push_back(&proc->root_case.switches);
@@ -1032,9 +1167,10 @@ struct RTLILFrontendWorker {
 			while (true)
 			{
 				if (try_parse_keyword("update")) {
+					RTLIL::SpecializedAttributes attributes = take_action_attributes();
 					RTLIL::SigSpec s1 = parse_sigspec();
 					RTLIL::SigSpec s2 = parse_sigspec();
-					rule->actions.push_back({std::move(s1), std::move(s2), Const("")});
+					rule->actions.push_back({std::move(s1), std::move(s2), attributes.get_src()});
 					expect_eol();
 					continue;
 				}
@@ -1049,7 +1185,7 @@ struct RTLILFrontendWorker {
 					break;
 
 				RTLIL::MemWriteAction act;
-				act.attributes = std::move(attrbuf);
+				apply_attrs(&act);
 				act.memid = parse_twine();
 				act.address = parse_sigspec();
 				act.data = parse_sigspec();
@@ -1060,7 +1196,7 @@ struct RTLILFrontendWorker {
 			}
 			// The old parser allowed dangling attributes before a "sync" to carry through
 			// the "sync", so we will too, for now.
-			if (attributes_in_update_list && attrbuf.size() > 0)
+			if (attributes_in_update_list && has_pending_attributes())
 				error("dangling attribute");
 		}
 
@@ -1096,11 +1232,12 @@ struct RTLILFrontendWorker {
 			}
 			error("Unexpected token: %s", error_token());
 		}
-		if (attrbuf.size() != 0)
+		if (has_pending_attributes())
 			error("dangling attribute");
 
 		twine_parser_holds.clear();
 		twine_remap.clear();
+		src_remap.clear();
 	}
 };
 

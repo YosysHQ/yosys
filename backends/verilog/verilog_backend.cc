@@ -21,6 +21,7 @@
  *
  */
 
+#include "kernel/attributes/import_export.h"
 #include "kernel/register.h"
 #include "kernel/celltypes.h"
 #include "kernel/log.h"
@@ -456,19 +457,19 @@ struct VerilogWriter
 		}
 	}
 
-	void dump_attributes(std::ostream &f, std::string indent, dict<RTLIL::IdString, RTLIL::Const> &attributes, std::string term = "\n", bool regattr = false, bool as_comment = false)
+	void dump_attributes(std::ostream &f, std::string indent, const RTLIL::AttrObject *obj, std::string term = "\n", bool regattr = false, bool as_comment = false)
 	{
 		if (config.noattr)
 			return;
 		if (config.attr2comment)
 			as_comment = true;
-		for (auto it = attributes.begin(); it != attributes.end(); ++it) {
-			if (it->first == ID::single_bit_vector) continue;
-			if (it->first == ID::init && regattr) continue;
-			f << stringf("%s" "%s %s", indent, as_comment ? "/*" : "(*", id_of(it->first));
+		for (auto &[name, value] : export_attributes({active_module, obj})) {
+			if (name == ID::single_bit_vector) continue;
+			if (name == ID::init && regattr) continue;
+			f << stringf("%s" "%s %s", indent, as_comment ? "/*" : "(*", id_of(name));
 			f << stringf(" = ");
-			ConstKind kind = it->first.in(ID::init, ID::defaultvalue) ? ConstKind::SizedAttr : ConstKind::Attr;
-			dump_const(f, it->second, kind, -1, 0, as_comment);
+			ConstKind kind = name.in(ID::init, ID::defaultvalue) ? ConstKind::SizedAttr : ConstKind::Attr;
+			dump_const(f, value, kind, -1, 0, as_comment);
 			f << stringf(" %s%s", as_comment ? "*/" : "*)", term);
 		}
 	}
@@ -482,7 +483,7 @@ struct VerilogWriter
 
 	void dump_wire(std::ostream &f, std::string indent, RTLIL::Wire *wire)
 	{
-		dump_attributes(f, indent, wire->attributes, "\n", /*regattr=*/reg_wires.count(wire->name));
+		dump_attributes(f, indent, wire, "\n", /*regattr=*/reg_wires.count(wire->name));
 #if 0
 		if (wire->port_input && !wire->port_output)
 			f << stringf("%s" "input %s", indent, reg_wires.count(wire->name) ? "reg " : "");
@@ -504,7 +505,7 @@ struct VerilogWriter
 			else
 				range = stringf(" [%d:%d]", wire->width - 1 + wire->start_offset, wire->start_offset);
 		} else {
-			if (wire->attributes.count(ID::single_bit_vector))
+			if (wire->attributes.has(ID::single_bit_vector))
 				range = stringf(" [%d:%d]", wire->start_offset, wire->start_offset);
 		}
 		std::string sign = wire->is_signed ? " signed" : "";
@@ -516,7 +517,7 @@ struct VerilogWriter
 			f << stringf("%s" "inout%s%s %s;\n", indent, sign, range, id(wire->name));
 		if (reg_wires.count(wire->name)) {
 			f << stringf("%s" "reg%s%s %s", indent, sign, range, id(wire->name));
-			if (wire->attributes.count(ID::init)) {
+			if (wire->attributes.has(ID::init)) {
 				f << stringf(" = ");
 				dump_const(f, wire->attributes.at(ID::init), ConstKind::Expr);
 			}
@@ -530,7 +531,7 @@ struct VerilogWriter
 	{
 		std::string mem_id = id(mem.memid.str());
 
-		dump_attributes(f, indent, mem.attributes);
+		dump_attributes(f, indent, &mem);
 		f << stringf("%s" "reg [%d:0] %s [%d:%d];\n", indent, mem.width-1, mem_id, mem.size+mem.start_offset-1, mem.start_offset);
 
 		// for memory block make something like:
@@ -1140,7 +1141,7 @@ struct VerilogWriter
 		f << stringf("%s" "assign ", indent);
 		dump_sigspec(f, cell->getPort(ID::Y));
 		f << stringf(" = %s ", op);
-		dump_attributes(f, "", cell->attributes, " ");
+		dump_attributes(f, "", cell, " ");
 		dump_cell_expr_port(f, cell, ID::A, true);
 		f << stringf(";\n");
 	}
@@ -1152,7 +1153,7 @@ struct VerilogWriter
 		f << stringf(" = ");
 		dump_cell_expr_port(f, cell, ID::A, true);
 		f << stringf(" %s ", op);
-		dump_attributes(f, "", cell->attributes, " ");
+		dump_attributes(f, "", cell, " ");
 		dump_cell_expr_port(f, cell, ID::B, true);
 		f << stringf(";\n");
 	}
@@ -1223,7 +1224,7 @@ struct VerilogWriter
 			dump_sigspec(f, cell->getPort(ID::Y));
 			f << stringf(" = ");
 			f << stringf("~");
-			dump_attributes(f, "", cell->attributes, " ");
+			dump_attributes(f, "", cell, " ");
 			dump_cell_expr_port(f, cell, ID::A, false);
 			f << stringf(";\n");
 			return true;
@@ -1279,7 +1280,7 @@ struct VerilogWriter
 				f << stringf("|");
 			if (cell->type.in(ID($_XOR_), ID($_XNOR_)))
 				f << stringf("^");
-			dump_attributes(f, "", cell->attributes, " ");
+			dump_attributes(f, "", cell, " ");
 			f << stringf(" ");
 			if (cell->type.in(ID($_ANDNOT_), ID($_ORNOT_)))
 				f << stringf("~(");
@@ -1296,7 +1297,7 @@ struct VerilogWriter
 			f << stringf(" = ");
 			dump_cell_expr_port(f, cell, ID::S, false);
 			f << stringf(" ? ");
-			dump_attributes(f, "", cell->attributes, " ");
+			dump_attributes(f, "", cell, " ");
 			dump_cell_expr_port(f, cell, ID::B, false);
 			f << stringf(" : ");
 			dump_cell_expr_port(f, cell, ID::A, false);
@@ -1310,7 +1311,7 @@ struct VerilogWriter
 			f << stringf(" = !(");
 			dump_cell_expr_port(f, cell, ID::S, false);
 			f << stringf(" ? ");
-			dump_attributes(f, "", cell->attributes, " ");
+			dump_attributes(f, "", cell, " ");
 			dump_cell_expr_port(f, cell, ID::B, false);
 			f << stringf(" : ");
 			dump_cell_expr_port(f, cell, ID::A, false);
@@ -1326,7 +1327,7 @@ struct VerilogWriter
 			f << (cell->type == ID($_AOI3_) ? " & " : " | ");
 			dump_cell_expr_port(f, cell, ID::B, false);
 			f << (cell->type == ID($_AOI3_) ? ") |" : ") &");
-			dump_attributes(f, "", cell->attributes, " ");
+			dump_attributes(f, "", cell, " ");
 			f << stringf(" ");
 			dump_cell_expr_port(f, cell, ID::C, false);
 			f << stringf(");\n");
@@ -1341,7 +1342,7 @@ struct VerilogWriter
 			f << (cell->type == ID($_AOI4_) ? " & " : " | ");
 			dump_cell_expr_port(f, cell, ID::B, false);
 			f << (cell->type == ID($_AOI4_) ? ") |" : ") &");
-			dump_attributes(f, "", cell->attributes, " ");
+			dump_attributes(f, "", cell, " ");
 			f << stringf(" (");
 			dump_cell_expr_port(f, cell, ID::C, false);
 			f << (cell->type == ID($_AOI4_) ? " & " : " | ");
@@ -1443,7 +1444,7 @@ struct VerilogWriter
 				f << stringf("%s" "assign ", indent);
 				dump_sigspec(f, cell->getPort(ID::Y));
 				f << stringf(" = $signed(%s) / ", buf_num);
-				dump_attributes(f, "", cell->attributes, " ");
+				dump_attributes(f, "", cell, " ");
 				f << stringf("$signed(%s);\n", buf_b);
 				return true;
 			} else {
@@ -1466,7 +1467,7 @@ struct VerilogWriter
 				f << stringf("%s" "wire [%d:0] %s = ", indent, GetSize(cell->getPort(ID::A))-1, temp_id);
 				dump_cell_expr_port(f, cell, ID::A, true);
 				f << stringf(" %% ");
-				dump_attributes(f, "", cell->attributes, " ");
+				dump_attributes(f, "", cell, " ");
 				dump_cell_expr_port(f, cell, ID::B, true);
 				f << stringf(";\n");
 
@@ -1541,7 +1542,7 @@ struct VerilogWriter
 			f << stringf(" = ");
 			dump_sigspec(f, cell->getPort(ID::S));
 			f << stringf(" ? ");
-			dump_attributes(f, "", cell->attributes, " ");
+			dump_attributes(f, "", cell, " ");
 			dump_sigspec(f, cell->getPort(ID::B));
 			f << stringf(" : ");
 			dump_sigspec(f, cell->getPort(ID::A));
@@ -1560,7 +1561,7 @@ struct VerilogWriter
 			f << stringf("%s" "  input [%d:0] b;\n", indent, s_width*width-1);
 			f << stringf("%s" "  input [%d:0] s;\n", indent, s_width-1);
 
-			dump_attributes(f, indent + "  ", cell->attributes);
+			dump_attributes(f, indent + "  ", cell);
 			if (config.noparallelcase)
 				f << stringf("%s" "  case (s)\n", indent);
 			else {
@@ -1650,7 +1651,7 @@ struct VerilogWriter
 			f << stringf(" = ");
 			dump_const(f, cell->parameters.at(ID::LUT), ConstKind::Expr);
 			f << stringf(" >> ");
-			dump_attributes(f, "", cell->attributes, " ");
+			dump_attributes(f, "", cell, " ");
 			dump_sigspec(f, cell->getPort(ID::A));
 			f << stringf(";\n");
 			return true;
@@ -1760,7 +1761,7 @@ struct VerilogWriter
 					}
 				}
 
-				dump_attributes(f, indent, cell->attributes);
+				dump_attributes(f, indent, cell);
 				if (ff.has_clk)
 				{
 					// FFs.
@@ -2086,7 +2087,7 @@ struct VerilogWriter
 				return;
 		}
 
-		dump_attributes(f, indent, cell->attributes);
+		dump_attributes(f, indent, cell);
 		f << stringf("%s" "%s", indent, id(cell->type, false));
 
 		if (!config.defparam && cell->parameters.size() > 0) {
@@ -2269,7 +2270,7 @@ struct VerilogWriter
 			}
 		}
 
-		dump_attributes(f, indent, sw->attributes);
+		dump_attributes(f, indent, sw);
 		f << indent;
 		auto sig_it = sw->signal.begin();
 		for (auto it = sw->cases.begin(); it != sw->cases.end(); ++it, ++sig_it) {
@@ -2330,14 +2331,14 @@ struct VerilogWriter
 		if (dump_proc_switch_ifelse(f, indent, sw))
 			return;
 
-		dump_attributes(f, indent, sw->attributes);
+		dump_attributes(f, indent, sw);
 		f << stringf("%s" "casez (", indent);
 		dump_sigspec(f, sw->signal);
 		f << stringf(")\n");
 
 		for (auto it = sw->cases.begin(); it != sw->cases.end(); ++it) {
 			bool got_default = false;
-			dump_attributes(f, indent + "  ", (*it)->attributes, "\n", /*regattr=*/false, /*as_comment=*/true);
+			dump_attributes(f, indent + "  ", (*it), "\n", /*regattr=*/false, /*as_comment=*/true);
 			if ((*it)->compare.size() == 0) {
 				f << stringf("%s  default", indent);
 				got_default = true;
@@ -2469,7 +2470,7 @@ struct VerilogWriter
 		active_initdata.clear();
 
 		for (auto wire : module->wires())
-			if (wire->attributes.count(ID::init)) {
+			if (wire->attributes.has(ID::init)) {
 				SigSpec sig = active_sigmap(wire);
 				Const val = wire->attributes.at(ID::init);
 				for (int i = 0; i < GetSize(sig) && i < GetSize(val); i++)
@@ -2524,7 +2525,7 @@ struct VerilogWriter
 			}
 		}
 
-		dump_attributes(f, indent, module->attributes);
+		dump_attributes(f, indent, module);
 		f << stringf("%s" "module %s(", indent, id(module->name, false));
 		int cnt = 0;
 		for (auto port : module->ports) {

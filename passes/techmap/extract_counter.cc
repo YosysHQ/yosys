@@ -17,6 +17,7 @@
  *
  */
 
+#include "kernel/attributes/import_export.h"
 #include "kernel/yosys.h"
 #include "kernel/sigtools.h"
 #include "kernel/modtools.h"
@@ -486,7 +487,7 @@ int counter_tryextract(
 	{
 		//Register output net must have an INIT attribute equal to the count value
 		extract.rwire = cnout.as_wire();
-		if(extract.rwire->attributes.find(ID::init) == extract.rwire->attributes.end())
+		if(!extract.rwire->attributes.has(ID::init))
 			return 20;
 		int rinit = extract.rwire->attributes[ID::init].as_int();
 		if(rinit != extract.count_value)
@@ -496,7 +497,7 @@ int counter_tryextract(
 	{
 		//Register output net must not have an INIT attribute or it must be zero
 		extract.rwire = cnout.as_wire();
-		if(extract.rwire->attributes.find(ID::init) == extract.rwire->attributes.end())
+		if(!extract.rwire->attributes.has(ID::init))
 			return 0;
 		int rinit = extract.rwire->attributes[ID::init].as_int();
 		if(rinit != 0)
@@ -532,10 +533,10 @@ void counter_worker(
 	RTLIL::Wire* port_wire = port.as_wire();
 	bool force_extract = false;
 	bool never_extract = false;
-	string count_reg_src = port_wire->attributes[ID::src].decode_string().c_str();
-	if(port_wire->attributes.find(ID(COUNT_EXTRACT)) != port_wire->attributes.end())
+	string count_reg_src = src_string(port_wire);
+	if(port_wire->attributes.has(ID(COUNT_EXTRACT)))
 	{
-		pool<string> sa = port_wire->get_strpool_attribute(ID(COUNT_EXTRACT));
+		pool<string> sa = port_wire->attributes.get_strpool(ID(COUNT_EXTRACT));
 		string extract_value;
 		if(sa.size() >= 1)
 		{

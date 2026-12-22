@@ -79,7 +79,7 @@ static void create_ql_macc_dsp(QlDspMacc &pm, const QlDspMacc::Match &st)
     RTLIL::Cell *cell = pm.module->addCell(NEW_ID, type);
 
     // Set attributes
-    cell->set_bool_attribute(ID(is_inferred), true);
+    cell->attributes.set_bool(ID(is_inferred), true);
 
     // Get input/output data signals
     RTLIL::SigSpec sig_a, sig_b, sig_z;

@@ -17,6 +17,7 @@
  *
  */
 
+#include "kernel/attributes/import_export.h"
 #include "kernel/rtlil.h"
 #include "kernel/twine.h"
 #include "kernel/yosys.h"
@@ -104,8 +105,26 @@ static bool match_attr_val(const RTLIL::Const &value, const std::string &pattern
 	log_abort();
 }
 
-static bool match_attr(const TwinePool &pool, const dict<IdString, RTLIL::Const> &attributes, const std::string &name_pat, const std::string &value_pat, char match_op)
+static bool match_specialized(const RTLIL::Design *design, const RTLIL::Module *owner, const RTLIL::AttrObject *obj, const std::string &name_pat, const std::string &value_pat, char match_op)
 {
+	if (obj == nullptr)
+		return false;
+	for (IdString id : RTLIL::specialized_attributes) {
+		std::string name_str = design->twines().str(id);
+		if (!patmatch(name_pat.c_str(), name_str.c_str()) && !patmatch(name_pat.c_str(), name_str.c_str() + 1))
+			continue;
+		std::optional<RTLIL::Const> value = export_attribute({owner, obj}, id);
+		if (value && match_attr_val(*value, value_pat, match_op))
+			return true;
+	}
+	return false;
+}
+
+static bool match_attr(const RTLIL::Design *design, const RTLIL::Module *owner, const RTLIL::AttrObject *obj, const dict<IdString, RTLIL::Const> &attributes, const std::string &name_pat, const std::string &value_pat, char match_op)
+{
+	if (match_specialized(design, owner, obj, name_pat, value_pat, match_op))
+		return true;
+	const TwinePool &pool = design->twines();
 	if (name_pat.find('*') != std::string::npos || name_pat.find('?') != std::string::npos || name_pat.find('[') != std::string::npos) {
 		for (auto &it : attributes) {
 			std::string name = pool.str(it.first);
@@ -127,21 +146,21 @@ static bool match_attr(const TwinePool &pool, const dict<IdString, RTLIL::Const>
 	return false;
 }
 
-static bool match_attr(const TwinePool &pool, const dict<IdString, RTLIL::Const> &attributes, const std::string &match_expr)
+static bool match_attr(const RTLIL::Design *design, const RTLIL::Module *owner, const RTLIL::AttrObject *obj, const dict<IdString, RTLIL::Const> &attributes, const std::string &match_expr)
 {
 	size_t pos = match_expr.find_first_of("<!=>");
 
 	if (pos != std::string::npos) {
 		if (match_expr.compare(pos, 2, "!=") == 0)
-			return match_attr(pool, attributes, match_expr.substr(0, pos), match_expr.substr(pos+2), '!');
+			return match_attr(design, owner, obj, attributes, match_expr.substr(0, pos), match_expr.substr(pos+2), '!');
 		if (match_expr.compare(pos, 2, "<=") == 0)
-			return match_attr(pool, attributes, match_expr.substr(0, pos), match_expr.substr(pos+2), '[');
+			return match_attr(design, owner, obj, attributes, match_expr.substr(0, pos), match_expr.substr(pos+2), '[');
 		if (match_expr.compare(pos, 2, ">=") == 0)
-			return match_attr(pool, attributes, match_expr.substr(0, pos), match_expr.substr(pos+2), ']');
-		return match_attr(pool, attributes, match_expr.substr(0, pos), match_expr.substr(pos+1), match_expr[pos]);
+			return match_attr(design, owner, obj, attributes, match_expr.substr(0, pos), match_expr.substr(pos+2), ']');
+		return match_attr(design, owner, obj, attributes, match_expr.substr(0, pos), match_expr.substr(pos+1), match_expr[pos]);
 	}
 
-	return match_attr(pool, attributes, match_expr, std::string(), 0);
+	return match_attr(design, owner, obj, attributes, match_expr, std::string(), 0);
 }
 
 static void select_all(RTLIL::Design *design, RTLIL::Selection &lhs)
@@ -878,7 +897,7 @@ static void select_stmt(RTLIL::Design *design, std::vector<RTLIL::Selection> &wo
 			continue;
 
 		if (arg_mod.compare(0, 2, "A:") == 0) {
-			if (!match_attr(design->twines(), mod->attributes, arg_mod.substr(2)))
+			if (!match_attr(design, mod, mod, plain_attribute_dict(mod->attributes), arg_mod.substr(2)))
 				continue;
 		} else
 		if (arg_mod.compare(0, 2, "N:") == 0) {
@@ -976,21 +995,21 @@ static void select_stmt(RTLIL::Design *design, std::vector<RTLIL::Selection> &wo
 		} else
 		if (arg_memb.compare(0, 2, "a:") == 0) {
 			for (auto wire : mod->wires())
-				if (match_attr(design->twines(), wire->attributes, arg_memb.substr(2)))
+				if (match_attr(design, mod, wire, plain_attribute_dict(wire->attributes), arg_memb.substr(2)))
 					sel.selected_members[mod->name].insert(wire->name);
 			for (auto &it : mod->memories)
-				if (match_attr(design->twines(), it.second->attributes, arg_memb.substr(2)))
+				if (match_attr(design, mod, it.second, plain_attribute_dict(it.second->attributes), arg_memb.substr(2)))
 					sel.selected_members[mod->name].insert(it.first);
 			for (auto cell : mod->cells())
-				if (match_attr(design->twines(), cell->attributes, arg_memb.substr(2)))
+				if (match_attr(design, mod, cell, plain_attribute_dict(cell->attributes), arg_memb.substr(2)))
 					sel.selected_members[mod->name].insert(cell->name);
 			for (auto &it : mod->processes)
-				if (match_attr(design->twines(), it.second->attributes, arg_memb.substr(2)))
+				if (match_attr(design, mod, it.second, plain_attribute_dict(it.second->attributes), arg_memb.substr(2)))
 					sel.selected_members[mod->name].insert(it.first);
 		} else
 		if (arg_memb.compare(0, 2, "r:") == 0) {
 			for (auto cell : mod->cells())
-				if (match_attr(design->twines(), cell->parameters, arg_memb.substr(2)))
+				if (match_attr(design, mod, nullptr, cell->parameters, arg_memb.substr(2)))
 					sel.selected_members[mod->name].insert(cell->name);
 		} else {
 			std::string orig_arg_memb = arg_memb;
