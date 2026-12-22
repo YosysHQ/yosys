@@ -95,9 +95,9 @@ static bool is_blackbox(Netlist *nl)
 	return false;
 }
 
-RTLIL::IdString VerificImporter::new_verific_id(Verific::DesignObj *obj, std::string note)
+RTLIL::IdString VerificImporter::new_verific_id(Verific::DesignObj *obj)
 {
-	std::string s = stringf("$verific%s$%s", note, obj->Name());
+	std::string s = stringf("$verific$%s", obj->Name());
 	if (obj->Linefile())
 		s += stringf("$%s:%d", RTLIL::encode_filename(Verific::LineFile::GetFileName(obj->Linefile())), Verific::LineFile::GetLineNo(obj->Linefile()));
 	s += stringf("$%d", module->twines().next_autoidx());
