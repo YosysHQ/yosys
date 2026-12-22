@@ -97,7 +97,8 @@ cells get ``keep`` and scope ref cells get ``keep_hierarchy``. So does a
 scope with a private name above a ref, because `flatten` only keeps scope
 names below public ones, and the scope of a hierarchical pin ref and each scope
 a net ref is in or touches, so `flatten` dissolves no ref. Inout, constant
-and unconnected pins and top ports get no barrier.
+and unconnected pins and top ports get no barrier, so the cell of such a leaf
+pin gets ``keep``.
 A kept scope keeps its parents.
 
 The view unfolds the hierarchy, so a ref names one instance, and only that

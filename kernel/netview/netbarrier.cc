@@ -261,8 +261,7 @@ bool detail::CheckpointWriter::cutPin(const Netlist::Pin *pin, uint32_t ref_inde
 {
 	RTLIL::Cell *barrier = ensureBarrierAtPin(pin, ref_index);
 	if (barrier == nullptr) {
-		if (pin->dir() == RTLIL::PD_INOUT)
-			keepCell(pin->inst); // an inout pin gets no barrier
+		keepCell(pin->inst); // no barrier, else opt_merge or opt_clean could drop the cell
 		return false;
 	}
 	Anchor anchor = {
