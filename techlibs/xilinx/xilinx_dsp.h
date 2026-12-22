@@ -190,7 +190,7 @@ struct XilinxDspPack : MatchPattern<XilinxDspPack, XilinxDspPackMatch>
 	void code_ffAD(const Match &m)
 	{
 		Match n = m;
-		if (param(n.dsp, ID::ADREG).as_int() == 0) {
+		if (param(n.dsp, ID::ADREG).as_int() == 0 && param(n.dsp, ID::AREG).as_int() == 0) {
 			ff_index.absorb_in(*this, n, &Match::ffAD, &Match::sigA);
 		}
 		match_preAdd(n);
