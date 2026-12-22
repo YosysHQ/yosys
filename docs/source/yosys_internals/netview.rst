@@ -105,8 +105,10 @@ The view unfolds the hierarchy, so a ref names one instance, and only that
 instance comes back from ``resolve()``.
 
 ``unprotect()`` removes only the barriers, keep attributes and cut marks that
-the tracker added. The ids, depths and ``hdlname`` stay, so ``resolve()`` still
-finds cells, leaf pins and nets. Call it before you write the design out.
+the tracker added. The tracker writes ``keep`` and ``keep_hierarchy`` with the
+value ``"netview"``, so a user keep stays. The ids, depths and ``hdlname`` stay,
+so ``resolve()`` still finds cells, leaf pins and nets. Call it before you write
+the design out.
 
 Limits
 ~~~~~~

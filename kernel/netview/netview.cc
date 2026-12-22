@@ -215,11 +215,6 @@ detail::NetNameRank detail::netNameRank(const RTLIL::SigBit &bit)
 	return {wire->port_id == 0, !wire->name.isPublic(), wire->name.str(), bit.offset};
 }
 
-std::string detail::ownedMarkerName(RTLIL::Design *design, RTLIL::IdString attr)
-{
-	return std::string(detail::owned_marker_prefix) + RTLIL::PooledName(design, attr).unescape();
-}
-
 // $connect joins its two sides like a module connection
 void detail::addConnectAliases(RTLIL::Module *module, SigMap &sigmap)
 {

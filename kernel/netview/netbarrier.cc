@@ -277,10 +277,10 @@ bool detail::CheckpointWriter::cutPin(const Netlist::Pin *pin, uint32_t ref_inde
 void detail::CheckpointWriter::keepCell(const Netlist::Instance *inst)
 {
 	RTLIL::IdString keep_attr = inst->isLeaf() ? ID::keep : ID::keep_hierarchy;
-	detail::setOwnedAttribute(view_.design(), inst->cell, keep_attr);
+	detail::setOwnedAttribute(inst->cell, keep_attr);
 	// and the scopes above, so its path stays
 	for (const Netlist::Instance *above = inst->parent; !inst->isLeaf() && !above->isTop(); above = above->parent)
-		detail::setOwnedAttribute(view_.design(), above->cell, ID::keep_hierarchy);
+		detail::setOwnedAttribute(above->cell, ID::keep_hierarchy);
 }
 
 void detail::CheckpointWriter::protectCell(const Netlist::Instance *inst, uint32_t ref_index)
@@ -572,29 +572,21 @@ RTLIL::Cell *detail::CheckpointWriter::createBarrierCell(RTLIL::Module *module, 
 	return barrier;
 }
 
-void detail::setOwnedAttribute(RTLIL::Design *design, RTLIL::AttrObject *object, RTLIL::IdString attr)
+// the value notes that the tracker set attr, see removeOwnedKeeps
+void detail::setOwnedAttribute(RTLIL::AttrObject *object, RTLIL::IdString attr)
 {
-	if (object->get_bool_attribute(attr))
-		return;
-	object->set_bool_attribute(attr);
-	std::string marker = detail::ownedMarkerName(design, attr);
-	object->set_bool_attribute(design->twines().add(marker));
+	if (!object->get_bool_attribute(attr))
+		object->attributes[attr] = detail::owned_keep;
 }
 
 void detail::removeOwnedKeeps(RTLIL::Design *design)
 {
-	for (RTLIL::IdString attr : {ID::keep, ID::keep_hierarchy}) {
-		std::string marker_name = detail::ownedMarkerName(design, attr);
-		RTLIL::IdString marker = design->twines().find(marker_name);
-		if (marker == RTLIL::IdString::Null)
-			continue;
-		for (RTLIL::Module *module : design->modules()) {
-			for (RTLIL::Cell *cell : module->cells()) { // only a cell gets an owned keep
-				if (!cell->get_bool_attribute(marker))
-					continue;
-				cell->attributes.erase(attr);
-				cell->attributes.erase(marker);
-			}
+	for (RTLIL::Module *module : design->modules()) {
+		for (RTLIL::Cell *cell : module->cells()) { // only a cell gets an owned keep
+			if (cell->attributes.at(ID::keep, RTLIL::Const()) == detail::owned_keep)
+				cell->attributes.erase(ID::keep);
+			if (cell->attributes.at(ID::keep_hierarchy, RTLIL::Const()) == detail::owned_keep)
+				cell->attributes.erase(ID::keep_hierarchy);
 		}
 	}
 }

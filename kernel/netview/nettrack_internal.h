@@ -235,7 +235,8 @@ InstanceList newDrivers(const TrackedRef &ref);
 bool isBetween(const Netlist::Instance *inst, const InstanceList &between);
 bool isAllBetween(const InstanceList &cells, const InstanceList &between);
 
-void setOwnedAttribute(RTLIL::Design *design, RTLIL::AttrObject *object, RTLIL::IdString attr);
+inline const RTLIL::Const owned_keep("netview"); // a keep value only the tracker writes
+void setOwnedAttribute(RTLIL::AttrObject *object, RTLIL::IdString attr);
 void removeOwnedKeeps(RTLIL::Design *design);
 RTLIL::SigBit cutBit(const RTLIL::Cell *barrier);
 dict<RTLIL::Module *, std::vector<RTLIL::Cell *>> barriersByModule(RTLIL::Design *design);
