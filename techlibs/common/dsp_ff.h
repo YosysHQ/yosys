@@ -189,6 +189,13 @@ struct DspFfIndex
 				continue;
 			if (pm.port(ff, ID::D).extract(offset, GetSize(argD)) != argD)
 				continue;
+			SigSpec other = pm.port(ff, ID::D);
+			other.remove(offset, GetSize(argD));
+			for (auto &conn : ff->connections())
+				if (conn.first != ID::D)
+					other.append(pm.port(ff, conn.first));
+			if (!other.extract(argD).empty())
+				continue;
 			if (clock != SigBit() && pm.port(ff, ID::CLK)[0] != clock)
 				continue;
 			SigSpec D = pm.port(ff, ID::D);

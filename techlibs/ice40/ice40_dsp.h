@@ -129,6 +129,8 @@ struct Ice40Dsp : MatchPattern<Ice40Dsp, Ice40DspMatch>
 		// F/J/K/G do not have a CE-like (hold) input
 		if (ff->hasPort(ID::EN))
 			return false;
+		if (GetSize(port(ff, ID::D)) != GetSize(m.argD))
+			return false;
 
 		// Reset signal of F/J (IRSTTOP) and K/G (IRSTBOT)
 		//   shared with A and B
@@ -139,6 +141,8 @@ struct Ice40Dsp : MatchPattern<Ice40Dsp, Ice40DspMatch>
 	{
 		// H does not have a CE-like (hold) input
 		if (ff->hasPort(ID::EN))
+			return false;
+		if (GetSize(port(ff, ID::D)) != GetSize(m.argD))
 			return false;
 
 		// Reset signal of H (IRSTBOT) shared with B
@@ -489,6 +493,13 @@ struct Ice40Dsp : MatchPattern<Ice40Dsp, Ice40DspMatch>
 			if (!(GetSize(port(ff, ID::D)) >= offset + GetSize(m.argD)))
 				continue;
 			if (!(port(ff, ID::D).extract(offset, GetSize(m.argD)) == m.argD))
+				continue;
+			SigSpec other = port(ff, ID::D);
+			other.remove(offset, GetSize(m.argD));
+			for (auto &conn : ff->connections())
+				if (conn.first != ID::D)
+					other.append(port(ff, conn.first));
+			if (!other.extract(m.argD).empty())
 				continue;
 			Match n = m;
 			n.ff = ff;
