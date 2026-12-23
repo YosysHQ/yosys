@@ -142,7 +142,7 @@ struct Ice40Dsp : MatchPattern<Ice40Dsp, Ice40DspMatch>
 			return false;
 
 		// Reset signal of H (IRSTBOT) shared with B
-		return same_arst(m.ffB, ff);
+		return !m.ffB || same_arst(m.ffB, ff);
 	}
 
 	bool ffCD_compatible(const Match &m, Cell *ff) const
