@@ -18,7 +18,6 @@
  */
 
 #include "kernel/register.h"
-#include "kernel/celltypes.h"
 #include "kernel/sigtools.h"
 #include "kernel/mem.h"
 #include "kernel/rtlil.h"
@@ -346,10 +345,9 @@ struct SetundefPass : public Pass {
 						if (it->port_input)
 							undriven_signals.del(sigmap(it));
 
-					CellTypes ct(design);
 					for (auto &it : module->cells_)
 					for (auto &conn : it.second->connections())
-						if (!ct.cell_known(it.second->type) || ct.cell_output(it.second->type, conn.first))
+						if (!it.second->known() || it.second->output(conn.first))
 							undriven_signals.del(sigmap(conn.second));
 
 					RTLIL::SigSpec sig = undriven_signals.export_all();
@@ -381,10 +379,9 @@ struct SetundefPass : public Pass {
 						if (wire->port_input)
 							undriven_signals.del(sigmap(wire));
 
-					CellTypes ct(design);
 					for (auto &it : module->cells_)
 					for (auto &conn : it.second->connections())
-						if (!ct.cell_known(it.second->type) || ct.cell_output(it.second->type, conn.first))
+						if (!it.second->known() || it.second->output(conn.first))
 							undriven_signals.del(sigmap(conn.second));
 
 					RTLIL::SigSpec sig = undriven_signals.export_all();

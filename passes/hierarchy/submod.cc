@@ -19,7 +19,6 @@
 
 #include "kernel/attributes/transfer.h"
 #include "kernel/register.h"
-#include "kernel/celltypes.h"
 #include "kernel/log.h"
 #include "kernel/sigtools.h"
 #include <stdlib.h>
@@ -31,7 +30,6 @@ PRIVATE_NAMESPACE_BEGIN
 
 struct SubmodWorker
 {
-	CellTypes ct;
 	RTLIL::Design *design;
 	RTLIL::Module *module;
 	SigMap sigmap;
@@ -92,9 +90,9 @@ struct SubmodWorker
 
 		wire_flags.clear();
 		for (RTLIL::Cell *cell : submod.cells) {
-			if (ct.cell_known(cell->type)) {
+			if (cell->known()) {
 				for (auto &conn : cell->connections())
-					flag_signal(conn.second, true, ct.cell_output(cell->type, conn.first), ct.cell_input(cell->type, conn.first), false, false);
+					flag_signal(conn.second, true, cell->output(conn.first), cell->input(conn.first), false, false);
 			} else {
 				log_warning("Port directions for cell %s (%s) are unknown. Assuming inout for all ports.\n", cell->name, cell->type);
 				for (auto &conn : cell->connections())
@@ -104,9 +102,9 @@ struct SubmodWorker
 		for (auto cell : module->cells()) {
 			if (submod.cells.count(cell) > 0)
 				continue;
-			if (ct.cell_known(cell->type)) {
+			if (cell->known()) {
 				for (auto &conn : cell->connections())
-					flag_signal(conn.second, false, false, false, ct.cell_output(cell->type, conn.first), ct.cell_input(cell->type, conn.first));
+					flag_signal(conn.second, false, false, false, cell->output(conn.first), cell->input(conn.first));
 			} else {
 				flag_found_something = false;
 				for (auto &conn : cell->connections())
@@ -204,7 +202,6 @@ struct SubmodWorker
 		}
 
 		new_mod->fixup_ports();
-		ct.setup_module(new_mod);
 
 		for (RTLIL::Cell *cell : submod.cells) {
 			RTLIL::Cell *new_cell = new_mod->addCell(cell->name, cell);
@@ -259,13 +256,6 @@ struct SubmodWorker
 			log("Skipping module %s as it contains memories (run 'memory' pass first).\n", module->name);
 			return;
 		}
-
-		ct.setup_internals();
-		ct.setup_internals_anyinit();
-		ct.setup_internals_mem();
-		ct.setup_stdcells();
-		ct.setup_stdcells_mem();
-		ct.setup_design(design);
 
 		for (auto port : module->ports) {
 			auto wire = module->wire(port);
