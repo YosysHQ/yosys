@@ -1,0 +1,7 @@
+# times above 2^31-1 must not wrap around
+read_verilog dff.v
+prep
+
+# 3 cycles of 1000000000 end at 3000000000 (*.tmp is ignored by git)
+sim -clock clk -n 3 -width 1000000000 -vcd sim_large_time.tmp
+exec -expect-stdout ^#3000000000$ -- cat sim_large_time.tmp
