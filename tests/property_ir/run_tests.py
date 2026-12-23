@@ -8,6 +8,7 @@ from ir.base import (
     PropertyDirective,
     NodeId,
     RawSExpr,
+    LiteralType,
 )
 from ir.parsing import (
     parse_document,
@@ -94,7 +95,6 @@ def check_scope(gate_pir: str, gold_pir: str) -> tuple[bool, str]:
     gate = directive.evaluation_scope.value
     return gate == gold_pir, f"{gate} != {gold_pir}"
 
-# TODO literals can differ without failing?
 def check_node_equivalence(gate: NodeId, gold: NodeId, container: IrContainer) -> bool:
     if gate == gold:
         return True
@@ -105,11 +105,28 @@ def check_node_equivalence(gate: NodeId, gold: NodeId, container: IrContainer) -
     if gate_node.node_type() != gold_node.node_type():
         return False
 
-    for gate_child, gold_child in zip(gate_node.get_child_ids(), gold_node.get_child_ids()):
-        if not check_node_equivalence(gate_child, gold_child, container):
+    for field in gate_node.node_type().get_child_fields():
+        gate_elem = getattr(gate_node, field.name)
+        gold_elem = getattr(gold_node, field.name)
+        if not check_elem_equivalence(gate_elem, gold_elem, container):
             return False
 
     return True
+
+def check_elem_equivalence[T: (list[NodeId], NodeId, LiteralType)](gate_elem: T, gold_elem: T, container: IrContainer) -> bool:
+    if isinstance(gate_elem, list) and isinstance(gold_elem, list):
+        try:
+            for gate_child, gold_child in zip(gate_elem, gold_elem, strict=True):
+                if not check_node_equivalence(gate_child, gold_child, container):
+                    return False
+        except ValueError:
+            return False
+        else:
+            return True
+    elif isinstance(gate_elem, NodeId) and isinstance(gold_elem, NodeId):
+        return check_node_equivalence(gate_elem, gold_elem, container)
+    else:
+        return gate_elem == gold_elem
 
 def check_wrapped_equivalence(gate: NodeId | None, gold_pir: str, container: IrContainer) -> bool:
     match (gate, gold_pir):

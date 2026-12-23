@@ -9,7 +9,7 @@ module top (input clk, input a, b, c);
     end
 endmodule
 
-(* gold_pir_count = 10 *)
+(* gold_pir_count = 13 *)
 module ops (input clk, input a, b, c);
     always @(posedge clk) begin
         (* gold_pir_contains_node = "(clk-prop-nexttime 1 (clk-prop-bool b))" *)
