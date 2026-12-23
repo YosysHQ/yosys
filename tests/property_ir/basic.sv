@@ -9,10 +9,13 @@ module top (input clk, input a, b, c);
     end
 endmodule
 
-(* gold_pir_count = 13 *)
+(* gold_pir_count = 14 *)
 module ops (input clk, input a, b, c);
     always @(posedge clk) begin
-        (* gold_pir_contains_node = "(clk-prop-nexttime 1 (clk-prop-bool b))" *)
+        // the second check here ensures we are checking literal values
+        (* gold_pir_contains_node = {
+            "(clk-prop-nexttime 1 (clk-prop-bool b));",
+            "~(clk-prop-nexttime 4 (clk-prop-bool b))"} *)
         nt1: assert property (nexttime b);
         (* gold_pir_contains_node = "(clk-prop-nexttime 2 (clk-prop-bool b))" *)
         nt2: assert property (nexttime[2] b);

@@ -67,21 +67,19 @@ def check_defs(gate_pir: str, gold_pir: str) -> tuple[bool, str]:
     gold_signals = set(gold_pir.split(','))
     return gate_signals == gold_signals, f"{gate_signals} != {gold_signals}"
 
-def get_directive(container: IrContainer) -> PropertyDirective | str:
+def get_directive(container: IrContainer) -> PropertyDirective:
     if len(container.directives) != 1:
-        return "Unable to compare multiple directives"
+        raise NotImplementedError("Unable to compare multiple directives")
 
     directive = container.directives[0]
     if not isinstance(directive, PropertyDirective):
-        return f"{type(directive)} != PropertyDirective"
+        raise NotImplementedError(f"{type(directive)} != PropertyDirective")
 
     return directive
 
 def check_directive(gate_pir: str, gold_pir: str) -> tuple[bool, str]:
     container = parse_document_from_sexpr(gate_pir)
     directive = get_directive(container)
-    if isinstance(directive, str):
-        return False, directive
 
     gate = directive.op_symbol()
     return gate == gold_pir, f"{gate} != {gold_pir}"
@@ -89,8 +87,6 @@ def check_directive(gate_pir: str, gold_pir: str) -> tuple[bool, str]:
 def check_scope(gate_pir: str, gold_pir: str) -> tuple[bool, str]:
     container = parse_document_from_sexpr(gate_pir)
     directive = get_directive(container)
-    if isinstance(directive, str):
-        return False, directive
 
     gate = directive.evaluation_scope.value
     return gate == gold_pir, f"{gate} != {gold_pir}"
@@ -147,8 +143,6 @@ def check_wrapped_equivalence(gate: NodeId | None, gold_pir: str, container: IrC
 def check_enable(gate_pir: str, gold_pir: str) -> tuple[bool, str]:
     container = parse_document_from_sexpr(gate_pir)
     directive = get_directive(container)
-    if isinstance(directive, str):
-        return False, directive
 
     enable = directive.enable
     expected_str = f"':enable {gold_pir}'" if gold_pir else "empty enable"
@@ -157,8 +151,6 @@ def check_enable(gate_pir: str, gold_pir: str) -> tuple[bool, str]:
 def check_disable(gate_pir: str, gold_pir: str) -> tuple[bool, str]:
     container = parse_document_from_sexpr(gate_pir)
     directive = get_directive(container)
-    if isinstance(directive, str):
-        return False, directive
 
     disable = directive.disable_iff
     expected_str = f"':disable_iff {gold_pir}'" if gold_pir else "empty disable"
@@ -174,10 +166,7 @@ def nested_sexpr_contains(gate: RawSExpr, gold: RawSExpr) -> bool:
 
 def check_contains_sexpr(gate_pir: str, gold_pir: str) -> tuple[bool, str]:
     document = parse_raw_sexpr(gate_pir)
-    for gold in gold_pir.split(','):
-        if not nested_sexpr_contains(document, gold):
-            return False, f"{gold_pir} not in {document}"
-    return True, ""
+    return nested_sexpr_contains(document, gold_pir), f"{gold_pir} not in {document}"
 
 def check_contains_node(gate_pir: str, gold_pir: str) -> tuple[bool, str]:
     container = parse_document_from_sexpr(gate_pir)
@@ -186,13 +175,15 @@ def check_contains_node(gate_pir: str, gold_pir: str) -> tuple[bool, str]:
     gold_expr = parse_raw_sexpr(gold_pir)
     gold = parse_expression(gold_expr, None, container.source_nodes, container)
 
+    result = False
     for node in container.nodes.keys():
         if node.raw >= stop_before:
             break
         if check_node_equivalence(node, gold, container):
-            return True, ""
+            result = True
+            break
 
-    return False, f"{gold_pir} not in {gate_pir}"
+    return result, f"{gold_pir} not in {gate_pir}"
 
 # check each file
 for file in files:
@@ -220,7 +211,7 @@ for file in files:
 
         print(f"mod {mod.name} ({count})")
 
-        properties: list[ys.Cell] = []
+        found = 0
         for cell in mod.selected_cells():
             for attr in cell.attributes:
                 checker: Callable[[str, str], tuple[bool, str]] | None = None
@@ -259,19 +250,26 @@ for file in files:
                         checker_type = attr_parts[2].replace('_', ' ')
 
                 gate_pir = load_gate_pir(cell, mod_dir)
-                gold_pir = cell.get_string_attribute(attr)
+                gold_pirs = cell.get_string_attribute(attr)
 
                 print(f" cell {cell.name} {cell.type} ({checker_type})")
-                matches, err_str = checker(gate_pir, gold_pir)
-                if matches:
-                    print("  Passed!")
-                    properties.append(cell)
-                else:
-                    print("  Failed!")
+                for gold_pir in gold_pirs.split(';'):
+                    invert = gold_pir.startswith("~")
+                    if invert:
+                        gold_pir = gold_pir[1:]
+                    matches, err_str = checker(gate_pir, gold_pir)
+                    if invert != matches:
+                        print("  Passed!")
+                        found += 1
+                        continue
+                    elif matches:
+                        print("  Expected failure!")
+                    else:
+                        print("  Failed!")
                     print("  " + err_str)
                     exit(1)
 
-        assert len(properties) == count, f"got {len(properties)} expected {count}"
+        assert found == count, f"got {found} expected {count}"
         print(f" All {count} properties passed!")
 
         shutil.rmtree(mod_dir)
