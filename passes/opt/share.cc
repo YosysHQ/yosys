@@ -362,7 +362,7 @@ struct ShareWorker
 	{
 		for (auto cell : module->cells())
 		{
-			if (!design->selected(module, cell) || !modwalker.ct.cell_known(cell->type))
+			if (!design->selected(module, cell) || !cell->known())
 				continue;
 
 			for (auto &bit : modwalker.cell_outputs[cell])

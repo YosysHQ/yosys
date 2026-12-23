@@ -358,7 +358,6 @@ struct ModWalker
 	RTLIL::Design *design;
 	RTLIL::Module *module;
 
-	NewCellTypes ct;
 	SigMap sigmap;
 
 	dict<RTLIL::SigBit, pool<PortBit>> signal_drivers;
@@ -402,11 +401,11 @@ struct ModWalker
 
 	void add_cell(RTLIL::Cell *cell)
 	{
-		if (ct.cell_known(cell->type)) {
+		if (cell->known()) {
 			for (auto &conn : cell->connections())
 				add_cell_port(cell, conn.first, sigmap(conn.second),
-						ct.cell_output(cell->type, conn.first),
-						ct.cell_input(cell->type, conn.first));
+						cell->output(conn.first),
+						cell->input(conn.first));
 		} else {
 			for (auto &conn : cell->connections())
 				add_cell_port(cell, conn.first, sigmap(conn.second), true, true);
@@ -415,7 +414,6 @@ struct ModWalker
 
 	ModWalker(RTLIL::Design *design, RTLIL::Module *module = nullptr) : design(design), module(NULL)
 	{
-		ct.setup(design);
 		if (module)
 			setup(module);
 	}
