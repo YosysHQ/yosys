@@ -34,7 +34,7 @@ struct XilinxSrlFixed : MatchPattern<XilinxSrlFixed, XilinxSrlFixedMatch>
 				first_cells.push_back(cell);
 			if (cell->type.in(ID($_DFF_N_), ID($_DFF_P_), ID($_DFFE_NN_), ID($_DFFE_NP_), ID($_DFFE_PN_), ID($_DFFE_PP_), ID::FDRE, ID::FDRE_1) &&
 					!cell->has_keep_attr() &&
-					port(cell, ID::D)[0].wire && !port(cell, ID::D)[0].wire->get_bool_attribute(ID::keep) &&
+					port(cell, ID::D)[0].wire && !port(cell, ID::D)[0].wire->attributes.get_bool(ID::keep) &&
 					nusers(port(cell, ID::Q)) == 2)
 				next_index.add({cell->type, SigBit(port(cell, ID::Q))}, cell);
 		}
@@ -248,13 +248,13 @@ struct XilinxSrlVariable : MatchPattern<XilinxSrlVariable, XilinxSrlVariableMatc
 				shiftx_cells.push_back(cell);
 			if (cell->type.in(ID($_DFF_N_), ID($_DFF_P_), ID($_DFFE_NN_), ID($_DFFE_NP_), ID($_DFFE_PN_), ID($_DFFE_PP_), ID($dff), ID($dffe)) &&
 					!cell->has_keep_attr() &&
-					port(cell, ID::Q)[0].wire && !port(cell, ID::Q)[0].wire->get_bool_attribute(ID::keep))
+					port(cell, ID::Q)[0].wire && !port(cell, ID::Q)[0].wire->attributes.get_bool(ID::keep))
 				for (int idx = 0; idx < GetSize(port(cell, ID::Q)); idx++)
 					if (nusers(port(cell, ID::Q)[idx]) <= 2)
 						first_index.add(port(cell, ID::Q)[idx], {cell, idx});
 			if (cell->type.in(ID($_DFF_N_), ID($_DFF_P_), ID($_DFFE_NN_), ID($_DFFE_NP_), ID($_DFFE_PN_), ID($_DFFE_PP_), ID($dff), ID($dffe)) &&
 					!cell->has_keep_attr() &&
-					port(cell, ID::D)[0].wire && !port(cell, ID::D)[0].wire->get_bool_attribute(ID::keep))
+					port(cell, ID::D)[0].wire && !port(cell, ID::D)[0].wire->attributes.get_bool(ID::keep))
 				for (int idx = 0; idx < GetSize(port(cell, ID::Q)); idx++)
 					if (nusers(port(cell, ID::Q)[idx]) <= 3)
 						next_index.add({cell->type, port(cell, ID::Q)[idx], port(cell, ID::Q)[idx]}, {cell, idx});

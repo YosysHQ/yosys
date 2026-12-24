@@ -1,0 +1,15 @@
+read_verilog -sv -defer lhs_concat_dynamic_nba.sv
+hierarchy -top lhs_concat_dynamic_nba
+proc
+opt_clean
+check -assert
+sat -verify -tempinduct -seq 2 -set-def-inputs -prove state_ok 1 -prove read_ok 1
+
+design -reset
+read_verilog -sv -defer lhs_concat_dynamic_nba.sv
+hierarchy -top lhs_concat_dynamic_nba_memory
+proc
+memory_map
+opt_clean
+check -assert
+sat -verify -tempinduct -seq 2 -set-def-inputs -prove memory_ok 1

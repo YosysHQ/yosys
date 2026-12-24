@@ -144,7 +144,7 @@ struct MuxpackWorker
 	{
 		for (auto wire : module->wires())
 		{
-			if (wire->port_output || wire->get_bool_attribute(ID::keep)) {
+			if (wire->port_output || wire->attributes.get_bool(ID::keep)) {
 				for (auto bit : sigmap(wire))
 					sigbit_with_non_chain_users.insert(bit);
 			}
@@ -153,7 +153,7 @@ struct MuxpackWorker
 		std::vector<Cell*> mux_cells;
 		for (auto cell : module->cells())
 		{
-			if (cell->type.in(ID($mux), ID($pmux)) && !cell->get_bool_attribute(ID::keep))
+			if (cell->type.in(ID($mux), ID($pmux)) && !cell->attributes.get_bool(ID::keep))
 			{
 				SigSpec a_sig = sigmap(cell->getPort(ID::A));
 				SigSpec b_sig;

@@ -58,7 +58,7 @@ void witness_hierarchy(RTLIL::Module *module, D data, T callback);
 template<class T> static std::vector<std::string> witness_path(T *obj) {
 	std::vector<std::string> path;
 	if (obj->name.isPublic()) {
-		auto hdlname = obj->get_string_attribute(ID::hdlname);
+		auto hdlname = obj->attributes.get_string(ID::hdlname);
 		for (auto token : split_tokens(hdlname))
 			path.push_back("\\" + token);
 	}
@@ -106,7 +106,7 @@ void witness_hierarchy_recursion(IdPath &path, int hdlname_mode, RTLIL::Module *
 	size_t path_size = path.size();
 	for (auto wire : module->wires())
 	{
-		auto hdlname = hdlname_mode < 0 ? std::vector<std::string>() : wire->get_hdlname_attribute();
+		auto hdlname = hdlname_mode < 0 ? std::vector<std::string>() : wire->attributes.get_hdlname();
 		for (auto item : hdlname)
 			path.push_back("\\" + item);
 		if (hdlname.size() == 1 && wire->name == path.back())
@@ -127,7 +127,7 @@ void witness_hierarchy_recursion(IdPath &path, int hdlname_mode, RTLIL::Module *
 		if (child == nullptr)
 			continue;
 
-		auto hdlname = hdlname_mode < 0 ? std::vector<std::string>() : cell->get_hdlname_attribute();
+		auto hdlname = hdlname_mode < 0 ? std::vector<std::string>() : cell->attributes.get_hdlname();
 		for (auto item : hdlname)
 			path.push_back("\\" + item);
 		if (hdlname.size() == 1 && cell->name == path.back())
@@ -149,7 +149,7 @@ void witness_hierarchy_recursion(IdPath &path, int hdlname_mode, RTLIL::Module *
 		std::vector<std::string> hdlname;
 
 		if (hdlname_mode >= 0 && mem.cell != nullptr)
-			hdlname = mem.cell->get_hdlname_attribute();
+			hdlname = mem.cell->attributes.get_hdlname();
 		for (auto item : hdlname)
 			path.push_back("\\" + item);
 		if (hdlname.size() == 1 && mem.cell->name == path.back())

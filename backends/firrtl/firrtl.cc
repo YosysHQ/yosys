@@ -17,6 +17,7 @@
  *
  */
 
+#include "kernel/attributes/import_export.h"
 #include "kernel/rtlil.h"
 #include "kernel/register.h"
 #include "kernel/sigtools.h"
@@ -38,9 +39,9 @@ static const FDirection FD_OUT = 0x2;
 static const FDirection FD_INOUT = 0x3;
 static const int FIRRTL_MAX_DSH_WIDTH_ERROR = 20; // For historic reasons, this is actually one greater than the maximum allowed shift width
 
-std::string getFileinfo(const RTLIL::AttrObject *design_entity)
+std::string getFileinfo(SpecializedSource design_entity)
 {
-	std::string src(design_entity->get_src_attribute());
+	std::string src(src_string(design_entity));
 	std::string fileinfo_str = src.empty() ? "" : "@[" + src + "]";
 	return fileinfo_str;
 }
@@ -463,8 +464,8 @@ struct FirrtlWorker
 		// If this is a parameterized module, its parent module is encoded in the cell type
 		if (cell->type.begins_with("$paramod"))
 		{
-			log_assert(cell->has_attribute(ID::hdlname));
-			instanceOf = cell->get_string_attribute(ID::hdlname);
+			log_assert(cell->attributes.has(ID::hdlname));
+			instanceOf = cell->attributes.get_string(ID::hdlname);
 		}
 		else
 		{
@@ -573,7 +574,7 @@ struct FirrtlWorker
 			std::string wireFileinfo = getFileinfo(wire);
 
 			// If a wire has initial data, issue a warning since FIRRTL doesn't currently support it.
-			if (wire->attributes.count(ID::init)) {
+			if (wire->attributes.has(ID::init)) {
 				log_warning("Initial value (%s) for (%s.%s) not supported\n",
 							wire->attributes.at(ID::init).as_string(),
 							module, wire);
@@ -1251,7 +1252,7 @@ struct FirrtlBackend : public Backend {
 		for (auto module : design->modules()) {
 			names.make_id(module->name);
 			last = module;
-			if (top == nullptr && module->get_bool_attribute(ID::top)) {
+			if (top == nullptr && module->attributes.get_bool(ID::top)) {
 				top = module;
 			}
 			for (auto wire : module->wires())

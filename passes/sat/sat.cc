@@ -21,6 +21,7 @@
 // Niklas Een and Niklas Sörensson (2003)
 // http://citeseerx.ist.psu.edu/viewdoc/summary?doi=10.1.1.4.8161
 
+#include "kernel/attributes/import_export.h"
 #include "kernel/celltypes.h"
 #include "kernel/consteval.h"
 #include "kernel/sigtools.h"
@@ -274,7 +275,7 @@ struct SatHelper
 
 			for (auto wire : module->wires())
 			{
-				if (wire->attributes.count(ID::init) == 0)
+				if (!wire->attributes.has(ID::init))
 					continue;
 
 				RTLIL::SigSpec lhs = sigmap(wire);
@@ -697,9 +698,8 @@ struct SatHelper
 		strftime(stime, sizeof(stime), "%c", now);
 
 		std::string module_fname = "unknown";
-		auto apos = module->attributes.find(ID::src);
-		if(apos != module->attributes.end())
-			module_fname = module->attributes[ID::src].decode_string();
+		if (module->attributes.has_src())
+			module_fname = src_string(module);
 
 		fprintf(f, "$date\n");
 		fprintf(f, "    %s\n", stime);

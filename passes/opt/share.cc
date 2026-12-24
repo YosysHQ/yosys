@@ -18,6 +18,7 @@
  */
 
 #include "kernel/yosys.h"
+#include "kernel/attributes/transfer.h"
 #include "kernel/qcsat.h"
 #include "kernel/sigtools.h"
 #include "kernel/modtools.h"
@@ -78,7 +79,7 @@ struct ShareWorker
 		queue_bits.insert(modwalker.signal_outputs.begin(), modwalker.signal_outputs.end());
 
 		for (auto wire : module->wires())
-			if (wire->get_bool_attribute(ID::keep))
+			if (wire->attributes.get_bool(ID::keep))
 				for (auto bit : modwalker.sigmap(wire))
 					queue_bits.insert(bit);
 
@@ -561,6 +562,8 @@ struct ShareWorker
 			supercell_aux.insert(module->addPos(NEW_ID, y, y2));
 
 			supercell_aux.insert(supercell);
+			copy_specialized_attributes(supercell, c1);
+			absorb_specialized_attributes(supercell, c2);
 			return supercell;
 		}
 
@@ -700,6 +703,8 @@ struct ShareWorker
 			}
 
 			supercell_aux.insert(supercell);
+			copy_specialized_attributes(supercell, c1);
+			absorb_specialized_attributes(supercell, c2);
 			return supercell;
 		}
 
@@ -709,12 +714,15 @@ struct ShareWorker
 			supercell_aux.insert(supercell);
 			share_macc(c1, c2, act, supercell, &supercell_aux);
 			supercell->check();
+			copy_specialized_attributes(supercell, c1);
+			absorb_specialized_attributes(supercell, c2);
 			return supercell;
 		}
 
 		if (c1->type.in(ID($memrd), ID($memrd_v2)))
 		{
 			RTLIL::Cell *supercell = module->addCell(NEW_ID, c1);
+			absorb_attributes(supercell, c2);
 			RTLIL::SigSpec addr1 = c1->getPort(ID::ADDR);
 			RTLIL::SigSpec addr2 = c2->getPort(ID::ADDR);
 			if (GetSize(addr1) < GetSize(addr2))

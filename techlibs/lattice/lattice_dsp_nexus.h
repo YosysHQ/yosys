@@ -626,11 +626,11 @@ struct NexusMulReg : MatchPattern<NexusMulReg, NexusMulRegMatch>
 		for (auto bit : sigmap(port(m.ff, ID::Q))) {
 			if (!bit.wire)
 				continue;
-			auto it = bit.wire->attributes.find(ID::init);
-			if (it == bit.wire->attributes.end())
+			if (!bit.wire->attributes.has(ID::init))
 				continue;
-			if (bit.offset < GetSize(it->second)) {
-				State s = it->second[bit.offset];
+			const Const &init = bit.wire->attributes.at(ID::init);
+			if (bit.offset < GetSize(init)) {
+				State s = init[bit.offset];
 				if (s != State::Sx && s != State::S0)
 					return;
 			}

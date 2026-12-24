@@ -264,13 +264,13 @@ struct SdcObjects {
 			for (auto* cell : mod->cells()) {
 				if (auto* submod = design->module(cell->type))
 					if (mark(submod)) {
-						mod->set_bool_attribute(ID::keep_hierarchy);
+						mod->attributes.set_bool(ID::keep_hierarchy);
 						return true;
 					}
 			}
 
 			if (tracked_modules.count(mod)) {
-				mod->set_bool_attribute(ID::keep_hierarchy);
+				mod->attributes.set_bool(ID::keep_hierarchy);
 				return true;
 			}
 

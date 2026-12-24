@@ -216,7 +216,7 @@ ConflictLogs explore(CellAnalysis& analysis, CellTraversal& traversal, dict<std:
 		}
 		for (int i : ctx.item_range(actx.mod->wires_size())) {
 			Wire *wire = actx.mod->wire_at(i);
-			if (wire->port_output || wire->get_bool_attribute(ID::keep))
+			if (wire->port_output || wire->attributes.get_bool(ID::keep))
 				analysis.keep_wires.insert(ctx, wire);
 		}
 	});
