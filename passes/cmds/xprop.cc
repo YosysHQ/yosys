@@ -254,7 +254,7 @@ struct XpropWorker
 
 		if (!driven_orig.empty()) {
 			auto decoder = module->addBwmux(NEW_ID, driven_enc.is_1, Const(State::Sx, GetSize(driven_orig)), driven_enc.is_x, driven_orig);
-			decoder->set_bool_attribute(ID::xprop_decoder);
+			decoder->attributes.set_bool(ID::xprop_decoder);
 		}
 		if (!driven_never_x.first.empty()) {
 			module->connect(driven_never_x);
@@ -1039,7 +1039,7 @@ struct XpropWorker
 			auto name_d = module->uniquify(wname + "_d", index_d);
 			auto name_x = module->uniquify(wname + "_x", index_x);
 
-			auto hdlname = wire->get_hdlname_attribute();
+			auto hdlname = wire->attributes.get_hdlname();
 
 			auto wire_d = module->addWire(name_d, GetSize(wire));
 			auto wire_x = module->addWire(name_x, GetSize(wire));
@@ -1049,8 +1049,8 @@ struct XpropWorker
 				auto hdlname_x = hdlname;
 				hdlname_d.back() += index_d ? stringf("_d_%d", index_d) : "_d";
 				hdlname_x.back() += index_x ? stringf("_x_%d", index_x) : "_x";
-				wire_d->set_hdlname_attribute(hdlname_d);
-				wire_x->set_hdlname_attribute(hdlname_x);
+				wire_d->attributes.set_hdlname(hdlname_d);
+				wire_x->attributes.set_hdlname(hdlname_x);
 			}
 
 			auto enc = encoded(wire);

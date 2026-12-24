@@ -781,7 +781,7 @@ struct DftTagWorker {
 					int index = 0;
 					std::string tag_str = module->twines().unescaped_str(tag);
 					auto name = module->uniquify(stringf("%s:%s", wire->name, tag_str), index);
-					auto hdlname = wire->get_hdlname_attribute();
+					auto hdlname = wire->attributes.get_hdlname();
 
 					if (!hdlname.empty())
 						hdlname.back() += index ?
@@ -790,10 +790,10 @@ struct DftTagWorker {
 
 					auto tag_wire = module->addWire(name, wire->width);
 
-					tag_wire->set_bool_attribute(ID::keep);
-					tag_wire->set_bool_attribute(ID(dft_tag));
+					tag_wire->attributes.set_bool(ID::keep);
+					tag_wire->attributes.set_bool(ID(dft_tag));
 					if (!hdlname.empty())
-						tag_wire->set_hdlname_attribute(hdlname);
+						tag_wire->attributes.set_hdlname(hdlname);
 
 					module->connect(tag_wire, tag_sig);
 				}

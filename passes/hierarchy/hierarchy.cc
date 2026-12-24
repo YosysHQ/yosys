@@ -18,6 +18,7 @@
  *
  */
 
+#include "kernel/attributes/import_export.h"
 #include "kernel/yosys.h"
 #include "kernel/celltypes.h"
 #include "frontends/verific/verific.h"
@@ -181,7 +182,7 @@ struct IFExpander
 		// Keep track of all derived interfaces available in the current
 		// module in 'interfaces_in_module':
 		for (auto cell : module.cells()) {
-			if(!cell->get_bool_attribute(ID::is_interface))
+			if(!cell->attributes.get_bool(ID::is_interface))
 				continue;
 
 			interfaces_in_module[cell->name] = design.module(cell->type);
@@ -217,7 +218,7 @@ struct IFExpander
 	{
 		// If there are cells that haven't yet been processed, maybe
 		// we'll find this interface in the future.
-		if (module.get_bool_attribute(ID::cells_not_processed)) {
+		if (module.attributes.get_bool(ID::cells_not_processed)) {
 			has_interfaces_not_found = true;
 			return;
 		}
@@ -244,7 +245,7 @@ struct IFExpander
 
 		// If 'interfaces' in the cell have not be been handled yet, we aren't
 		// ready to derive the sub-module either
-		if (!module.get_bool_attribute(ID::interfaces_replaced_in_module)) {
+		if (!module.attributes.get_bool(ID::interfaces_replaced_in_module)) {
 			on_missing_interface(interface_name);
 			return;
 		}
@@ -291,7 +292,7 @@ struct IFExpander
 		// Find if the sub-module has set a modport for the current interface
 		// connection. Add any modports to a dict which will be passed to
 		// AstModule::derive
-		string modport_name = submodule.wire(conn_name)->get_string_attribute(ID::interface_modport);
+		string modport_name = submodule.wire(conn_name)->attributes.get_string(ID::interface_modport);
 		if (!modport_name.empty()) {
 			modports_used_in_submodule[conn_name] = design.twines().add("\\" + modport_name);
 		}
@@ -307,7 +308,7 @@ struct IFExpander
 		if (
 			conn_signals.size() != 1 ||
 			conn_signals[0].wire == nullptr ||
-			conn_signals[0].wire->get_bool_attribute(ID::is_interface) == false ||
+			conn_signals[0].wire->attributes.get_bool(ID::is_interface) == false ||
 			conn_signals[0].wire->name.str().find("$dummywireforinterface") != 0
 		)
 			return;
@@ -334,7 +335,7 @@ struct IFExpander
 		} else {
 			// Lookup connection by name
 			const RTLIL::Wire *wire = submodule.wire(conn_name);
-			if (!wire || !wire->get_bool_attribute(ID::is_interface))
+			if (!wire || !wire->attributes.get_bool(ID::is_interface))
 				return;
 			}
 		// If the connection looks like an interface, handle it.
@@ -487,9 +488,9 @@ bool expand_module(RTLIL::Design *design, RTLIL::Module *module, bool flag_check
 
 	// If any of the ports are actually interface ports, we will always need to
 	// reprocess the module:
-	if(!module->get_bool_attribute(ID::interfaces_replaced_in_module)) {
+	if(!module->attributes.get_bool(ID::interfaces_replaced_in_module)) {
 		for (auto wire : module->wires()) {
-			if ((wire->port_input || wire->port_output) && wire->get_bool_attribute(ID::is_interface))
+			if ((wire->port_input || wire->port_output) && wire->attributes.get_bool(ID::is_interface))
 				has_interface_ports = true;
 		}
 	}
@@ -540,19 +541,19 @@ bool expand_module(RTLIL::Design *design, RTLIL::Module *module, bool flag_check
 			check_cell_connections(*module, *cell, *mod);
 
 		if (mod->get_blackbox_attribute()) {
-			if (flag_simcheck || (flag_smtcheck && !mod->get_bool_attribute(ID::smtlib2_module)))
+			if (flag_simcheck || (flag_smtcheck && !mod->attributes.get_bool(ID::smtlib2_module)))
 				log_error("Module `%s' referenced in module `%s' in cell `%s' is a blackbox/whitebox module.\n",
 						cell->type, module->name.str().data(), cell->name);
 
 			// Parametric blackboxes labeled reprocess_after need to be derived
 			// just so we have correct widths. The instance still points to the
 			// parametric module and the derived module is discarded via to_delete
-			if (!cell->parameters.empty() && cell->has_attribute(ID::reprocess_after) &&
-			    !design->module(design->twines().find(cell->get_string_attribute(ID::reprocess_after)))) {
+			if (!cell->parameters.empty() && cell->attributes.has(ID::reprocess_after) &&
+			    !design->module(design->twines().find(cell->attributes.get_string(ID::reprocess_after)))) {
 				size_t num_modules = design->modules_.size();
 				IdString derived = mod->derive(design, cell->parameters, true);
 				if (!derived.empty() && design->modules_.size() > num_modules)
-					design->module(derived)->set_bool_attribute(ID::to_delete);
+					design->module(derived)->attributes.set_bool(ID::to_delete);
 			}
 			continue;
 		}
@@ -569,10 +570,10 @@ bool expand_module(RTLIL::Design *design, RTLIL::Module *module, bool flag_check
 		// for the cell:
 		if (cell->parameters.size() == 0 &&
 		    (if_expander.interfaces_to_add_to_submodule.size() == 0 ||
-		     !(cell->get_bool_attribute(ID::module_not_derived)))) {
+		     !(cell->attributes.get_bool(ID::module_not_derived)))) {
 			// If the cell being processed is an the interface instance itself, go down to "handle_interface_instance:",
 			// so that the signals of the interface are added to the parent module.
-			if (mod->get_bool_attribute(ID::is_interface)) {
+			if (mod->attributes.get_bool(ID::is_interface)) {
 				goto handle_interface_instance;
 			}
 			continue;
@@ -593,8 +594,8 @@ bool expand_module(RTLIL::Design *design, RTLIL::Module *module, bool flag_check
 
 			// We add all the signals of the interface explicitly to the parent module. This is always needed when we encounter
 			// an interface instance:
-			if (mod->get_bool_attribute(ID::is_interface) && cell->get_bool_attribute(ID::module_not_derived)) {
-				cell->set_bool_attribute(ID::is_interface);
+			if (mod->attributes.get_bool(ID::is_interface) && cell->attributes.get_bool(ID::module_not_derived)) {
+				cell->attributes.set_bool(ID::is_interface);
 				RTLIL::Module *derived_module = design->module(cell->type);
 				if_expander.interfaces_in_module[cell->name] = derived_module;
 				did_something = true;
@@ -609,7 +610,7 @@ bool expand_module(RTLIL::Design *design, RTLIL::Module *module, bool flag_check
 
 
 	// If any interface instances or interface ports were found in the module, we need to rederive it completely:
-	if ((if_expander.interfaces_in_module.size() > 0 || has_interface_ports) && !module->get_bool_attribute(ID::interfaces_replaced_in_module)) {
+	if ((if_expander.interfaces_in_module.size() > 0 || has_interface_ports) && !module->attributes.get_bool(ID::interfaces_replaced_in_module)) {
 		module->expand_interfaces(design, if_expander.interfaces_in_module);
 		return did_something;
 	}
@@ -694,7 +695,7 @@ void hierarchy_clean(RTLIL::Design *design, RTLIL::Module *top, bool purge_lib)
 			// safe to delete all of the remaining dummy interface ports:
 			pool<RTLIL::Wire*> del_wires;
 			for(auto wire : mod->wires()) {
-				if ((wire->port_input || wire->port_output) && wire->get_bool_attribute(ID::is_interface)) {
+				if ((wire->port_input || wire->port_output) && wire->attributes.get_bool(ID::is_interface)) {
 					del_wires.insert(wire);
 				}
 			}
@@ -776,11 +777,11 @@ int find_top_mod_score(Design *design, Module *module, dict<Module*, int> &db)
 
 RTLIL::Module *check_if_top_has_changed(Design *design, Module *top_mod)
 {
-	if(top_mod != NULL && top_mod->get_bool_attribute(ID::initial_top))
+	if(top_mod != NULL && top_mod->attributes.get_bool(ID::initial_top))
 		return top_mod;
 	else {
 		for (auto mod : design->modules()) {
-			if (mod->get_bool_attribute(ID::top)) {
+			if (mod->attributes.get_bool(ID::top)) {
 				return mod;
 			}
 		}
@@ -1092,7 +1093,7 @@ struct HierarchyPass : public Pass {
 
 		if (top_mod == nullptr)
 			for (auto mod : design->modules())
-				if (mod->get_bool_attribute(ID::top)) {
+				if (mod->attributes.get_bool(ID::top)) {
 					log("Attribute `top' found on module `%s'. Setting top module to %s.\n", mod, mod);
 					top_mod = mod;
 				}
@@ -1184,7 +1185,7 @@ struct HierarchyPass : public Pass {
 			// Delete modules marked as 'to_delete':
 			std::vector<RTLIL::Module *> modules_to_delete;
 			for(auto mod : design->modules()) {
-				if (mod->get_bool_attribute(ID::to_delete)) {
+				if (mod->attributes.get_bool(ID::to_delete)) {
 					modules_to_delete.push_back(mod);
 				}
 			}
@@ -1214,7 +1215,7 @@ struct HierarchyPass : public Pass {
 			for (auto mod : design->modules())
 				if (set_keep_print(cache, mod)) {
 					log("Module %s directly or indirectly displays text -> setting \"keep\" attribute.\n", mod);
-					mod->set_bool_attribute(ID::keep);
+					mod->attributes.set_bool(ID::keep);
 				}
 		}
 
@@ -1223,7 +1224,7 @@ struct HierarchyPass : public Pass {
 			for (auto mod : design->modules())
 				if (set_keep_assert(cache, mod)) {
 					log("Module %s directly or indirectly contains formal properties -> setting \"keep\" attribute.\n", mod);
-					mod->set_bool_attribute(ID::keep);
+					mod->attributes.set_bool(ID::keep);
 				}
 		}
 
@@ -1232,10 +1233,10 @@ struct HierarchyPass : public Pass {
 				for (auto cell : mod->cells()) {
 					if (!cell->type.in(ID($check), ID($assert), ID($assume), ID($live), ID($fair), ID($cover)))
 						continue;
-					if (!cell->has_attribute(ID(unsupported_sva)))
+					if (!cell->attributes.has(ID(unsupported_sva)))
 						continue;
 
-					auto src = cell->get_src_attribute();
+					auto src = src_string(cell);
 
 					if (!src.empty())
 						src += ": ";
@@ -1319,7 +1320,7 @@ struct HierarchyPass : public Pass {
 		{
 			for (auto module : design->modules())
 				for (auto wire : module->wires())
-					if (wire->port_input && wire->attributes.count(ID::defaultvalue))
+					if (wire->port_input && wire->attributes.has(ID::defaultvalue))
 						defaults_db[module->name][wire->name] = wire->attributes.at(ID::defaultvalue);
 		}
 		// Process SV implicit wildcard port connections
@@ -1329,7 +1330,7 @@ struct HierarchyPass : public Pass {
 		{
 			for (auto cell : module->cells())
 			{
-				if (!cell->get_bool_attribute(ID::wildcard_port_conns))
+				if (!cell->attributes.get_bool(ID::wildcard_port_conns))
 					continue;
 				Module *m = design->module(cell->type);
 
@@ -1338,7 +1339,7 @@ struct HierarchyPass : public Pass {
 							module, cell, cell->type.unescape());
 
 				// Need accurate port widths for error checking; so must derive blackboxes with dynamic port widths
-				if (m->get_blackbox_attribute() && !cell->parameters.empty() && m->get_bool_attribute(ID::dynports)) {
+				if (m->get_blackbox_attribute() && !cell->parameters.empty() && m->attributes.get_bool(ID::dynports)) {
 					IdString new_m_ref = m->derive(design, cell->parameters, true);
 					if (new_m_ref == IdString{})
 						continue;
@@ -1410,11 +1411,11 @@ struct HierarchyPass : public Pass {
 
 			for (auto wire : module->wires())
 			{
-				if (wire->get_bool_attribute(ID::wand)) {
+				if (wire->attributes.get_bool(ID::wand)) {
 					wand_map[wire] = SigSpec();
 					wand_wor_index.insert(wire);
 				}
-				if (wire->get_bool_attribute(ID::wor)) {
+				if (wire->attributes.get_bool(ID::wor)) {
 					wor_map[wire] = SigSpec();
 					wand_wor_index.insert(wire);
 				}
@@ -1527,7 +1528,7 @@ struct HierarchyPass : public Pass {
 
 				bool boxed_params = false;
 				if (m->get_blackbox_attribute() && !cell->parameters.empty()) {
-					if (m->get_bool_attribute(ID::dynports)) {
+					if (m->attributes.get_bool(ID::dynports)) {
 						IdString new_m_ref = m->derive(design, cell->parameters, true);
 						if (new_m_ref == IdString{})
 							continue;

@@ -73,7 +73,7 @@ void xilinx_simd_pack(Module *module, const std::vector<Cell*> &selected_cells)
 		SigSpec Y = cell->getPort(ID::Y);
 		if (!Y.is_chunk())
 			continue;
-		if (!Y.as_chunk().wire->get_strpool_attribute(ID(use_dsp)).count("simd"))
+		if (!Y.as_chunk().wire->attributes.get_strpool(ID(use_dsp)).count("simd"))
 			continue;
 		if (GetSize(Y) > 25)
 			continue;
@@ -438,11 +438,11 @@ void xilinx_dsp_pack(XilinxDspPack &pm, const XilinxDspPack::Match &m)
 			// The DSP drives these bits now and powers up as 0. Input
 			// registers keep their init: their FF stays in the fabric.
 			for (auto bit : st.sigM) {
-				auto it = bit.wire->attributes.find(ID::init);
-				if (it == bit.wire->attributes.end())
+				if (!bit.wire->attributes.has(ID::init))
 					continue;
-				log_assert(it->second[bit.offset] == State::S0 || it->second[bit.offset] == State::Sx);
-				it->second.set(bit.offset, State::Sx);
+				Const &init = bit.wire->attributes.at(ID::init);
+				log_assert(init[bit.offset] == State::S0 || init[bit.offset] == State::Sx);
+				init.set(bit.offset, State::Sx);
 			}
 			st.ffM->connections_.at(ID::Q).replace(st.sigM, pm.module->addWire(NEW_ID, GetSize(st.sigM)));
 			cell->setParam(ID(MREG), State::S1);
@@ -451,11 +451,11 @@ void xilinx_dsp_pack(XilinxDspPack &pm, const XilinxDspPack::Match &m)
 			SigSpec P; // unused
 			f(P, st.ffP, ID(CEP), ID(RSTP));
 			for (auto bit : st.sigP) {
-				auto it = bit.wire->attributes.find(ID::init);
-				if (it == bit.wire->attributes.end())
+				if (!bit.wire->attributes.has(ID::init))
 					continue;
-				log_assert(it->second[bit.offset] == State::S0 || it->second[bit.offset] == State::Sx);
-				it->second.set(bit.offset, State::Sx);
+				Const &init = bit.wire->attributes.at(ID::init);
+				log_assert(init[bit.offset] == State::S0 || init[bit.offset] == State::Sx);
+				init.set(bit.offset, State::Sx);
 			}
 			st.ffP->connections_.at(ID::Q).replace(st.sigP, pm.module->addWire(NEW_ID, GetSize(st.sigP)));
 			cell->setParam(ID(PREG), State::S1);
@@ -631,11 +631,11 @@ void xilinx_dsp48a_pack(XilinxDsp48aPack &pm, const XilinxDsp48aPack::Match &m)
 			// The DSP drives these bits now and powers up as 0. Input
 			// registers keep their init: their FF stays in the fabric.
 			for (auto bit : st.sigM) {
-				auto it = bit.wire->attributes.find(ID::init);
-				if (it == bit.wire->attributes.end())
+				if (!bit.wire->attributes.has(ID::init))
 					continue;
-				log_assert(it->second[bit.offset] == State::S0 || it->second[bit.offset] == State::Sx);
-				it->second.set(bit.offset, State::Sx);
+				Const &init = bit.wire->attributes.at(ID::init);
+				log_assert(init[bit.offset] == State::S0 || init[bit.offset] == State::Sx);
+				init.set(bit.offset, State::Sx);
 			}
 			st.ffM->connections_.at(ID::Q).replace(st.sigM, pm.module->addWire(NEW_ID, GetSize(st.sigM)));
 			cell->setParam(ID(MREG), State::S1);
@@ -644,11 +644,11 @@ void xilinx_dsp48a_pack(XilinxDsp48aPack &pm, const XilinxDsp48aPack::Match &m)
 			SigSpec P; // unused
 			f(P, st.ffP, ID(CEP), ID(RSTP));
 			for (auto bit : st.sigP) {
-				auto it = bit.wire->attributes.find(ID::init);
-				if (it == bit.wire->attributes.end())
+				if (!bit.wire->attributes.has(ID::init))
 					continue;
-				log_assert(it->second[bit.offset] == State::S0 || it->second[bit.offset] == State::Sx);
-				it->second.set(bit.offset, State::Sx);
+				Const &init = bit.wire->attributes.at(ID::init);
+				log_assert(init[bit.offset] == State::S0 || init[bit.offset] == State::Sx);
+				init.set(bit.offset, State::Sx);
 			}
 			st.ffP->connections_.at(ID::Q).replace(st.sigP, pm.module->addWire(NEW_ID, GetSize(st.sigP)));
 			cell->setParam(ID(PREG), State::S1);

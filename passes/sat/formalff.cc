@@ -47,7 +47,7 @@ struct InitValWorker
 		initvals.set(&modwalker.sigmap, module);
 
 		for (auto wire : module->wires())
-			if (wire->name.isPublic() || wire->get_bool_attribute(ID::keep))
+			if (wire->name.isPublic() || wire->attributes.get_bool(ID::keep))
 				for (auto bit : SigSpec(wire))
 					used_bits[sigmap(bit)] = true;
 	}
@@ -364,7 +364,7 @@ struct PropagateWorker
 		hierarchy.pending.erase(module);
 
 		for (auto wire : module->wires())
-			if (wire->has_attribute(ID::replaced_by_gclk))
+			if (wire->attributes.has(ID::replaced_by_gclk))
 				replace_clk_bit(SigBit(wire), wire->attributes[ID::replaced_by_gclk].at(0) == State::S1, false);
 
 		for (auto cell : module->cells()) {
@@ -449,7 +449,7 @@ struct PropagateWorker
 				module->connect(RTLIL::SigBit(clk_wire), bit);
 			}
 			clk_wire->attributes[ID::replaced_by_gclk] = polarity ? State::S1 : State::S0;
-			clk_wire->set_bool_attribute(ID::keep);
+			clk_wire->attributes.set_bool(ID::keep);
 		}
 
 		pending.emplace_back(bit, polarity);
@@ -906,7 +906,7 @@ struct FormalFfPass : public Pass {
 
 					auto clk_polarity = ff.pol_clk ? State::S1 : State::S0;
 
-					std::string attribute = clk_wire->get_string_attribute(ID::replaced_by_gclk);
+					std::string attribute = clk_wire->attributes.get_string(ID::replaced_by_gclk);
 
 					auto &attr = clk_wire->attributes[ID::replaced_by_gclk];
 
@@ -915,7 +915,7 @@ struct FormalFfPass : public Pass {
 								clk_wire, cell, cell->type.unescape(), module);
 
 					attr = clk_polarity;
-					clk_wire->set_bool_attribute(ID::keep);
+					clk_wire->attributes.set_bool(ID::keep);
 
 					// TODO propagate the replaced_by_gclk attribute upwards throughout the hierarchy
 
@@ -972,7 +972,7 @@ struct FormalFfPass : public Pass {
 			for (auto module : design->selected_modules()) {
 				std::vector<pair<SigBit, bool>> found;
 				for (auto wire : module->wires()) {
-					if (!wire->has_attribute(ID::replaced_by_gclk))
+					if (!wire->attributes.has(ID::replaced_by_gclk))
 						continue;
 					bool clk_pol = wire->attributes[ID::replaced_by_gclk].at(0) == State::S1;
 

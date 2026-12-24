@@ -17,6 +17,7 @@
  *
  */
 #include "kernel/yosys.h"
+#include "kernel/attributes/import_export.h"
 #include "kernel/celltypes.h"
 #include "kernel/sigtools.h"
 #include "kernel/unused_bits.h"
@@ -264,7 +265,7 @@ struct WrapcellPass : Pass {
 
 				for (auto rule : attributes) {
 					if (rule.value_fmt.empty()) {
-						subm->set_bool_attribute(rule.name);
+						import_attribute(subm, rule.name, RTLIL::Const(1));
 					} else {
 						std::optional<std::string> value = format_with_params(d->twines(), rule.value_fmt, cell->parameters, context);
 
@@ -272,7 +273,10 @@ struct WrapcellPass : Pass {
 							log_error("Formatting error when processing cell '%s' in module '%s'\n",
 									  cell, module);
 
-						subm->set_string_attribute(rule.name, value.value());
+						if (value->empty())
+							remove_attribute(subm, rule.name);
+						else
+							import_attribute(subm, rule.name, RTLIL::Const(value.value()));
 					}
 				}
 

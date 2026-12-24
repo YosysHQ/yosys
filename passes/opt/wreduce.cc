@@ -18,6 +18,7 @@
  */
 
 #include "kernel/yosys.h"
+#include "kernel/attributes/transfer.h"
 #include "kernel/sigtools.h"
 #include "kernel/modtools.h"
 #include "kernel/ffinit.h"
@@ -453,7 +454,6 @@ struct WreduceWorker
 	static int count_nontrivial_wire_attrs(RTLIL::Wire *w)
 	{
 		int count = w->attributes.size();
-		count -= w->attributes.count(ID::src);
 		return count;
 	}
 
@@ -464,7 +464,7 @@ struct WreduceWorker
 		initvals.set(&init_attr_sigmap, module);
 
 		for (auto w : module->wires()) {
-			if (w->get_bool_attribute(ID::keep))
+			if (w->attributes.get_bool(ID::keep))
 				for (auto bit : mi.sigmap(w))
 					keep_bits.insert(bit);
 		}
@@ -512,6 +512,10 @@ struct WreduceWorker
 
 			log("Removed top %d bits (of %d) from wire %s.%s.\n", unused_top_bits, GetSize(w), module, w);
 			Wire *nw = module->addWire(NEW_ID, GetSize(w) - unused_top_bits);
+			std::vector<int> bits;
+			for (int i = 0; i < GetSize(nw); i++)
+				bits.push_back(i);
+			slice_attributes(nw, w, bits);
 			module->connect(nw, SigSpec(w).extract(0, GetSize(nw)));
 			module->swap_names(w, nw);
 		}

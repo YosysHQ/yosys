@@ -448,7 +448,7 @@ struct OptHierPass : Pass {
 
 		dict<IdString, UsageData> usage_datas;
 		for (auto module : d->selected_modules(RTLIL::SELECT_WHOLE_ONLY, RTLIL::SB_UNBOXED_CMDERR)) {
-			if (module->get_bool_attribute(ID::top))
+			if (module->attributes.get_bool(ID::top))
 				continue;
 
 			log_debug("Starting usage data for %s\n", module);

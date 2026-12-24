@@ -17,6 +17,8 @@
  *
  */
 
+#include "kernel/attributes/import_export.h"
+#include "kernel/attributes/transfer.h"
 #include "kernel/sigtools.h"
 #include "kernel/celltypes.h"
 #include "kernel/log.h"
@@ -56,6 +58,16 @@ static std::string format_src_location(DesignObj *obj)
 	return stringf("%s:%d.%d-%d.%d", LineFile::GetFileName(obj->Linefile()), obj->Linefile()->GetLeftLine(), obj->Linefile()->GetLeftCol(), obj->Linefile()->GetRightLine(), obj->Linefile()->GetRightCol());
 #else
 	return stringf("%s:%d", LineFile::GetFileName(obj->Linefile()), LineFile::GetLineNo(obj->Linefile()));
+#endif
+}
+
+static SrcRef src_location(SrcPool &srcs, linefile_type lf)
+{
+	IdString file = srcs.file(LineFile::GetFileName(lf));
+#ifdef VERIFIC_LINEFILE_INCLUDES_COLUMNS
+	return srcs.add(srcs.location(file, lf->GetLeftLine(), lf->GetLeftCol(), lf->GetRightLine(), lf->GetRightCol()));
+#else
+	return srcs.add(srcs.location(file, LineFile::GetLineNo(lf)));
 #endif
 }
 
@@ -276,21 +288,24 @@ static const std::string verific_unescape(const char *value)
 }
 #endif
 
-void VerificImporter::import_attributes(dict<RTLIL::IdString, RTLIL::Const> &attributes, DesignObj *obj, Netlist *nl, int wire_width_hint)
+void VerificImporter::import_attributes(RTLIL::AttrObject *target, DesignObj *obj, Netlist *nl, int wire_width_hint)
 {
 	if (!obj)
 		return;
 
 	MapIter mi;
 	Att *attr;
+	auto &attributes = target->attributes;
 
 	if (obj->Linefile())
-		attributes[ID::src] = format_src_location(obj);
+		attributes.set_src(src_location(src_pool(module), obj->Linefile()));
 
 	FOREACH_ATTRIBUTE(obj, mi, attr) {
 		if (attr->Key()[0] == ' ' || attr->Value() == nullptr)
 			continue;
-		attributes[module->twines().add(RTLIL::escape_id(attr->Key()))] = verific_const(nullptr, attr->Value(), obj);
+		RTLIL::Const value = verific_const(nullptr, attr->Value(), obj);
+		IdString name = module->twines().add(RTLIL::escape_id(attr->Key()));
+		import_attribute({module, target}, name, value);
 	}
 
 	if (nl) {
@@ -335,7 +350,7 @@ void VerificImporter::import_attributes(dict<RTLIL::IdString, RTLIL::Const> &att
 			if (nl->IsFromVerilog()) {
 				auto const value = verific_const(type_name, v, nl, false);
 
-				attributes.emplace(module->twines().add(stringf("\\enum_value_%s", value.as_string())), RTLIL::escape_id(k));
+				import_attribute({module, target}, module->twines().add(stringf("\\enum_value_%s", value.as_string())), RTLIL::escape_id(k));
 			}
 #ifdef VERIFIC_VHDL_SUPPORT
 			else if (nl->IsFromVhdl()) {
@@ -348,7 +363,7 @@ void VerificImporter::import_attributes(dict<RTLIL::IdString, RTLIL::Const> &att
 						strncpy(q, p, l);
 						q[l] = '\0';
 						for(char *ptr = q; *ptr; ++ptr )*ptr = tolower(*ptr);
-						attributes.emplace(module->twines().add(stringf("\\enum_value_%s", q)), RTLIL::escape_id(k));
+						import_attribute({module, target}, module->twines().add(stringf("\\enum_value_%s", q)), RTLIL::escape_id(k));
 					} else {
 						auto *q = p+1;
 						for (; *q != '"'; q++)
@@ -365,7 +380,7 @@ void VerificImporter::import_attributes(dict<RTLIL::IdString, RTLIL::Const> &att
 							auto q = (char*)malloc(l+1-2);
 							strncpy(q, p+1, l-2);
 							q[l-2] = '\0';
-							attributes.emplace(module->twines().add(stringf("\\enum_value_%s", q)), RTLIL::escape_id(k));
+							import_attribute({module, target}, module->twines().add(stringf("\\enum_value_%s", q)), RTLIL::escape_id(k));
 							free(q);
 						}
 					}
@@ -638,61 +653,61 @@ bool VerificImporter::import_netlist_instance_cells(Instance *inst, RTLIL::IdStr
 
 	if (inst->Type() == PRIM_AND) {
 		cell = module->addAnd(inst_name, net_map_at(inst->GetInput1()), net_map_at(inst->GetInput2()), net_map_at(inst->GetOutput()));
-		import_attributes(cell->attributes, inst);
+		import_attributes(cell, inst);
 		return true;
 	}
 
 	if (inst->Type() == PRIM_NAND) {
 		RTLIL::SigSpec tmp = module->addWire(new_verific_id(inst));
 		cell = module->addAnd(new_verific_id(inst), net_map_at(inst->GetInput1()), net_map_at(inst->GetInput2()), tmp);
-		import_attributes(cell->attributes, inst);
+		import_attributes(cell, inst);
 		cell = module->addNot(inst_name, tmp, net_map_at(inst->GetOutput()));
-		import_attributes(cell->attributes, inst);
+		import_attributes(cell, inst);
 		return true;
 	}
 
 	if (inst->Type() == PRIM_OR) {
 		cell = module->addOr(inst_name, net_map_at(inst->GetInput1()), net_map_at(inst->GetInput2()), net_map_at(inst->GetOutput()));
-		import_attributes(cell->attributes, inst);
+		import_attributes(cell, inst);
 		return true;
 	}
 
 	if (inst->Type() == PRIM_NOR) {
 		RTLIL::SigSpec tmp = module->addWire(new_verific_id(inst));
 		cell = module->addOr(new_verific_id(inst), net_map_at(inst->GetInput1()), net_map_at(inst->GetInput2()), tmp);
-		import_attributes(cell->attributes, inst);
+		import_attributes(cell, inst);
 		cell = module->addNot(inst_name, tmp, net_map_at(inst->GetOutput()));
-		import_attributes(cell->attributes, inst);
+		import_attributes(cell, inst);
 		return true;
 	}
 
 	if (inst->Type() == PRIM_XOR) {
 		cell = module->addXor(inst_name, net_map_at(inst->GetInput1()), net_map_at(inst->GetInput2()), net_map_at(inst->GetOutput()));
-		import_attributes(cell->attributes, inst);
+		import_attributes(cell, inst);
 		return true;
 	}
 
 	if (inst->Type() == PRIM_XNOR) {
 		cell = module->addXnor(inst_name, net_map_at(inst->GetInput1()), net_map_at(inst->GetInput2()), net_map_at(inst->GetOutput()));
-		import_attributes(cell->attributes, inst);
+		import_attributes(cell, inst);
 		return true;
 	}
 
 	if (inst->Type() == PRIM_INV) {
 		cell = module->addNot(inst_name, net_map_at(inst->GetInput()), net_map_at(inst->GetOutput()));
-		import_attributes(cell->attributes, inst);
+		import_attributes(cell, inst);
 		return true;
 	}
 
 	if (inst->Type() == PRIM_MUX) {
 		cell = module->addMux(inst_name, net_map_at(inst->GetInput1()), net_map_at(inst->GetInput2()), net_map_at(inst->GetControl()), net_map_at(inst->GetOutput()));
-		import_attributes(cell->attributes, inst);
+		import_attributes(cell, inst);
 		return true;
 	}
 
 	if ((inst->Type() == PRIM_TRI) || (inst->Type() == PRIM_BUFIF1)) {
 		cell = module->addMux(inst_name, RTLIL::State::Sz, net_map_at(inst->GetInput()), net_map_at(inst->GetControl()), net_map_at(inst->GetOutput()));
-		import_attributes(cell->attributes, inst);
+		import_attributes(cell, inst);
 		return true;
 	}
 
@@ -703,9 +718,9 @@ bool VerificImporter::import_netlist_instance_cells(Instance *inst, RTLIL::IdStr
 		if (inst->GetCout())
 			y.append(net_map_at(inst->GetCout()));
 		cell = module->addAdd(new_verific_id(inst), net_map_at(inst->GetInput1()), net_map_at(inst->GetInput2()), a_plus_b);
-		import_attributes(cell->attributes, inst);
+		import_attributes(cell, inst);
 		cell = module->addAdd(inst_name, a_plus_b, net_map_at(inst->GetCin()), y);
-		import_attributes(cell->attributes, inst);
+		import_attributes(cell, inst);
 		return true;
 	}
 
@@ -724,7 +739,7 @@ bool VerificImporter::import_netlist_instance_cells(Instance *inst, RTLIL::IdStr
 		else
 			cell = clocking.addDffsr(inst_name, net_map_at(inst->GetSet()), net_map_at(inst->GetReset()),
 					net_map_at(inst->GetInput()), net_map_at(inst->GetOutput()));
-		import_attributes(cell->attributes, inst);
+		import_attributes(cell, inst);
 		return true;
 	}
 
@@ -735,7 +750,7 @@ bool VerificImporter::import_netlist_instance_cells(Instance *inst, RTLIL::IdStr
 		else
 			cell = module->addDlatchsr(inst_name, net_map_at(inst->GetControl()), net_map_at(inst->GetSet()), net_map_at(inst->GetReset()),
 					net_map_at(inst->GetInput()), net_map_at(inst->GetOutput()));
-		import_attributes(cell->attributes, inst);
+		import_attributes(cell, inst);
 		return true;
 	}
 
@@ -750,7 +765,7 @@ bool VerificImporter::import_netlist_instance_cells(Instance *inst, RTLIL::IdStr
 		else
 			cell = clocking.addAldff(inst_name, net_map_at(inst->GetAsyncCond()), net_map_at(inst->GetAsyncVal()),
 					net_map_at(inst->GetInput()), net_map_at(inst->GetOutput()));
-		import_attributes(cell->attributes, inst);
+		import_attributes(cell, inst);
 		return true;
 	}
 
@@ -763,7 +778,7 @@ bool VerificImporter::import_netlist_instance_cells(Instance *inst, RTLIL::IdStr
 			RTLIL::SigSpec sig_clr = module->And(NEW_ID, net_map_at(inst->GetAsyncCond()), module->Not(NEW_ID, net_map_at(inst->GetAsyncVal())));
 			cell = module->addDlatchsr(inst_name, net_map_at(inst->GetControl()), sig_set, sig_clr, net_map_at(inst->GetInput()), net_map_at(inst->GetOutput()));
 		}
-		import_attributes(cell->attributes, inst);
+		import_attributes(cell, inst);
 		return true;
 	}
 
@@ -780,44 +795,44 @@ bool VerificImporter::import_netlist_instance_cells(Instance *inst, RTLIL::IdStr
 			out.append(net_map_at(inst->GetCout()));
 		if (inst->GetCin()->IsGnd()) {
 			cell = module->addAdd(inst_name, IN1, IN2, out, SIGNED);
-			import_attributes(cell->attributes, inst);
+			import_attributes(cell, inst);
 		} else {
 			RTLIL::SigSpec tmp = module->addWire(new_verific_id(inst), GetSize(out));
 			cell = module->addAdd(new_verific_id(inst), IN1, IN2, tmp, SIGNED);
-			import_attributes(cell->attributes, inst);
+			import_attributes(cell, inst);
 			cell = module->addAdd(inst_name, tmp, net_map_at(inst->GetCin()), out, false);
-			import_attributes(cell->attributes, inst);
+			import_attributes(cell, inst);
 		}
 		return true;
 	}
 
 	if (inst->Type() == OPER_MULTIPLIER) {
 		cell = module->addMul(inst_name, IN1, IN2, OUT, SIGNED);
-		import_attributes(cell->attributes, inst);
+		import_attributes(cell, inst);
 		return true;
 	}
 
 	if (inst->Type() == OPER_DIVIDER) {
 		cell = module->addDiv(inst_name, IN1, IN2, OUT, SIGNED);
-		import_attributes(cell->attributes, inst);
+		import_attributes(cell, inst);
 		return true;
 	}
 
 	if (inst->Type() == OPER_MODULO) {
 		cell = module->addMod(inst_name, IN1, IN2, OUT, SIGNED);
-		import_attributes(cell->attributes, inst);
+		import_attributes(cell, inst);
 		return true;
 	}
 
 	if (inst->Type() == OPER_REMAINDER) {
 		cell = module->addMod(inst_name, IN1, IN2, OUT, SIGNED);
-		import_attributes(cell->attributes, inst);
+		import_attributes(cell, inst);
 		return true;
 	}
 
 	if (inst->Type() == OPER_SHIFT_LEFT) {
 		cell = module->addShl(inst_name, IN1, IN2, OUT, false);
-		import_attributes(cell->attributes, inst);
+		import_attributes(cell, inst);
 		return true;
 	}
 
@@ -828,7 +843,7 @@ bool VerificImporter::import_netlist_instance_cells(Instance *inst, RTLIL::IdStr
 			vec.append(RTLIL::State::S0);
 		}
 		cell = module->addShl(inst_name, vec, IN, OUT, false);
-		import_attributes(cell->attributes, inst);
+		import_attributes(cell, inst);
 		return true;
 	}
 
@@ -839,7 +854,7 @@ bool VerificImporter::import_netlist_instance_cells(Instance *inst, RTLIL::IdStr
 			vec.append(RTLIL::State::S0);
 		}
 		cell = module->addShl(inst_name, vec, IN, OUT, false);
-		import_attributes(cell->attributes, inst);
+		import_attributes(cell, inst);
 		return true;
 	}
 
@@ -852,13 +867,13 @@ bool VerificImporter::import_netlist_instance_cells(Instance *inst, RTLIL::IdStr
 			cell = module->addSshr(inst_name, IN1, IN2, OUT, true);
 		else
 			log_error("%sCan't import Verific OPER_SHIFT_RIGHT instance %s: carry_in is neither 0 nor msb of left input\n", announce_src_location(inst), inst->Name());
-		import_attributes(cell->attributes, inst);
+		import_attributes(cell, inst);
 		return true;
 	}
 
 	if (inst->Type() == OPER_REDUCE_AND) {
 		cell = module->addReduceAnd(inst_name, IN, net_map_at(inst->GetOutput()), SIGNED);
-		import_attributes(cell->attributes, inst);
+		import_attributes(cell, inst);
 		return true;
 	}
 
@@ -866,32 +881,32 @@ bool VerificImporter::import_netlist_instance_cells(Instance *inst, RTLIL::IdStr
 		Wire *tmp = module->addWire(NEW_ID);
 		cell = module->addReduceAnd(inst_name, IN, tmp, SIGNED);
 		module->addNot(NEW_ID, tmp, net_map_at(inst->GetOutput()));
-		import_attributes(cell->attributes, inst);
+		import_attributes(cell, inst);
 		return true;
 	}
 
 	if (inst->Type() == OPER_REDUCE_OR) {
 		cell = module->addReduceOr(inst_name, IN, net_map_at(inst->GetOutput()), SIGNED);
-		import_attributes(cell->attributes, inst);
+		import_attributes(cell, inst);
 		return true;
 	}
 
 	if (inst->Type() == OPER_REDUCE_XOR) {
 		cell = module->addReduceXor(inst_name, IN, net_map_at(inst->GetOutput()), SIGNED);
-		import_attributes(cell->attributes, inst);
+		import_attributes(cell, inst);
 		return true;
 	}
 
 	if (inst->Type() == OPER_REDUCE_XNOR) {
 		cell = module->addReduceXnor(inst_name, IN, net_map_at(inst->GetOutput()), SIGNED);
-		import_attributes(cell->attributes, inst);
+		import_attributes(cell, inst);
 		return true;
 	}
 
 	if (inst->Type() == OPER_REDUCE_NOR) {
 		SigSpec t = module->ReduceOr(new_verific_id(inst), IN, SIGNED);
 		cell = module->addNot(inst_name, t, net_map_at(inst->GetOutput()));
-		import_attributes(cell->attributes, inst);
+		import_attributes(cell, inst);
 		return true;
 	}
 
@@ -903,93 +918,93 @@ bool VerificImporter::import_netlist_instance_cells(Instance *inst, RTLIL::IdStr
 			cell = module->addLe(inst_name, IN1, IN2, net_map_at(inst->GetOutput()), SIGNED);
 		else
 			log_error("%sCan't import Verific OPER_LESSTHAN instance %s: carry_in is neither 0 nor 1\n", announce_src_location(inst), inst->Name());
-		import_attributes(cell->attributes, inst);
+		import_attributes(cell, inst);
 		return true;
 	}
 
 	if (inst->Type() == OPER_WIDE_AND) {
 		cell = module->addAnd(inst_name, IN1, IN2, OUT, SIGNED);
-		import_attributes(cell->attributes, inst);
+		import_attributes(cell, inst);
 		return true;
 	}
 
 	if (inst->Type() == OPER_WIDE_OR) {
 		cell = module->addOr(inst_name, IN1, IN2, OUT, SIGNED);
-		import_attributes(cell->attributes, inst);
+		import_attributes(cell, inst);
 		return true;
 	}
 
 	if (inst->Type() == OPER_WIDE_XOR) {
 		cell = module->addXor(inst_name, IN1, IN2, OUT, SIGNED);
-		import_attributes(cell->attributes, inst);
+		import_attributes(cell, inst);
 		return true;
 	}
 
 	if (inst->Type() == OPER_WIDE_XNOR) {
 		cell = module->addXnor(inst_name, IN1, IN2, OUT, SIGNED);
-		import_attributes(cell->attributes, inst);
+		import_attributes(cell, inst);
 		return true;
 	}
 
 	if (inst->Type() == OPER_WIDE_BUF) {
 		cell = module->addPos(inst_name, IN, FILTERED_OUT, SIGNED);
-		import_attributes(cell->attributes, inst);
+		import_attributes(cell, inst);
 		return true;
 	}
 
 	if (inst->Type() == OPER_WIDE_INV) {
 		cell = module->addNot(inst_name, IN, OUT, SIGNED);
-		import_attributes(cell->attributes, inst);
+		import_attributes(cell, inst);
 		return true;
 	}
 
 	if (inst->Type() == OPER_MINUS) {
 		cell = module->addSub(inst_name, IN1, IN2, OUT, SIGNED);
-		import_attributes(cell->attributes, inst);
+		import_attributes(cell, inst);
 		return true;
 	}
 
 	if (inst->Type() == OPER_UMINUS) {
 		cell = module->addNeg(inst_name, IN, OUT, SIGNED);
-		import_attributes(cell->attributes, inst);
+		import_attributes(cell, inst);
 		return true;
 	}
 
 	if (inst->Type() == OPER_EQUAL) {
 		cell = module->addEq(inst_name, IN1, IN2, net_map_at(inst->GetOutput()), SIGNED);
-		import_attributes(cell->attributes, inst);
+		import_attributes(cell, inst);
 		return true;
 	}
 
 	if (inst->Type() == OPER_NEQUAL) {
 		cell = module->addNe(inst_name, IN1, IN2, net_map_at(inst->GetOutput()), SIGNED);
-		import_attributes(cell->attributes, inst);
+		import_attributes(cell, inst);
 		return true;
 	}
 
 	if (inst->Type() == OPER_WIDE_MUX) {
 		cell = module->addMux(inst_name, IN1, IN2, net_map_at(inst->GetControl()), OUT);
-		import_attributes(cell->attributes, inst);
+		import_attributes(cell, inst);
 		return true;
 	}
 
 	if (inst->Type() == OPER_NTO1MUX) {
 		cell = module->addBmux(inst_name, IN2, IN1, net_map_at(inst->GetOutput()));
-		import_attributes(cell->attributes, inst);
+		import_attributes(cell, inst);
 		return true;
 	}
 
 	if (inst->Type() == OPER_WIDE_NTO1MUX)
 	{
 		cell = module->addBmux(inst_name, IN2, IN1, OUT);
-		import_attributes(cell->attributes, inst);
+		import_attributes(cell, inst);
 		return true;
 	}
 
 	if (inst->Type() == OPER_SELECTOR)
 	{
 		cell = module->addPmux(inst_name, State::S0, IN2, IN1, net_map_at(inst->GetOutput()));
-		import_attributes(cell->attributes, inst);
+		import_attributes(cell, inst);
 		return true;
 	}
 
@@ -997,13 +1012,13 @@ bool VerificImporter::import_netlist_instance_cells(Instance *inst, RTLIL::IdStr
 	{
 		SigSpec out = OUT;
 		cell = module->addPmux(inst_name, SigSpec(State::S0, GetSize(out)), IN2, IN1, out);
-		import_attributes(cell->attributes, inst);
+		import_attributes(cell, inst);
 		return true;
 	}
 
 	if (inst->Type() == OPER_WIDE_TRI) {
 		cell = module->addMux(inst_name, RTLIL::SigSpec(RTLIL::State::Sz, inst->OutputSize()), IN, net_map_at(inst->GetControl()), OUT);
-		import_attributes(cell->attributes, inst);
+		import_attributes(cell, inst);
 		return true;
 	}
 
@@ -1020,7 +1035,7 @@ bool VerificImporter::import_netlist_instance_cells(Instance *inst, RTLIL::IdStr
 			cell = clocking.addDff(inst_name, IN, OUT);
 		else
 			cell = clocking.addDffsr(inst_name, sig_set, sig_reset, IN, OUT);
-		import_attributes(cell->attributes, inst);
+		import_attributes(cell, inst);
 
 		return true;
 	}
@@ -1034,7 +1049,7 @@ bool VerificImporter::import_netlist_instance_cells(Instance *inst, RTLIL::IdStr
 			cell = module->addDlatch(inst_name, net_map_at(inst->GetControl()), IN, OUT);
 		else
 			cell = module->addDlatchsr(inst_name, net_map_at(inst->GetControl()), sig_set, sig_reset, IN, OUT);
-		import_attributes(cell->attributes, inst);
+		import_attributes(cell, inst);
 
 		return true;
 	}
@@ -1052,7 +1067,7 @@ bool VerificImporter::import_netlist_instance_cells(Instance *inst, RTLIL::IdStr
 
 		if (sig_acond.is_fully_const() && !sig_acond.as_bool()) {
 			cell = clocking.addDff(inst_name, sig_d, sig_q);
-			import_attributes(cell->attributes, inst);
+			import_attributes(cell, inst);
 		} else {
 			int offset = 0, width = 0;
 			for (offset = 0; offset < GetSize(sig_acond); offset += width) {
@@ -1060,7 +1075,7 @@ bool VerificImporter::import_netlist_instance_cells(Instance *inst, RTLIL::IdStr
 					if (sig_acond[offset] != sig_acond[offset+width]) break;
 				cell = clocking.addAldff(module->uniquify(inst_name), sig_acond[offset], sig_adata.extract(offset, width),
 						sig_d.extract(offset, width), sig_q.extract(offset, width));
-				import_attributes(cell->attributes, inst);
+				import_attributes(cell, inst);
 			}
 		}
 
@@ -1076,7 +1091,7 @@ bool VerificImporter::import_netlist_instance_cells(Instance *inst, RTLIL::IdStr
 
 		if (sig_acond.is_fully_const() && !sig_acond.as_bool()) {
 			cell = module->addDlatch(inst_name, net_map_at(inst->GetControl()), sig_d, sig_q);
-			import_attributes(cell->attributes, inst);
+			import_attributes(cell, inst);
 		} else {
 			int offset = 0, width = 0;
 			for (offset = 0; offset < GetSize(sig_acond); offset += width) {
@@ -1086,7 +1101,7 @@ bool VerificImporter::import_netlist_instance_cells(Instance *inst, RTLIL::IdStr
 				RTLIL::SigSpec sig_clr = module->Mux(NEW_ID, RTLIL::SigSpec(0, width), module->Not(NEW_ID, sig_adata.extract(offset, width)), sig_acond[offset]);
 				cell = module->addDlatchsr(module->uniquify(inst_name), net_map_at(inst->GetControl()), sig_set, sig_clr,
 						sig_d.extract(offset, width), sig_q.extract(offset, width));
-				import_attributes(cell->attributes, inst);
+				import_attributes(cell, inst);
 			}
 		}
 
@@ -1102,13 +1117,16 @@ bool VerificImporter::import_netlist_instance_cells(Instance *inst, RTLIL::IdStr
 		RTLIL::SigSpec sig_data_default = operatorInport(inst, "default_value");
 
 		RTLIL::Process *proc = module->addProcess(new_verific_id(inst));
-		import_attributes(proc->attributes, inst);
+		import_attributes(proc, inst);
+		SrcRef src = proc->attributes.get_src();
 
 		RTLIL::CaseRule *current_case = &proc->root_case;
 		current_case = &proc->root_case;
 
-		RTLIL::SwitchRule *sw = new RTLIL::SwitchRule;
+		RTLIL::SwitchRule *sw = new RTLIL::SwitchRule(module);
+		copy_specialized_attributes(sw, proc);
 		sw->signal = sig_select;
+		sw->signal_attributes.set_src(src);
 		current_case->switches.push_back(sw);
 
 		unsigned select_width = inst->InputSize();
@@ -1120,7 +1138,7 @@ bool VerificImporter::import_netlist_instance_cells(Instance *inst, RTLIL::IdStr
 
 		for (unsigned i = 0 ; i < selector->GetNumBranches() ; ++i) {
 
-			SigSig action(sig_out_val, sig_data_values.extract(offset_data, data_width));
+			RTLIL::SyncAction action{sig_out_val, sig_data_values.extract(offset_data, data_width), src};
 			offset_data += data_width;
 
 			for (unsigned j = 0 ; j < selector->GetNumConditions(i) ; ++j) {
@@ -1142,21 +1160,21 @@ bool VerificImporter::import_netlist_instance_cells(Instance *inst, RTLIL::IdStr
 					int width = sel_left.size();
 
 					for (int32_t i = right; i<left; i++) {
-						RTLIL::CaseRule *cs = new RTLIL::CaseRule;
+						RTLIL::CaseRule *cs = new RTLIL::CaseRule(module);
 						cs->compare.push_back(RTLIL::Const(i,width));
 						cs->actions.push_back(action);
 						sw->cases.push_back(cs);
 					}
 				}
 
-				RTLIL::CaseRule *cs = new RTLIL::CaseRule;
+				RTLIL::CaseRule *cs = new RTLIL::CaseRule(module);
 				cs->compare.push_back(sel_left);
 				cs->actions.push_back(action);
 				sw->cases.push_back(cs);
 			}
 		}
-		RTLIL::CaseRule *cs_default = new RTLIL::CaseRule;
-		cs_default->actions.push_back(SigSig(sig_out_val, sig_data_default));
+		RTLIL::CaseRule *cs_default = new RTLIL::CaseRule(module);
+		cs_default->actions.push_back({sig_out_val, sig_data_default, src});
 		sw->cases.push_back(cs_default);
 
 		return true;
@@ -1459,19 +1477,19 @@ void VerificImporter::import_netlist(RTLIL::Design *design, Netlist *nl, std::ma
 
 	if (is_blackbox(nl)) {
 		log("Importing blackbox module %s.\n", module);
-		module->set_bool_attribute(ID::blackbox);
+		module->attributes.set_bool(ID::blackbox);
 	} else {
 		log("Importing module %s.\n", module);
 	}
-	import_attributes(module->attributes, nl, nl);
+	import_attributes(module, nl, nl);
 	if (module->name.isPublic())
-		module->set_string_attribute(ID::hdlname, nl->CellBaseName());
-	module->set_string_attribute(ID(library), nl->Owner()->Owner()->Name());
+		module->attributes.set_string(ID::hdlname, nl->CellBaseName());
+	module->attributes.set_string(ID(library), nl->Owner()->Owner()->Name());
 #ifdef VERIFIC_VHDL_SUPPORT
 	if (nl->IsFromVhdl()) {
 		NameSpace name_space(0);
 		char *architecture_name = name_space.ReName(nl->Name()) ;
-		module->set_string_attribute(ID(architecture), (architecture_name) ? architecture_name : nl->Name());
+		module->attributes.set_string(ID(architecture), (architecture_name) ? architecture_name : nl->Name());
 	}
 #endif
 	const char *param_name ;
@@ -1497,7 +1515,7 @@ void VerificImporter::import_netlist(RTLIL::Design *design, Netlist *nl, std::ma
 
 	FOREACH_ATTRIBUTE(nl, mi, attr) {
 		if (!strcmp(attr->Key(), "noblackbox"))
-			module->set_bool_attribute(ID::blackbox, false);
+			module->attributes.set_bool(ID::blackbox, false);
 	}
 
 	FOREACH_PORT_OF_NETLIST(nl, mi, port)
@@ -1509,7 +1527,7 @@ void VerificImporter::import_netlist(RTLIL::Design *design, Netlist *nl, std::ma
 			log("  importing port %s.\n", port->Name());
 
 		RTLIL::Wire *wire = module->addWire(RTLIL::escape_id(port->Name()));
-		import_attributes(wire->attributes, port, nl, 1);
+		import_attributes(wire, port, nl, 1);
 
 		wire->port_id = nl->IndexOf(port) + 1;
 
@@ -1537,14 +1555,14 @@ void VerificImporter::import_netlist(RTLIL::Design *design, Netlist *nl, std::ma
 		RTLIL::Wire *wire = module->addWire(RTLIL::escape_id(portbus->Name()), portbus->Size());
 		wire->start_offset = min(portbus->LeftIndex(), portbus->RightIndex());
 		wire->upto = portbus->IsUp();
-		import_attributes(wire->attributes, portbus, nl, portbus->Size());
+		import_attributes(wire, portbus, nl, portbus->Size());
 		if (portbus->Size() == 1)
-			wire->set_bool_attribute(ID::single_bit_vector);
+			wire->attributes.set_bool(ID::single_bit_vector);
 		SetIter si ;
 		Port *port ;
 		FOREACH_PORT_OF_PORTBUS(portbus, si, port) {
 			wire->port_id = nl->IndexOf(port) + 1;
-			import_attributes(wire->attributes, port->GetNet(), nl, portbus->Size());
+			import_attributes(wire, port->GetNet(), nl, portbus->Size());
 			break;
 		}
 		bool portbus_input = portbus->GetDir() == DIR_INOUT || portbus->GetDir() == DIR_IN;
@@ -1593,7 +1611,7 @@ void VerificImporter::import_netlist(RTLIL::Design *design, Netlist *nl, std::ma
 			IdString memory_name = design->twines().add(RTLIL::escape_id(net->Name()));
 			log_assert(module->count_id(memory_name) == 0);
 			RTLIL::Memory *memory = module->addMemory(memory_name);
-			import_attributes(memory->attributes, net, nl);
+			import_attributes(memory, net, nl);
 
 			int number_of_bits = net->Size();
 			int min_bits_in_word = number_of_bits;
@@ -1708,7 +1726,7 @@ void VerificImporter::import_netlist(RTLIL::Design *design, Netlist *nl, std::ma
 
 		if (verific_verbose)
 			log("  importing net %s as %s.\n", net->Name(), wire);
-		import_attributes(wire->attributes, net, nl, 1);
+		import_attributes(wire, net, nl, 1);
 
 		net_map[net] = wire;
 	}
@@ -1737,12 +1755,12 @@ void VerificImporter::import_netlist(RTLIL::Design *design, Netlist *nl, std::ma
 			MapIter mibus;
 			FOREACH_NET_OF_NETBUS(netbus, mibus, net) {
 				if (net)
-					import_attributes(wire->attributes, net, nl, netbus->Size());
+					import_attributes(wire, net, nl, netbus->Size());
 				break;
 			}
-			import_attributes(wire->attributes, netbus, nl, netbus->Size());
+			import_attributes(wire, netbus, nl, netbus->Size());
 			if (netbus->Size() == 1)
-				wire->set_bool_attribute(ID::single_bit_vector);
+				wire->attributes.set_bool(ID::single_bit_vector);
 
 			RTLIL::Const initval = Const(State::Sx, GetSize(wire));
 			bool initval_valid = false;
@@ -1829,7 +1847,7 @@ void VerificImporter::import_netlist(RTLIL::Design *design, Netlist *nl, std::ma
 		SigBit bit = net_map_at(it.first);
 		log_assert(bit.wire);
 
-		if (bit.wire->attributes.count(ID::init))
+		if (bit.wire->attributes.has(ID::init))
 			initval = bit.wire->attributes.at(ID::init);
 
 		if (GetSize(initval) < GetSize(bit.wire))
@@ -1916,7 +1934,7 @@ void VerificImporter::import_netlist(RTLIL::Design *design, Netlist *nl, std::ma
 				cell->parameters[ID::TRANSPARENT] = false;
 				cell->parameters[ID::ABITS] = GetSize(addr);
 				cell->parameters[ID::WIDTH] = GetSize(data);
-				import_attributes(cell->attributes, inst);
+				import_attributes(cell, inst);
 				cell->setPort(ID::CLK, RTLIL::State::Sx);
 				cell->setPort(ID::EN, RTLIL::State::Sx);
 				cell->setPort(ID::ADDR, addr);
@@ -1946,7 +1964,7 @@ void VerificImporter::import_netlist(RTLIL::Design *design, Netlist *nl, std::ma
 				cell->parameters[ID::PRIORITY] = 0;
 				cell->parameters[ID::ABITS] = GetSize(addr);
 				cell->parameters[ID::WIDTH] = GetSize(data);
-				import_attributes(cell->attributes, inst);
+				import_attributes(cell, inst);
 				cell->setPort(ID::EN, RTLIL::SigSpec(net_map_at(inst->GetControl())).repeat(GetSize(data)));
 				cell->setPort(ID::CLK, RTLIL::State::S0);
 				cell->setPort(ID::ADDR, addr);
@@ -2137,7 +2155,7 @@ void VerificImporter::import_netlist(RTLIL::Design *design, Netlist *nl, std::ma
 				log("    assert condition %s.\n", log_signal(cond));
 
 			Cell *cell = module->addAssert(new_verific_id(inst), cond, State::S1);
-			import_attributes(cell->attributes, inst);
+			import_attributes(cell, inst);
 			continue;
 		}
 
@@ -2176,7 +2194,7 @@ void VerificImporter::import_netlist(RTLIL::Design *design, Netlist *nl, std::ma
 		}
 
 		RTLIL::Cell *cell = module->addCell(inst_name, inst_type);
-		import_attributes(cell->attributes, inst);
+		import_attributes(cell, inst);
 
 		if (inst->IsPrimitive() && mode_keep)
 			cell->attributes[ID::keep] = 1;
@@ -2287,7 +2305,7 @@ void VerificImporter::import_netlist(RTLIL::Design *design, Netlist *nl, std::ma
 
 		for (auto wire : module->wires())
 		{
-			if (!wire->attributes.count(ID::init))
+			if (!wire->attributes.has(ID::init))
 				continue;
 
 			Const &initval = wire->attributes.at(ID::init);

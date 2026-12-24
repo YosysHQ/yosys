@@ -220,8 +220,8 @@ struct RpcModule : RTLIL::Module {
 				IdString original_name = module.first;
 				RTLIL::Module *t = module.second->clone(design, design->twines().add(mangled_name));
 				t->attributes.erase(ID::top);
-				if (!t->has_attribute(ID::hdlname))
-					t->set_string_attribute(ID::hdlname, derived_design.twines().str(original_name));
+				if (!t->attributes.has(ID::hdlname))
+					t->attributes.set_string(ID::hdlname, derived_design.twines().str(original_name));
 			}
 		}
 

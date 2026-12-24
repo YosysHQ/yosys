@@ -177,7 +177,7 @@ struct SetundefPass : public Pass {
 	}
 
 	bool should_rewrite_cell(Cell* cell) {
-		return !cell->get_bool_attribute(ID::xprop_decoder) && !cell->type.in(ID($meminit), ID($meminit_v2));
+		return !cell->attributes.get_bool(ID::xprop_decoder) && !cell->type.in(ID($meminit), ID($meminit_v2));
 	}
 
 	void execute(std::vector<std::string> args, RTLIL::Design *design) override
@@ -469,7 +469,7 @@ struct SetundefPass : public Pass {
 							if (wire->name.isPublic() == wire_types)
 								continue;
 
-							if (!wire->attributes.count(ID::init))
+							if (!wire->attributes.has(ID::init))
 								continue;
 
 							Const &initval = wire->attributes[ID::init];

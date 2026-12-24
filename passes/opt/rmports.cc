@@ -82,7 +82,7 @@ struct RmportsPassPass : public Pass {
 		for(auto mod : design->selected_modules())
 		{
 			bool keep_outputs = !scan_outputs || !instantiated.count(mod->name) ||
-					positional.count(mod->name) || mod->get_bool_attribute(ID::top);
+					positional.count(mod->name) || mod->attributes.get_bool(ID::top);
 			ScanModule(mod, removed_ports, used_instance_ports[mod->name], keep_outputs);
 		}
 
@@ -102,7 +102,7 @@ struct RmportsPassPass : public Pass {
 	bool HasTopModule(Design *design)
 	{
 		for(auto mod : design->modules())
-			if(mod->get_bool_attribute(ID::top))
+			if(mod->attributes.get_bool(ID::top))
 				return true;
 		return false;
 	}
@@ -141,7 +141,7 @@ struct RmportsPassPass : public Pass {
 						if(bit.wire == NULL)
 							continue;
 						if(has_procs || bit.wire->name.isPublic() || bit.wire->port_input || bit.wire->port_output ||
-								bit.wire->get_bool_attribute(ID::keep) || bit_refs.at(bit) > 1)
+								bit.wire->attributes.get_bool(ID::keep) || bit_refs.at(bit) > 1)
 						{
 							used_instance_ports[cell->type].insert(conn.first);
 							break;
@@ -251,7 +251,7 @@ struct RmportsPassPass : public Pass {
 				!wire->port_input &&
 				!keep_outputs &&
 				used_instance_ports.find(port) == used_instance_ports.end() &&
-				!wire->get_bool_attribute(ID::keep)
+				!wire->attributes.get_bool(ID::keep)
 			)
 				unused_ports.insert(port);
 		}
