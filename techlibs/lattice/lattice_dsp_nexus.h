@@ -380,6 +380,8 @@ struct NexusPreadd18 : MatchPattern<NexusPreadd18, NexusPreadd18Match>
 
 		IdString other = actual_mul_AB == ID::A ? ID::B : ID::A;
 		SigSpec factor = port(m.mul, other);
+		if (!factor.extract(preadd_out).empty())
+			return;
 		SigSpec lhs = port(m.preadd, ID::A);
 		SigSpec rhs = port(m.preadd, ID::B);
 		if (m.preadd->type != ID($add) || param(m.mul, ID::A_SIGNED).as_bool() || param(m.mul, ID::B_SIGNED).as_bool() ||

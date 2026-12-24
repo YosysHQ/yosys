@@ -32,3 +32,79 @@ flatten
 opt_clean
 check -assert
 sat -verify -set a 3 -set b 5 -set c 10 -prove p 262109
+
+design -reset
+read_verilog <<EOT
+module top(input [7:0] a, b, c, output [17:0] p);
+	assign p = b * (a + c);
+endmodule
+EOT
+synth_nexus -top top
+select -assert-count 1 t:MULTPREADD18X18
+design -stash syn
+read_verilog +/nexus/cells_sim.v
+design -copy-from syn -as top top
+hierarchy -top top
+proc
+flatten
+opt_clean
+check -assert
+sat -verify -set a 10 -set b 5 -set c 3 -prove p 65
+
+design -reset
+read_verilog <<EOT
+module top(input signed [7:0] a, b, c, output signed [17:0] p);
+	assign p = (a + c) * b;
+endmodule
+EOT
+synth_nexus -top top
+select -assert-none t:MULTPREADD18X18
+design -stash syn
+read_verilog +/nexus/cells_sim.v
+design -copy-from syn -as top top
+hierarchy -top top
+proc
+flatten
+opt_clean
+check -assert
+sat -verify -set a 254 -set b 5 -set c 3 -prove p 5
+sat -verify -set a 128 -set b 127 -set c 128 -prove p 229632
+
+design -reset
+read_verilog <<EOT
+module top(input [7:0] a, c, output [17:0] p);
+	wire [8:0] s = a + c;
+	assign p = s * s;
+endmodule
+EOT
+synth_nexus -top top
+select -assert-none t:MULTPREADD18X18
+design -stash syn
+read_verilog +/nexus/cells_sim.v
+design -copy-from syn -as top top
+hierarchy -top top
+proc
+flatten
+opt_clean
+check -assert
+sat -verify -set a 10 -set c 3 -prove p 169
+sat -verify -set a 255 -set c 255 -prove p 260100
+
+design -reset
+read_verilog <<EOT
+module top(input [7:0] a, c, output [17:0] p);
+	wire [8:0] s = a + c;
+	assign p = s * s[7:0];
+endmodule
+EOT
+synth_nexus -top top
+design -stash syn
+read_verilog +/nexus/cells_sim.v
+design -copy-from syn -as top top
+hierarchy -top top
+proc
+flatten
+opt_clean
+check -assert
+sat -verify -set a 255 -set c 3 -prove p 516
+sat -verify -set a 255 -set c 255 -prove p 129540
