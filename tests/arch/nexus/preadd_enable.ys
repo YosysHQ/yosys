@@ -15,3 +15,64 @@ opt_clean
 check -assert
 sat -verify -seq 5 -set-init-zero -set-at 1 a 2 -set-at 2 a 3 -set-at 3 a 4 -set-at 4 a 5 \
 	-set en 0 -set-at 1 en 1 -set-at 3 en 1 -prove p 32 -prove-skip 3
+
+design -reset
+read_verilog <<EOT
+module plain(input clk, input [7:0] a, output reg [16:0] p);
+	always @(posedge clk) p <= (a + a) * a;
+endmodule
+module reset(input clk, rst, input [7:0] a, output reg [16:0] p);
+	always @(posedge clk) p <= rst ? 17'd0 : (a + a) * a;
+endmodule
+module falling(input clk, input [7:0] a, output reg [16:0] p);
+	always @(negedge clk) p <= (a + a) * a;
+endmodule
+module tagged_product(input clk, valid, input [7:0] a, output reg [17:0] p);
+	wire [16:0] prod = (a + a) * a;
+	always @(posedge clk) p <= {valid, prod};
+endmodule
+module extended(input clk, input [7:0] a, output reg [35:0] p);
+	wire [16:0] prod = (a + a) * a;
+	always @(posedge clk) p <= {19'b0, prod};
+endmodule
+module too_wide(input clk, input [7:0] a, output reg [36:0] p);
+	wire [16:0] prod = (a + a) * a;
+	always @(posedge clk) p <= {20'b0, prod};
+endmodule
+EOT
+proc
+opt_dff reset
+wreduce t:$add t:$mul
+lattice_dsp_nexus
+select -assert-count 1 plain/r:PIPELINED=1'1
+select -assert-none plain/t:$dff
+select -assert-count 1 reset/r:PIPELINED=1'0
+select -assert-count 1 reset/t:$sdff
+select -assert-count 1 falling/r:PIPELINED=1'0
+select -assert-count 1 falling/t:$dff falling/r:CLK_POLARITY=1'0 %i
+select -assert-count 1 tagged_product/r:PIPELINED=1'0
+select -assert-count 1 tagged_product/t:$dff tagged_product/r:WIDTH=18 %i
+select -assert-count 1 extended/r:PIPELINED=1'1
+select -assert-none extended/t:$dff
+select -assert-count 1 too_wide/r:PIPELINED=1'0
+select -assert-count 1 too_wide/t:$dff too_wide/r:WIDTH=37 %i
+
+design -reset
+read_verilog <<EOT
+module top(input clk, rst, en, input [7:0] a, output reg [17:0] p);
+	always @(posedge clk)
+		if (rst) p <= 0;
+		else if (en) p <= (a + a) * a;
+endmodule
+EOT
+synth_nexus -top top
+design -stash syn
+read_verilog +/nexus/cells_sim.v
+design -copy-from syn -as top top
+hierarchy -top top
+proc
+flatten
+opt_clean
+check -assert
+sat -verify -seq 3 -set-init-zero -set a 2 -set en 1 -set-at 2 en 0 -set rst 0 -set-at 2 rst 1 -prove p 0 -prove-skip 2
+sat -verify -seq 4 -set-init-zero -set a 4 -set en 1 -set rst 0 -set-at 2 rst 1 -prove p 32 -prove-skip 3
