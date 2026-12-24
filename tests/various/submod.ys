@@ -122,3 +122,14 @@ endmodule
 EOT
 
 check -assert
+
+design -reset
+read_verilog <<EOT
+module top(input [0:3] a, output [0:3] y);
+assign y = ~a;
+endmodule
+EOT
+
+submod -name inv t:$not
+logger -expect log "width 4 upto" 2
+dump inv
