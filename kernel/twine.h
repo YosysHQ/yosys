@@ -52,7 +52,7 @@ struct NullIdString {
 
 struct IdString {
 private:
-#ifdef YOSYS_ENABLE_TWINE_PROVENANCE
+#ifdef YOSYS_ENABLE_INDEX_PROVENANCE
 	using bits_t = uint64_t;
 #else
 	using bits_t = uint32_t;
@@ -215,7 +215,11 @@ struct ID {
 
 template<size_t Raw> inline constexpr IdString constid = ID::static_ref(Raw);
 
-#define ID(id) (YOSYS_NAMESPACE_PREFIX constid<YOSYS_NAMESPACE_PREFIX ID::lookup(#id).raw()>)
+#ifdef YOSYS_STRINGIFY_ID
+#define ID(id) (YOSYS_NAMESPACE_PREFIX ID::lookup(#id))
+#else
+#define ID(id) (YOSYS_NAMESPACE_PREFIX ID::id)
+#endif
 
 // TwineSpec is the object that lives in the TwinePool,
 // while IdString points to a TwineSpec and carries publicity information
@@ -345,7 +349,7 @@ private:
 extern int64_t twine_gc_ns;
 extern int twine_gc_count;
 
-struct TwinePool : HashConsPool<TwinePool, TwineNode, IdString> {
+struct TwinePool : HashConsPool<TwinePool, TwineNode, IdString, uint64_t> {
 	static constexpr size_t STATIC_COUNT = STATIC_TWINE_END;
 
 	TwinePool();
@@ -408,6 +412,7 @@ struct TwinePool : HashConsPool<TwinePool, TwineNode, IdString> {
 private:
 	friend struct TwinePoolIo;
 
+	bool shares_index_space_with(const TwinePool &other) const;
 	bool owns(IdString ref) const;
 	IdString stamp(IdString ref) const;
 	void append_str(IdString ref, std::string& out) const;
@@ -421,6 +426,8 @@ private:
 	dict<const std::string *, IdString> auto_prefixes;
 	size_t serial_;
 	int autoidx_;
+
+	friend struct SrcPool;
 };
 
 struct TwinePoolIo {

@@ -34,7 +34,7 @@ struct XilinxSrlFixed : MatchPattern<XilinxSrlFixed, XilinxSrlFixedMatch>
 				first_cells.push_back(cell);
 			if (cell->type.in(ID($_DFF_N_), ID($_DFF_P_), ID($_DFFE_NN_), ID($_DFFE_NP_), ID($_DFFE_PN_), ID($_DFFE_PP_), ID::FDRE, ID::FDRE_1) &&
 					!cell->has_keep_attr() &&
-					port(cell, ID::D)[0].wire && !port(cell, ID::D)[0].wire->get_bool_attribute(ID::keep) &&
+					port(cell, ID::D)[0].wire && !port(cell, ID::D)[0].wire->attributes.get_bool(ID::keep) &&
 					nusers(port(cell, ID::Q)) == 2)
 				next_index.add({cell->type, SigBit(port(cell, ID::Q))}, cell);
 		}
@@ -218,6 +218,8 @@ struct XilinxSrlVariableMatch
 	IdString en_port = {};
 	int shiftx_width = {};
 	int slice = {};
+	int lane = {};
+	int stride = {};
 	Cell *shiftx = nullptr;
 	Cell *first = nullptr;
 	Cell *next = nullptr;
@@ -238,32 +240,26 @@ struct XilinxSrlVariable : MatchPattern<XilinxSrlVariable, XilinxSrlVariableMatc
 	MatchIndex<SigBit, FfSlice> first_index = {};
 	MatchIndex<std::tuple<IdString, SigBit, SigBit>, FfSlice> next_index = {};
 
-	XilinxSrlVariable(MatchContext &ctx, const vector<Cell*> &cells) : MatchPattern(ctx, &XilinxSrlVariable::start)
+	XilinxSrlVariable(MatchContext &ctx, const vector<Cell*> &cells) : MatchPattern(ctx, &XilinxSrlVariable::match_shiftx)
 	{
 		for (auto cell : cells) {
-			if (cell->type.in(ID($shiftx)) &&
+			if (cell->type.in(ID($shiftx), ID($bmux)) &&
 					!cell->has_keep_attr() &&
-					param(cell, ID::Y_WIDTH).as_int() == 1)
+					(cell->type == ID($bmux) || param(cell, ID::Y_WIDTH).as_int() == 1))
 				shiftx_cells.push_back(cell);
 			if (cell->type.in(ID($_DFF_N_), ID($_DFF_P_), ID($_DFFE_NN_), ID($_DFFE_NP_), ID($_DFFE_PN_), ID($_DFFE_PP_), ID($dff), ID($dffe)) &&
 					!cell->has_keep_attr() &&
-					port(cell, ID::Q)[0].wire && !port(cell, ID::Q)[0].wire->get_bool_attribute(ID::keep))
+					port(cell, ID::Q)[0].wire && !port(cell, ID::Q)[0].wire->attributes.get_bool(ID::keep))
 				for (int idx = 0; idx < GetSize(port(cell, ID::Q)); idx++)
 					if (nusers(port(cell, ID::Q)[idx]) <= 2)
 						first_index.add(port(cell, ID::Q)[idx], {cell, idx});
 			if (cell->type.in(ID($_DFF_N_), ID($_DFF_P_), ID($_DFFE_NN_), ID($_DFFE_NP_), ID($_DFFE_PN_), ID($_DFFE_PP_), ID($dff), ID($dffe)) &&
 					!cell->has_keep_attr() &&
-					port(cell, ID::D)[0].wire && !port(cell, ID::D)[0].wire->get_bool_attribute(ID::keep))
+					port(cell, ID::D)[0].wire && !port(cell, ID::D)[0].wire->attributes.get_bool(ID::keep))
 				for (int idx = 0; idx < GetSize(port(cell, ID::Q)); idx++)
 					if (nusers(port(cell, ID::Q)[idx]) <= 3)
 						next_index.add({cell->type, port(cell, ID::Q)[idx], port(cell, ID::Q)[idx]}, {cell, idx});
 		}
-	}
-
-	void start(const Match &m)
-	{
-		chain_bits.clear();
-		match_shiftx(m);
 	}
 
 	void match_shiftx(const Match &m)
@@ -271,13 +267,16 @@ struct XilinxSrlVariable : MatchPattern<XilinxSrlVariable, XilinxSrlVariableMatc
 		bool found_any_match = false;
 		MatchFrame frame(ctx);
 		for (Cell *shiftx : candidates(shiftx_cells)) {
-			if (param(shiftx, ID::A_WIDTH).as_int() < minlen)
-				continue;
 			found_any_match = true;
-			Match n = m;
-			n.shiftx = shiftx;
-			if (descend(frame, shiftx, &XilinxSrlVariable::code_shiftx_width, n))
-				return;
+			int stride = GetSize(shiftx->getPort(ID::Y));
+			for (int lane = 0; lane < stride; lane++) {
+				Match n = m;
+				n.shiftx = shiftx;
+				n.lane = lane;
+				n.stride = stride;
+				if (descend(frame, shiftx, &XilinxSrlVariable::code_shiftx_width, n))
+					return;
+			}
 		}
 
 		if (should_generate(found_any_match, 100, 0)) {
@@ -286,10 +285,19 @@ struct XilinxSrlVariable : MatchPattern<XilinxSrlVariable, XilinxSrlVariableMatc
 		}
 	}
 
+	SigBit tap(const Match &m, int i) const
+	{
+		return sigmap(m.shiftx->getPort(ID::A)[i*m.stride + m.lane]);
+	}
+
 	void code_shiftx_width(const Match &m)
 	{
 		Match n = m;
-		n.shiftx_width = param(n.shiftx, ID::A_WIDTH).as_int();
+		n.shiftx_width = GetSize(n.shiftx->getPort(ID::A)) / n.stride;
+		while (n.shiftx_width > 0 && tap(n, n.shiftx_width-1) == State::Sx)
+			n.shiftx_width--;
+		if (n.shiftx_width < std::max(minlen, 2))
+			return;
 		match_first(n);
 	}
 
@@ -297,7 +305,7 @@ struct XilinxSrlVariable : MatchPattern<XilinxSrlVariable, XilinxSrlVariableMatc
 	{
 		bool found_any_match = false;
 		MatchFrame frame(ctx);
-		for (auto &[first, idx] : candidates(first_index.find(port(m.shiftx, ID::A)[m.shiftx_width-1]))) {
+		for (auto &[first, idx] : candidates(first_index.find(tap(m, m.shiftx_width-1)))) {
 			found_any_match = true;
 			Match n = m;
 			n.first = first;
@@ -358,13 +366,14 @@ struct XilinxSrlVariable : MatchPattern<XilinxSrlVariable, XilinxSrlVariableMatc
 		if (GetSize(chain) == n.shiftx_width)
 			accept(n);
 		chain.clear();
+		chain_bits.clear();
 	}
 
 	void tail(const Match &m)
 	{
 		bool found_any_match = false;
 		MatchFrame frame(ctx);
-		for (auto &[next, idx] : candidates(next_index.find({chain.back().first->type, port(chain.back().first, ID::D)[chain.back().second], port(m.shiftx, ID::A)[m.shiftx_width-1-GetSize(chain)]}))) {
+		for (auto &[next, idx] : candidates(next_index.find({chain.back().first->type, port(chain.back().first, ID::D)[chain.back().second], tap(m, m.shiftx_width-1-GetSize(chain))}))) {
 			if (port(next, m.clk_port) != port(m.first, m.clk_port))
 				continue;
 			if (m.en_port != IdString::Null && port(next, m.en_port) != port(m.first, m.en_port))

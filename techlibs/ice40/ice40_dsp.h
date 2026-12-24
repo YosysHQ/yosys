@@ -428,7 +428,7 @@ struct Ice40Dsp : MatchPattern<Ice40Dsp, Ice40DspMatch>
 		for (auto c : m.argQ.chunks()) {
 			if (!c.wire)
 				return;
-			if (c.wire->get_bool_attribute(ID::keep))
+			if (c.wire->attributes.get_bool(ID::keep))
 				return;
 			Const init = c.wire->attributes.at(ID::init, State::Sx);
 			if (!init.is_fully_undef() && !init.is_fully_zero())
@@ -473,7 +473,7 @@ struct Ice40Dsp : MatchPattern<Ice40Dsp, Ice40DspMatch>
 	{
 		dff = nullptr;
 		for (auto c : m.argD.chunks())
-			if (c.wire->get_bool_attribute(ID::keep))
+			if (c.wire->attributes.get_bool(ID::keep))
 				return;
 		out_dffe_match_ff(m);
 	}

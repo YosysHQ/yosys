@@ -160,11 +160,11 @@ void microchip_dsp_pack(MicrochipDspPack &pm, const MicrochipDspPack::Match &m)
 			// The DSP drives these bits now and powers up as 0. Input
 			// registers keep their init: their FF stays in the fabric.
 			for (auto bit : st.sigP) {
-				auto it = bit.wire->attributes.find(ID::init);
-				if (it == bit.wire->attributes.end())
+				if (!bit.wire->attributes.has(ID::init))
 					continue;
-				log_assert(it->second[bit.offset] == State::S0 || it->second[bit.offset] == State::Sx);
-				it->second.set(bit.offset, State::Sx);
+				Const &init = bit.wire->attributes.at(ID::init);
+				log_assert(init[bit.offset] == State::S0 || init[bit.offset] == State::Sx);
+				init.set(bit.offset, State::Sx);
 			}
 			st.ffP->connections_.at(ID::Q).replace(st.sigP, pm.module->addWire(NEW_ID, GetSize(st.sigP)));
 		}

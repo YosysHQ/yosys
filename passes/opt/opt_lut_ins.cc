@@ -70,7 +70,7 @@ struct OptLutInsPass : public Pass {
 			// Gather LUTs.
 			for (auto cell : module->selected_cells())
 			{
-				if (cell->get_bool_attribute(ID::keep))
+				if (cell->attributes.get_bool(ID::keep))
 					continue;
 				Const lut;
 				std::vector<SigBit> inputs;

@@ -36,7 +36,7 @@ struct FfInitVals
 		sigmap = sigmap_;
 		initbits.clear();
 		for (auto wire : module->wires())
-			if (wire->attributes.count(ID::init))
+			if (wire->attributes.has(ID::init))
 				process_wire(wire);
 	}
 
@@ -76,7 +76,7 @@ struct FfInitVals
 		subpool.run([const_module, &init_wires](const ParallelDispatchThreadPool::RunCtx &ctx) {
 			for (int i : ctx.item_range(const_module->wires_size())) {
 				RTLIL::Wire *wire = const_module->wire_at(i);
-				if (wire->attributes.count(ID::init))
+				if (wire->attributes.has(ID::init))
 					init_wires.insert(ctx, wire);
 			}
 		});

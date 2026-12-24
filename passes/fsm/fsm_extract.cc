@@ -22,6 +22,7 @@
 // Circuits and Systems (ISCAS), Proceedings of 2010 IEEE International Symposium on , vol., no., pp.2610,2613, May 30 2010-June 2 2010
 // doi: 10.1109/ISCAS.2010.5537093
 
+#include "kernel/attributes/transfer.h"
 #include "kernel/log.h"
 #include "kernel/register.h"
 #include "kernel/sigtools.h"
@@ -415,12 +416,12 @@ struct FsmExtractWorker
 		fsm_cell->setPort(ID::CTRL_IN, ctrl_in);
 		fsm_cell->setPort(ID::CTRL_OUT, ctrl_out);
 		fsm_cell->parameters[ID::NAME] = RTLIL::Const(wire->name.str());
-		fsm_cell->attributes = wire->attributes;
-		if(fsm_cell->attributes.count(ID::hdlname)) {
-			auto hdlname = fsm_cell->get_hdlname_attribute();
+		copy_attributes(fsm_cell, wire);
+		if(fsm_cell->attributes.has(ID::hdlname)) {
+			auto hdlname = fsm_cell->attributes.get_hdlname();
 			hdlname.pop_back();
-			fsm_cell->set_hdlname_attribute(hdlname);
-			fsm_cell->set_string_attribute(ID(scopename), fsm_cell->get_string_attribute(ID::hdlname));
+			fsm_cell->attributes.set_hdlname(hdlname);
+			fsm_cell->attributes.set_string(ID(scopename), fsm_cell->attributes.get_string(ID::hdlname));
 			fsm_cell->attributes.erase(ID::hdlname);
 		}
 		fsm_data.copy_to_cell(fsm_cell);
@@ -429,11 +430,11 @@ struct FsmExtractWorker
 
 		wire->attributes.erase(ID::fsm_encoding);
 		module->rename(wire, stringf("$fsm$oldstate%s", wire->name));
-		if(wire->attributes.count(ID::hdlname)) {
-			auto hdlname = wire->get_hdlname_attribute();
+		if(wire->attributes.has(ID::hdlname)) {
+			auto hdlname = wire->attributes.get_hdlname();
 			hdlname.pop_back();
-			wire->set_hdlname_attribute(hdlname);
-			wire->set_string_attribute(ID(scopename), wire->get_string_attribute(ID::hdlname));
+			wire->attributes.set_hdlname(hdlname);
+			wire->attributes.set_string(ID(scopename), wire->attributes.get_string(ID::hdlname));
 			wire->attributes.erase(ID::hdlname);
 		}
 
@@ -482,7 +483,7 @@ struct FsmExtractPass : public Pass {
 
 			std::vector<RTLIL::Wire*> wire_list;
 			for (auto wire : mod->selected_wires())
-				if (wire->attributes.count(ID::fsm_encoding) > 0 && wire->attributes[ID::fsm_encoding].decode_string() != "none")
+				if (wire->attributes.has(ID::fsm_encoding) && wire->attributes[ID::fsm_encoding].decode_string() != "none")
 					wire_list.push_back(wire);
 			for (auto wire : wire_list)
 				worker.extract_fsm(wire);

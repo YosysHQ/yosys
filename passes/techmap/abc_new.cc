@@ -142,9 +142,9 @@ struct AbcNewPass : public ScriptPass {
 		if (check_label("prep_boxes")) {
 			if (!help_mode) {
 				for (auto mod : active_design->selected_whole_modules_warn()) {
-					if (mod->get_bool_attribute(ID::abc9_box)) {
-						mod->set_bool_attribute(ID::abc9_box, false);
-						mod->set_bool_attribute(ID(abc9_deferred_box), true);
+					if (mod->attributes.get_bool(ID::abc9_box)) {
+						mod->attributes.set_bool(ID::abc9_box, false);
+						mod->attributes.set_bool(ID(abc9_deferred_box), true);
 					}
 				}
 			}
@@ -186,10 +186,10 @@ struct AbcNewPass : public ScriptPass {
 				}
 
 				std::string script_save;
-				if (!help_mode && mod->has_attribute(ID(abc9_script))) {
+				if (!help_mode && mod->attributes.has(ID(abc9_script))) {
 					script_save = active_design->scratchpad_get_string("abc9.script");
 					active_design->scratchpad_set_string("abc9.script",
-						mod->get_string_attribute(ID(abc9_script)));
+						mod->attributes.get_string(ID(abc9_script)));
 				}
 
 				run(stringf("  abc9_ops -write_box %s/input.box", tmpdir));
@@ -198,7 +198,7 @@ struct AbcNewPass : public ScriptPass {
 				run(stringf("  read_aiger -xaiger -module_name %s$abc9 %s/output.aig",
 							modname, tmpdir));
 				run(stringf("  abc_ops_reintegrate -stdcell -map %s/input.map2", tmpdir));
-				if (!help_mode && mod->has_attribute(ID(abc9_script))) {
+				if (!help_mode && mod->attributes.has(ID(abc9_script))) {
 					if (script_save.empty())
 						active_design->scratchpad_unset("abc9.script");
 					else
@@ -209,9 +209,9 @@ struct AbcNewPass : public ScriptPass {
 					active_design->selection().selected_modules.clear();
 					log_pop();
 
-					if (mod->get_bool_attribute(ID(abc9_deferred_box))) {
-						mod->set_bool_attribute(ID(abc9_deferred_box), false);
-						mod->set_bool_attribute(ID::abc9_box, true);
+					if (mod->attributes.get_bool(ID(abc9_deferred_box))) {
+						mod->attributes.set_bool(ID(abc9_deferred_box), false);
+						mod->attributes.set_bool(ID::abc9_box, true);
 						Pass::call_on_module(active_design, mod, "portarcs -draw -write");
 						run("abc9_ops -prep_box");
 					}

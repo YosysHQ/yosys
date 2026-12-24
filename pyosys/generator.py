@@ -103,6 +103,8 @@ class PyosysClass:
 
 	shared: bool = False
 
+	flatten_only: bool = False
+
 
 @dataclass
 class PyosysHeader:
@@ -146,14 +148,9 @@ name_lookup_methods = frozenset(
 		"driverPort",
 		"getParam",
 		"getPort",
-		"get_bool_attribute",
-		"get_intvec_attribute",
-		"get_string_attribute",
-		"get_strpool_attribute",
 		"has",
 		"hasParam",
 		"hasPort",
-		"has_attribute",
 		"input",
 		"module",
 		"output",
@@ -179,6 +176,7 @@ pyosys_headers = [
 		[PyosysClass("CellType", hash_expr="s.type"), PyosysClass("CellTypes")],
 	),
 	PyosysHeader("kernel/consteval.h", [PyosysClass("ConstEval")]),
+	PyosysHeader("kernel/srcpool.h", [PyosysClass("SrcRef")]),
 	PyosysHeader(
 		"kernel/register.h",
 		[
@@ -193,18 +191,21 @@ pyosys_headers = [
 				string_expr="s.as_string()",
 				denylist=frozenset({"bits", "bitvectorize"}),
 			),
-			PyosysClass("AttrObject", denylist=frozenset({"get_blackbox_attribute"})),
+			PyosysClass("AttrObject", denylist=frozenset({"get_blackbox_attribute", "attributes", "has_attribute"})),
+			PyosysClass("ModuleChild", flatten_only=True),
 			PyosysClass("Selection"),
 			# PyosysClass("Monitor"), # Virtual methods, manually bridged
-			PyosysClass("CaseRule"),
-			PyosysClass("SwitchRule"),
+			PyosysClass("CaseRule", denylist=frozenset({"compare_attributes"})),
+			PyosysClass("SwitchRule", denylist=frozenset({"signal_attributes"})),
 			PyosysClass("SyncRule"),
+			PyosysClass("SyncAction", denylist=frozenset({"attributes"})),
 			PyosysClass(
 				"Process",
 				ref_only=True,
 				name_pool=True,
 				string_expr="s.name.str()",
 				hash_expr="s.name",
+				denylist=frozenset({"case_rules"}),
 			),
 			PyosysClass("SigChunk"),
 			PyosysClass("SigBit", hash_expr="s"),
@@ -409,7 +410,7 @@ class PyosysWrapperGenerator:
 		cxx_std = os.getenv("CXX_STD", "c++20")
 		return ParserOptions(
 			preprocessor=make_gcc_preprocessor(
-				defines=["_YOSYS_", "YOSYS_ENABLE_PYTHON"],
+				defines=["_YOSYS_", "YOSYS_ENABLE_PYTHON", "YOSYS_STRINGIFY_ID"],
 				gcc_args=[*compiler, f"-std={cxx_std}", "-fsyntax-only"],
 				include_paths=[
 					str(__yosys_root__),
@@ -604,6 +605,12 @@ class PyosysWrapperGenerator:
 
 		self.register_containers(function)
 
+		if any(
+			self.type_basename(p.type) == "ConstantPlainAttributeName"
+			for p in function.parameters
+		):
+			return
+
 		definition_fn = "def"
 		if function.static:
 			definition_fn = "def_static"
@@ -718,6 +725,9 @@ class PyosysWrapperGenerator:
 		if isinstance(variable.type, Array) or variable.template:
 			return
 
+		if len(variable.name.segments) > 1:
+			return
+
 		variable_basename = variable.name.segments[-1].format()
 		if variable_basename in global_denylist:
 			return
@@ -787,6 +797,8 @@ class PyosysWrapperGenerator:
 		]
 		basename = full_path.pop()
 		self.class_registry[basename] = (cls, metadata)
+		if metadata.flatten_only:
+			return
 
 		declaration_namespace = "::".join(full_path)
 		tpl_args = [basename]

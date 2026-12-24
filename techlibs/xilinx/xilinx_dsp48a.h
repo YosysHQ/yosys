@@ -108,7 +108,8 @@ struct XilinxDsp48aPack : MatchPattern<XilinxDsp48aPack, XilinxDsp48aPackMatch>
 		return (m.sigD.empty() || m.sigD.is_fully_zero()) &&
 				param(m.dsp, ID::B0REG).as_int() == 0 &&
 				// Ensure that preAdder not already used
-				port(m.dsp, ID::OPMODE, SigSpec()).extract(4, 1).is_fully_zero();
+				port(m.dsp, ID::OPMODE, SigSpec()).extract(4, 1).is_fully_zero() &&
+				xilinx_dsp_sum_private(*this, m.ffB1, m.sigB, m.dsp, ID::B);
 	}
 
 	// (1) Starting from a DSP48A/DSP48A1 cell
@@ -159,6 +160,8 @@ struct XilinxDsp48aPack : MatchPattern<XilinxDsp48aPack, XilinxDsp48aPackMatch>
 		if (preadder_usable(m)) {
 			MatchFrame frame(ctx);
 			for (Cell *preAdd : candidates(preAdd_index.find(m.sigB))) {
+				if (!xilinx_dsp_preadder_fits(*this, preAdd, port(m.dsp, ID::B), 18))
+					continue;
 				Match n = m;
 				n.preAdd = preAdd;
 				if (descend(frame, preAdd, &XilinxDsp48aPack::code_preAdd, n))
