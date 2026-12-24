@@ -355,7 +355,9 @@ struct NexusPreadd18 : MatchPattern<NexusPreadd18, NexusPreadd18Match>
 	{
 		MatchFrame frame(ctx);
 		for (Cell *pipe_ff : candidates(pipe_ff_index.find(port(m.mul, ID::Y)[0]))) {
-			if (nusers(port(m.mul, ID::Y)) != 2 || port(m.mul, ID::Y) != port(pipe_ff, ID::D))
+			SigSpec mul_y = port(m.mul, ID::Y);
+			SigSpec ff_d = port(pipe_ff, ID::D);
+			if (nusers(mul_y) != 2 || GetSize(ff_d) > 36 || ff_d != nexus_product_bits(m.mul, mul_y, GetSize(ff_d)))
 				continue;
 			Match n = m;
 			n.pipe_ff = pipe_ff;
