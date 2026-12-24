@@ -19,6 +19,7 @@
 
 #include "passes/techmap/libparse.h"
 #include "kernel/register.h"
+#include "kernel/attributes/import_export.h"
 #include "kernel/log.h"
 #include <array>
 
@@ -568,17 +569,17 @@ struct LibertyFrontend : public Frontend {
 			module->name = cell_name_ref;
 
 			if (flag_lib)
-				module->set_bool_attribute(ID::blackbox);
+				module->attributes.set_bool(ID::blackbox);
 
 			if (flag_wb)
-				module->set_bool_attribute(ID::whitebox);
+				module->attributes.set_bool(ID::whitebox);
 
 			const LibertyAst *area = cell->find("area");
 			if (area)
 				module->attributes[ID::area] = area->value;
 
 			for (auto &attr : attributes)
-				module->attributes[design->twines().add(attr)] = 1;
+				import_attribute(module, design->twines().add(attr), 1);
 
 			bool simple_comb_cell = true, has_inputs = false, has_outputs = false;
 
@@ -744,7 +745,7 @@ struct LibertyFrontend : public Frontend {
 			}
 
 			if (simple_comb_cell && has_inputs && has_outputs && flag_unit_delay) {
-				module->set_bool_attribute(ID::abc9_box);
+				module->attributes.set_bool(ID::abc9_box);
 
 				for (auto wi : module->wires())
 				if (wi->port_input) {
@@ -771,14 +772,14 @@ struct LibertyFrontend : public Frontend {
 
 			if (design->has(cell_name_ref)) {
 				Module *existing_mod = design->module(cell_name_ref);
-				if (!flag_nooverwrite && !flag_overwrite && !existing_mod->get_bool_attribute(ID::blackbox)) {
+				if (!flag_nooverwrite && !flag_overwrite && !existing_mod->attributes.get_bool(ID::blackbox)) {
 					log_error("Re-definition of cell/module %s!\n", RTLIL::unescape_id(cell_name));
 				} else if (flag_nooverwrite) {
 					log("Ignoring re-definition of module %s.\n", RTLIL::unescape_id(cell_name));
 					delete module;
 					goto skip_cell;
 				} else {
-					log("Replacing existing%s module %s.\n", existing_mod->get_bool_attribute(ID::blackbox) ? " blackbox" : "", RTLIL::unescape_id(cell_name));
+					log("Replacing existing%s module %s.\n", existing_mod->attributes.get_bool(ID::blackbox) ? " blackbox" : "", RTLIL::unescape_id(cell_name));
 					design->remove(existing_mod);
 				}
 			}

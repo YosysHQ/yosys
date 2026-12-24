@@ -76,7 +76,7 @@ struct QlDspIORegs : public Pass {
 
 			// If the cell does not have the "is_inferred" attribute set
 			// then don't touch it.
-			if (!cell->get_bool_attribute(ID(is_inferred)))
+			if (!cell->attributes.get_bool(ID(is_inferred)))
 				continue;
 
 			// Get DSP configuration

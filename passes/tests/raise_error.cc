@@ -53,13 +53,13 @@ struct RaiseErrorPass : public Pass {
 		RTLIL::PooledName err_name;
 
 		for (auto mod : design->all_selected_modules()) {
-			if (mod->has_attribute(ID::raise_error)) {
+			if (mod->attributes.has(ID::raise_error)) {
 				err_obj = mod->clone();
 				err_name = RTLIL::PooledName(design, mod->name.ref());
 				break;
 			}
 			for (auto memb : mod->selected_members()) {
-				if (memb.obj->has_attribute(ID::raise_error)) {
+				if (memb.obj->attributes.has(ID::raise_error)) {
 					err_obj = memb.obj;
 					err_name = memb.name;
 					break;
@@ -80,7 +80,7 @@ struct RaiseErrorPass : public Pass {
 			log("Raising error from '%s'.\n", err_name.unescape());
 			err_no = err_obj->attributes[ID::raise_error].as_int();
 			if (err_no > 256) {
-				err_msg = err_obj->get_string_attribute(ID::raise_error);
+				err_msg = err_obj->attributes.get_string(ID::raise_error);
 				err_no = 1;
 			}
 		} else {

@@ -214,7 +214,7 @@ struct IopadmapPass : public Pass {
 
 			// Collect explicitly-marked already-buffered SigBits.
 			for (auto wire : module->wires())
-				if (wire->get_bool_attribute(ID::iopad_external_pin) || ignore.count(make_pair(IdString(module->name), IdString(wire->name))))
+				if (wire->attributes.get_bool(ID::iopad_external_pin) || ignore.count(make_pair(IdString(module->name), IdString(wire->name))))
 					for (int i = 0; i < GetSize(wire); i++)
 						buf_bits.insert(sigmap(SigBit(wire, i)));
 
@@ -519,11 +519,10 @@ struct IopadmapPass : public Pass {
 				}
 
 				if (wire->port_output) {
-					auto jt = new_wire->attributes.find(ID::init);
 					// For output ports, move \init attributes from old wire to new wire
-					if (jt != new_wire->attributes.end()) {
-						wire->attributes[ID::init] = std::move(jt->second);
-						new_wire->attributes.erase(jt);
+					if (new_wire->attributes.has(ID::init)) {
+						wire->attributes[ID::init] = std::move(new_wire->attributes.at(ID::init));
+						new_wire->attributes.erase(ID::init);
 					}
 				}
 

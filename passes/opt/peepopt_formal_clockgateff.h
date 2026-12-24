@@ -97,7 +97,7 @@ struct PeepoptFormalClockgateff : MatchPattern<PeepoptFormalClockgateff, Peepopt
 		// used to drive other nodes. If it isn't, it will be trivially removed by
 		// clean
 		SigSpec flopped_en = module->addWire(NEW_ID);
-		module->addDff(NEW_ID, m.clk, m.en, flopped_en, true, m.latch->get_src_attribute());
+		module->addDff(NEW_ID, m.clk, m.en, flopped_en, true, m.latch->attributes.get_src());
 		m.and_gate->setPort(m.latched_en_port_name, flopped_en);
 		did_something = true;
 

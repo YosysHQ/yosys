@@ -17,6 +17,7 @@
  *
  */
 
+#include "kernel/attributes/transfer.h"
 #include "kernel/register.h"
 #include "kernel/celltypes.h"
 #include "kernel/log.h"
@@ -172,7 +173,7 @@ struct SubmodWorker
 			new_wire->port_input = new_wire_port_input;
 			new_wire->port_output = new_wire_port_output;
 			new_wire->start_offset = wire->start_offset;
-			new_wire->attributes = wire->attributes;
+			copy_attributes(new_wire, wire);
 			if (!flags.is_int_driven.is_fully_zero()) {
 				new_wire->attributes.erase(ID::init);
 				auto sig = sigmap(wire);
@@ -181,11 +182,11 @@ struct SubmodWorker
 						continue;
 					if (!sig[i].wire)
 						continue;
-					auto it = sig[i].wire->attributes.find(ID::init);
-					if (it != sig[i].wire->attributes.end()) {
-						auto jt = new_wire->attributes.insert(std::make_pair(ID::init, Const(State::Sx, GetSize(sig)))).first;
-						jt->second.set(i, it->second[sig[i].offset]);
-						it->second.set(sig[i].offset, State::Sx);
+					if (sig[i].wire->attributes.has(ID::init)) {
+						Const &init = sig[i].wire->attributes.at(ID::init);
+						auto jt = new_wire->attributes.emplace(ID::init, Const(State::Sx, GetSize(sig))).first;
+						jt->second.set(i, init[sig[i].offset]);
+						init.set(sig[i].offset, State::Sx);
 					}
 				}
 			}
@@ -279,7 +280,7 @@ struct SubmodWorker
 
 			for (auto cell : module->cells())
 			{
-				if (cell->attributes.count(ID::submod) == 0 || cell->attributes[ID::submod].size() == 0) {
+				if (!cell->attributes.has(ID::submod) || cell->attributes[ID::submod].size() == 0) {
 					cell->attributes.erase(ID::submod);
 					continue;
 				}

@@ -22,6 +22,7 @@
 // Computer Aided Verification - 30th International Conference, CAV 2018
 // https://cs.stanford.edu/people/niemetz/publication/2018/niemetzpreinerwolfbiere-cav18/
 
+#include "kernel/attributes/import_export.h"
 #include "kernel/rtlil.h"
 #include "kernel/register.h"
 #include "kernel/sigtools.h"
@@ -141,8 +142,8 @@ struct BtorWorker
 	{
 		string infostr = obj->name.unescape();
 		if (!srcsym && !print_internal_names && infostr[0] == '$') return "";
-		if (obj->attributes.count(ID::src)) {
-			string src = obj->attributes.at(ID::src).decode_string().c_str();
+		if (obj->attributes.has_src()) {
+			string src = src_string(obj);
 			if (srcsym && infostr[0] == '$') {
 				std::replace(src.begin(), src.end(), ' ', '_');
 				infostr = uniquify_srcsym(std::move(src));
@@ -738,7 +739,7 @@ struct BtorWorker
 			else
 				btorf("%d state %d %s\n", nid, sid, symbol->name.unescape());
 
-			if (cell->get_bool_attribute(ID(clk2fflogic)))
+			if (cell->attributes.get_bool(ID(clk2fflogic)))
 				ywmap_state(cell->getPort(ID::D)); // For a clk2fflogic FF the named signal is the D input not the Q output
 			else
 				ywmap_state(sig_q);
@@ -1216,20 +1217,20 @@ struct BtorWorker
 		if (ywmap_json.active()) {
 			for (auto wire : module->wires())
 			{
-				auto gclk_attr = wire->attributes.find(ID::replaced_by_gclk);
-				if (gclk_attr == wire->attributes.end())
+				if (!wire->attributes.has(ID::replaced_by_gclk))
 					continue;
+				const Const &gclk_attr = wire->attributes.at(ID::replaced_by_gclk);
 				SigSpec sig = sigmap(wire);
-				if (gclk_attr->second == State::S1)
+				if (gclk_attr == State::S1)
 					ywmap_clock_bits[sig] |= 1;
-				else if (gclk_attr->second == State::S0)
+				else if (gclk_attr == State::S0)
 					ywmap_clock_bits[sig] |= 2;
 			}
 		}
 
 		for (auto wire : module->wires())
 		{
-			if (wire->attributes.count(ID::init)) {
+			if (wire->attributes.has(ID::init)) {
 				Const attrval = wire->attributes.at(ID::init);
 				for (int i = 0; i < GetSize(wire) && i < GetSize(attrval); i++)
 					if (attrval[i] == State::S0 || attrval[i] == State::S1)
@@ -1248,11 +1249,11 @@ struct BtorWorker
 			add_nid_sig(nid, sig);
 
 			if (!info_filename.empty()) {
-				auto gclk_attr = wire->attributes.find(ID::replaced_by_gclk);
-				if (gclk_attr != wire->attributes.end()) {
-					if (gclk_attr->second == State::S1)
+				if (wire->attributes.has(ID::replaced_by_gclk)) {
+					const Const &gclk_attr = wire->attributes.at(ID::replaced_by_gclk);
+					if (gclk_attr == State::S1)
 						info_clocks[nid] |= 1;
-					else if (gclk_attr->second == State::S0)
+					else if (gclk_attr == State::S0)
 						info_clocks[nid] |= 2;
 				}
 			}

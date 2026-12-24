@@ -1,0 +1,18 @@
+# https://github.com/YosysHQ/yosys/issues/6594
+read_verilog <<EOT
+module top(input clk, rst, input [24:0] a, input [17:0] b, output [47:0] p);
+	reg [24:0] a_r;
+	always @(posedge clk)
+		a_r <= a;
+	DSP48E1 #(.AREG(1), .ADREG(0)) dsp (
+		.CLK(clk), .A(a_r), .B(b), .RSTA(rst), .P(p)
+	);
+endmodule
+EOT
+read_verilog -lib +/xilinx/cells_sim.v
+proc
+xilinx_dsp
+opt_clean
+
+select -assert-count 1 t:$dff
+select -assert-count 1 w:rst %co:+[RSTA] t:DSP48E1 %i

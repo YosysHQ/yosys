@@ -15,6 +15,12 @@ foreach (library simlib simcells)
 endforeach()
 
 yosys_core(kernel
+	attributes/import_export.cc
+	attributes/import_export.h
+	attributes/storage.h
+	attributes/target.h
+	attributes/transfer.cc
+	attributes/transfer.h
 	bitpattern.cc
 	bitpattern.h
 	calc.cc
@@ -80,6 +86,8 @@ yosys_core(kernel
 	sexpr.cc
 	sexpr.h
 	sigtools.h
+	srcpool.cc
+	srcpool.h
 	tclapi.cc
 	threading.cc
 	threading.h
@@ -122,6 +130,10 @@ yosys_core(kernel
 	DATA_DIR
 		include/kernel
 	DATA_FILES
+		attributes/import_export.h
+		attributes/storage.h
+		attributes/target.h
+		attributes/transfer.h
 		bitpattern.h
 		cellaigs.h
 		celledges.h
@@ -154,6 +166,7 @@ yosys_core(kernel
 		scopeinfo.h
 		sexpr.h
 		sigtools.h
+		srcpool.h
 		threading.h
 		timinginfo.h
 		twine.h

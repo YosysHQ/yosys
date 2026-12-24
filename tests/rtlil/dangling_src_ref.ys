@@ -1,0 +1,15 @@
+logger -expect error "dangling attribute" 1
+read_rtlil <<EOT
+metadata
+  twines
+    root 1100 "x.v"
+  end
+end
+module \top
+  wire \a
+  wire \b
+  attribute \src "@1100"
+  connect \a \b
+  wire \c
+end
+EOT
