@@ -17,6 +17,7 @@
  *
  */
 
+#include "kernel/attributes/import_export.h"
 #include "kernel/register.h"
 #include "kernel/sigtools.h"
 #include "kernel/ffinit.h"
@@ -85,7 +86,7 @@ struct proc_dlatch_db_t
 			if (wire->port_input)
 				for (auto bit : sigmap(wire))
 					sigusers[bit]++;
-			if (wire->port_output || wire->get_bool_attribute(ID::keep))
+			if (wire->port_output || wire->attributes.get_bool(ID::keep))
 				count_extra_readers(wire);
 		}
 
@@ -95,8 +96,8 @@ struct proc_dlatch_db_t
 				all_processes_muxed = false;
 			for (auto sync : proc->syncs) {
 				count_extra_readers(sync->signal);
-				for (auto &[lhs, rhs] : sync->actions)
-					count_extra_readers(rhs);
+				for (auto &action : sync->actions)
+					count_extra_readers(action.rhs);
 				for (auto &mem_write : sync->mem_write_actions) {
 					count_extra_readers(mem_write.address);
 					count_extra_readers(mem_write.data);
@@ -108,8 +109,8 @@ struct proc_dlatch_db_t
 
 	static bool has_assignments(RTLIL::CaseRule *case_rule)
 	{
-		for (auto &[lhs, rhs] : case_rule->actions)
-			if (!lhs.empty())
+		for (auto &action : case_rule->actions)
+			if (!action.lhs.empty())
 				return true;
 		for (auto switch_rule : case_rule->switches)
 			for (auto sub_case : switch_rule->cases)
@@ -271,7 +272,7 @@ struct proc_dlatch_db_t
 	{
 		if (!active_bits.insert(bit).second)
 			log_error("Found logic loop through %s cell `%s.%s' (%s).\n",
-					cell->type, module->name, cell->name, cell->get_src_attribute());
+					cell->type, module->name, cell->name, src_string(cell));
 	}
 
 	int find_mux_feedback(SigBit haystack, SigBit needle, bool set_undef, bool force_undef = false)
@@ -439,7 +440,7 @@ struct proc_dlatch_db_t
 		return result;
 	}
 
-	SigBit make_hold(int n, string &src)
+	SigBit make_hold(int n, SrcRef src)
 	{
 		if (n == true_node)
 			return State::S1;
@@ -562,7 +563,7 @@ void proc_dlatch(proc_dlatch_db_t &db, RTLIL::Process *proc, LatchPolicy policy)
 	RTLIL::SigSig latches_bits, nolatches_bits;
 	dict<SigBit, SigBit> latches_out_in;
 	dict<SigBit, int> latches_hold, latches_rst, latches_set;
-	std::string src = proc->get_src_attribute();
+	SrcRef src = proc->attributes.get_src();
 
 	for (auto sr : proc->syncs)
 	{
@@ -570,28 +571,28 @@ void proc_dlatch(proc_dlatch_db_t &db, RTLIL::Process *proc, LatchPolicy policy)
 			continue;
 		}
 
-		if (proc->get_bool_attribute(ID::always_ff))
+		if (proc->attributes.get_bool(ID::always_ff))
 			log_error("Found non edge/level sensitive event in always_ff process `%s.%s'.\n",
 					db.module->name, proc->name);
 
 		for (auto ss : sr->actions)
 		{
-			db.sigmap.apply(ss.first);
-			db.sigmap.apply(ss.second);
+			db.sigmap.apply(ss.lhs);
+			db.sigmap.apply(ss.rhs);
 
-			if (!db.quickcheck(ss.second, ss.first)) {
-				nolatches_bits.first.append(ss.first);
-				nolatches_bits.second.append(ss.second);
+			if (!db.quickcheck(ss.rhs, ss.lhs)) {
+				nolatches_bits.first.append(ss.lhs);
+				nolatches_bits.second.append(ss.rhs);
 				continue;
 			}
 
-			for (int i = 0; i < GetSize(ss.first); i++)
-				latches_out_in[ss.first[i]] = ss.second[i];
+			for (int i = 0; i < GetSize(ss.lhs); i++)
+				latches_out_in[ss.lhs[i]] = ss.rhs[i];
 		}
 		sr->actions.clear();
 	}
 
-	bool may_drop_latch = !proc->get_bool_attribute(ID::always_latch);
+	bool may_drop_latch = !proc->attributes.get_bool(ID::always_latch);
 
 	latches_out_in.sort();
 	for (auto &it : latches_out_in) {
@@ -634,12 +635,12 @@ void proc_dlatch(proc_dlatch_db_t &db, RTLIL::Process *proc, LatchPolicy policy)
 		SigSpec lhs = chunk, rhs = nolatches_bits.second.extract(offset, chunk.width);
 		bool is_nosync = true;
 		for (auto bit : lhs)
-			if (bit.wire == nullptr || !bit.wire->get_bool_attribute(ID::nosync)) {
+			if (bit.wire == nullptr || !bit.wire->attributes.get_bool(ID::nosync)) {
 				is_nosync = false;
 				break;
 			}
 
-		if (proc->get_bool_attribute(ID::always_latch) && !is_nosync)
+		if (proc->attributes.get_bool(ID::always_latch) && !is_nosync)
 			log_error("No latch inferred for signal `%s.%s' from always_latch process `%s.%s'.\n",
 					db.module->name, log_signal(lhs), db.module->name, proc->name);
 		else if (!is_nosync)
@@ -689,15 +690,15 @@ void proc_dlatch(proc_dlatch_db_t &db, RTLIL::Process *proc, LatchPolicy policy)
 				cell = db.module->addAdlatch(NEW_ID, en, db.make_hold(nset, src), rhs, lhs, RTLIL::Const(State::S1, width));
 			else
 				cell = db.module->addDlatch(NEW_ID, en, rhs, lhs);
-			cell->set_src_attribute(src);
-			if (proc->get_bool_attribute(ID::always_latch))
-				cell->set_bool_attribute(ID::always_latch);
+			cell->attributes.set_src(src);
+			if (proc->attributes.get_bool(ID::always_latch))
+				cell->attributes.set_bool(ID::always_latch);
 			db.generated_dlatches.insert(cell);
 
-			if (proc->get_bool_attribute(ID::always_comb))
+			if (proc->attributes.get_bool(ID::always_comb))
 				log_error("Latch inferred for signal `%s.%s' from always_comb process `%s.%s'.\n",
 						db.module->name, log_signal(lhs), db.module->name, proc->name);
-			else if (proc->get_bool_attribute(ID::always_latch))
+			else if (proc->attributes.get_bool(ID::always_latch))
 				log("Latch inferred for signal `%s.%s' from always_latch process `%s.%s': %s\n",
 						db.module->name, log_signal(lhs), db.module->name, proc->name, cell);
 			else if (policy == LatchPolicy::Error)

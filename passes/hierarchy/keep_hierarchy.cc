@@ -35,10 +35,10 @@ struct ThresholdHierarchyKeeping {
 		: design(design), costs(design), threshold(threshold) {}
 
 	uint64_t visit(RTLIL::Module *module) {
-		if (module->has_attribute(ID(gate_cost_equivalent)))
+		if (module->attributes.has(ID(gate_cost_equivalent)))
 			return module->attributes[ID(gate_cost_equivalent)].as_int();
 
-		if (module->has_attribute(ID(keep_hierarchy)))
+		if (module->attributes.has(ID(keep_hierarchy)))
 			return 0;
 
 		if (module->get_blackbox_attribute())
@@ -68,7 +68,7 @@ struct ThresholdHierarchyKeeping {
 
 		if (size > threshold) {
 			log("Keeping %s (estimated size above threshold: %" PRIu64 " > %" PRIu64 ").\n", module, size, threshold);
-			module->set_bool_attribute(ID::keep_hierarchy);
+			module->attributes.set_bool(ID::keep_hierarchy);
 			size = 0;
 		}
 
@@ -125,7 +125,7 @@ struct KeepHierarchyPass : public Pass {
 		} else {
 			for (auto module : design->selected_modules()) {
 				log("Marking %s.\n", module);
-				module->set_bool_attribute(ID::keep_hierarchy);
+				module->attributes.set_bool(ID::keep_hierarchy);
 			}
 		}
 	}

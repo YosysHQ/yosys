@@ -35,7 +35,7 @@ ShardedVector<std::pair<SigBit, State>> build_inits(AnalysisContext& actx) {
 				{
 					SigBit bit = sig[i];
 
-					if (bit.wire == nullptr || bit.wire->attributes.count(ID::init) == 0)
+					if (bit.wire == nullptr || !bit.wire->attributes.has(ID::init))
 						continue;
 
 					Const init = bit.wire->attributes.at(ID::init);
@@ -65,7 +65,7 @@ ShardedVector<RTLIL::Wire*> deferred_init_transfer(const dict<SigBit, State>& qb
 	actx.subpool.run([&actx, &qbits, &wire_results](const ParallelDispatchThreadPool::RunCtx &ctx) {
 		for (int j : ctx.item_range(actx.mod->wires_size())) {
 			RTLIL::Wire *wire = actx.mod->wire_at(j);
-			if (wire->attributes.count(ID::init) == 0)
+			if (!wire->attributes.has(ID::init))
 				continue;
 			Const init = wire->attributes.at(ID::init);
 

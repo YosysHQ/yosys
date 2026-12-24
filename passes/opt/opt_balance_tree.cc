@@ -20,6 +20,7 @@
  */
 
 #include "kernel/yosys.h"
+#include "kernel/attributes/transfer.h"
 #include "kernel/sigtools.h"
 #include "kernel/utils.h"
 
@@ -97,7 +98,7 @@ struct OptBalanceTreeWorker {
 			Cell* new_cell = module->addCell(NEW_ID, cell_type);
 
 			// Copy attributes from reference cell
-			new_cell->attributes = cell->attributes;
+			copy_attributes(new_cell, cell);
 
 			// Create output wire
 			int out_width = cell->getParam(ID::Y_WIDTH).as_int();
@@ -132,7 +133,7 @@ struct OptBalanceTreeWorker {
 		Cell* new_cell = module->addCell(NEW_ID, cell_type);
 
 		// Copy attributes from reference cell
-		new_cell->attributes = cell->attributes;
+		copy_attributes(new_cell, cell);
 
 		// Create output wire
 		int out_width = cell->getParam(ID::Y_WIDTH).as_int();

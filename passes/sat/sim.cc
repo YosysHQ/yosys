@@ -17,6 +17,7 @@
  *
  */
 
+#include "kernel/attributes/import_export.h"
 #include "kernel/yosys.h"
 #include "kernel/sigtools.h"
 #include "kernel/celltypes.h"
@@ -284,7 +285,7 @@ struct SimInstance
 				fst_handles[wire] = id;
 			}
 
-			if (wire->attributes.count(ID::init)) {
+			if (wire->attributes.has(ID::init)) {
 				Const initval = wire->attributes.at(ID::init);
 				for (int i = 0; i < GetSize(sig) && i < GetSize(initval); i++)
 					if (initval[i] == State::S0 || initval[i] == State::S1) {
@@ -345,7 +346,7 @@ struct SimInstance
 				ff.data = ff_data;
 				ff_database[cell] = ff;
 
-				if (cell->get_bool_attribute(ID(clk2fflogic))) {
+				if (cell->attributes.get_bool(ID(clk2fflogic))) {
 					for (int i = 0; i < ff_data.width; i++)
 						clk2fflogic_drivers.emplace(sigmap(ff_data.sig_d[i]), sigmap(ff_data.sig_q[i]));
 				}
@@ -821,23 +822,23 @@ struct SimInstance
 		return did_something;
 	}
 
-	static void log_source(RTLIL::AttrObject *src)
+	static void log_source(RTLIL::Cell *cell)
 	{
-		for (auto src : src->get_strpool_attribute(ID::src))
-			log("    %s\n", src);
+		for (IdString loc : src_locations(cell))
+			log("    %s\n", cell->twines().str(loc));
 	}
 
 	void log_cell_w_hierarchy(std::string opening_verbiage, RTLIL::Cell *cell)
 	{
 		log_assert(cell->module == module);
-		bool has_src = cell->has_attribute(ID::src);
+		bool has_src = cell->attributes.has_src();
 		log("%s %s%s\n", opening_verbiage,
 			cell, has_src ? " at" : "");
 		log_source(cell);
 
 		struct SimInstance *sim = this;
 		while (sim->instance) {
-			has_src = sim->instance->has_attribute(ID::src);
+			has_src = sim->instance->attributes.has_src();
 			log("  in instance %s of module %s%s\n", sim->instance,
 				sim->instance->type.unescape(), has_src ? " at" : "");
 			log_source(sim->instance);
@@ -908,7 +909,7 @@ struct SimInstance
 					// initial $print (TRG width = 0, TRG_ENABLE = true)
 					if (!print.initial_done && en != print.past_en)
 						triggered = true;
-				} else if (cell->get_bool_attribute(ID(trg_on_gclk))) {
+				} else if (cell->attributes.get_bool(ID(trg_on_gclk))) {
 					// unified $print for cycle based FV semantics
 					triggered = gclk_trigger;
 				} else {
@@ -941,8 +942,8 @@ struct SimInstance
 			for (auto cell : formal_database)
 			{
 				string label = cell->name.unescape();
-				if (cell->attributes.count(ID::src))
-					label = cell->attributes.at(ID::src).decode_string();
+				if (cell->attributes.has_src())
+					label = src_string(cell);
 
 				State a = get_state(cell->getPort(ID::A))[0];
 				State en = get_state(cell->getPort(ID::EN))[0];
@@ -999,7 +1000,7 @@ struct SimInstance
 			{
 				Wire *w = sig_q[i].wire;
 
-				if (w->attributes.count(ID::init) == 0)
+				if (!w->attributes.has(ID::init))
 					w->attributes[ID::init] = Const(State::Sx, GetSize(w));
 
 				w->attributes[ID::init].set(sig_q[i].offset, initval[i]);
@@ -1040,8 +1041,8 @@ struct SimInstance
 	void write_output_header(std::function<void(const std::string&)> enter_scope, std::function<void()> exit_scope, std::function<void(const char*, int, Wire*, int, bool)> register_signal)
 	{
 		int exit_scopes = 1;
-		if (shared->hdlname && instance != nullptr && instance->name.isPublic() && instance->has_attribute(ID::hdlname)) {
-			auto hdlname = instance->get_hdlname_attribute();
+		if (shared->hdlname && instance != nullptr && instance->name.isPublic() && instance->attributes.has(ID::hdlname)) {
+			auto hdlname = instance->attributes.get_hdlname();
 			log_assert(!hdlname.empty());
 			for (auto name : hdlname)
 				enter_scope(name);
@@ -1063,8 +1064,8 @@ struct SimInstance
 
 		for (auto signal : signal_database)
 		{
-			if (shared->hdlname && signal.first->name.isPublic() && signal.first->has_attribute(ID::hdlname)) {
-				auto hdlname = signal.first->get_hdlname_attribute();
+			if (shared->hdlname && signal.first->name.isPublic() && signal.first->attributes.has(ID::hdlname)) {
+				auto hdlname = signal.first->attributes.get_hdlname();
 				log_assert(!hdlname.empty());
 				auto signal_name = std::move(hdlname.back());
 				hdlname.pop_back();
@@ -1085,10 +1086,10 @@ struct SimInstance
 
 			std::vector<std::string> hdlname;
 			std::string signal_name;
-			bool has_hdlname = shared->hdlname && cell != nullptr && cell->name.isPublic() && cell->has_attribute(ID::hdlname);
+			bool has_hdlname = shared->hdlname && cell != nullptr && cell->name.isPublic() && cell->attributes.has(ID::hdlname);
 
 			if (has_hdlname) {
-				hdlname = cell->get_hdlname_attribute();
+				hdlname = cell->attributes.get_hdlname();
 				log_assert(!hdlname.empty());
 				signal_name = std::move(hdlname.back());
 				hdlname.pop_back();
@@ -2178,7 +2179,7 @@ struct SimWorker : SimShared
 			json.entry("step", assertion.step);
 			json.entry("type", assertion.cell->type.unescape());
 			json.entry("path", assertion.instance->witness_full_path(assertion.cell));
-			auto src = assertion.cell->get_string_attribute(ID::src);
+			auto src = src_string(assertion.cell);
 			if (!src.empty()) {
 				json.entry("src", src);
 			}
@@ -2191,7 +2192,7 @@ struct SimWorker : SimShared
 			json.begin_object();
 			json.entry("step", output.step);
 			json.entry("path", output.instance->witness_full_path(output.cell));
-			auto src = output.cell->get_string_attribute(ID::src);
+			auto src = src_string(output.cell);
 			if (!src.empty()) {
 				json.entry("src", src);
 			}

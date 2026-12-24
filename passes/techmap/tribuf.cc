@@ -18,6 +18,7 @@
  */
 
 #include "kernel/yosys.h"
+#include "kernel/attributes/transfer.h"
 #include "kernel/sigtools.h"
 #include "kernel/utils.h"
 
@@ -45,7 +46,7 @@ class TribufCells {
 		SigSpec sig_b = cell->getPort(ID::B);
 		SigSpec sig_s = cell->getPort(ID::S);
 		SigSpec sig_y = cell->getPort(ID::Y);
-		std::string src = cell->get_src_attribute();
+		SrcRef src = cell->attributes.get_src();
 
 		// Slice the tribuf based on the z-ness of A and B
 		SigSpec mux_a, mux_b, mux_y, s_a, s_y, ns_a, ns_y, off_y;
@@ -101,7 +102,7 @@ class TribufCells {
 					tribuf->setParam(ID::WIDTH, GetSize(y));
 			} else {
 				tribuf = module->addTribuf(NEW_ID, a, en, y);
-				tribuf->attributes = cell->attributes;
+				copy_attributes(tribuf, cell);
 			}
 			cells[sigmap(y)].push_back(tribuf);
 		}
@@ -151,7 +152,7 @@ class TribufCells {
 			slice_a.append(a[y_index.at(bit)]);
 
 		Cell *sliced = module->addTribuf(NEW_ID, slice_a, cell->getPort(ID::EN), slice);
-		sliced->attributes = cell->attributes;
+		copy_attributes(sliced, cell);
 		return sliced;
 	}
 
@@ -275,8 +276,8 @@ struct TribufWorker {
 			std::string name = stringf("$tribuf_conflict$%s", cell);
 			auto assert_cell = module->addAssert(name, module->Not(NEW_ID, conflict), SigSpec(true));
 
-			assert_cell->set_src_attribute(cell->get_src_attribute());
-			assert_cell->set_bool_attribute(ID::keep);
+			copy_specialized_attributes(assert_cell, cell);
+			assert_cell->attributes.set_bool(ID::keep);
 
 			module->design->scratchpad_set_bool("tribuf.added_something", true);
 		}

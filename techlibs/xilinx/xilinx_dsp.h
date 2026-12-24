@@ -150,7 +150,8 @@ struct XilinxDspPack : MatchPattern<XilinxDspPack, XilinxDspPackMatch>
 		return (m.sigD.empty() || m.sigD.is_fully_zero()) &&
 				// Ensure that preAdder not already used
 				param(m.dsp, ID::USE_DPORT).decode_string() == "FALSE" &&
-				port(m.dsp, ID::INMODE, Const(0, 5)).is_fully_zero();
+				port(m.dsp, ID::INMODE, Const(0, 5)).is_fully_zero() &&
+				xilinx_dsp_sum_private(*this, m.ffAD, m.sigA, m.dsp, ID::A);
 	}
 
 	// (1) Starting from a DSP48E1 cell
@@ -190,7 +191,7 @@ struct XilinxDspPack : MatchPattern<XilinxDspPack, XilinxDspPackMatch>
 	void code_ffAD(const Match &m)
 	{
 		Match n = m;
-		if (param(n.dsp, ID::ADREG).as_int() == 0) {
+		if (param(n.dsp, ID::ADREG).as_int() == 0 && param(n.dsp, ID::AREG).as_int() == 0) {
 			ff_index.absorb_in(*this, n, &Match::ffAD, &Match::sigA);
 		}
 		match_preAdd(n);

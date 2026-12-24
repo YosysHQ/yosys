@@ -129,7 +129,7 @@ struct DspFfIndex
 			if (!c.wire)
 				return found;
 			// Abandon matches when 'Q' has the keep attribute set
-			if (c.wire->get_bool_attribute(ID::keep))
+			if (c.wire->attributes.get_bool(ID::keep))
 				return found;
 			// Abandon matches when 'Q' has a non-zero init attribute set
 			// (not supported by the DSP)
@@ -181,7 +181,7 @@ struct DspFfIndex
 		DspFf found = {};
 		for (auto c : argD.chunks())
 			// Abandon matches when 'D' has the keep attribute set
-			if (c.wire->get_bool_attribute(ID::keep))
+			if (c.wire->attributes.get_bool(ID::keep))
 				return found;
 		for (auto &[ff, offset] : pm.candidates(by_d.find(argD[0]))) {
 			// Check that the rest of argD is present
