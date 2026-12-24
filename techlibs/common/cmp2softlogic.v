@@ -94,11 +94,11 @@ generate
 		else if (_TECHMAP_CELLTYPE_ == "$lt" || _TECHMAP_CELLTYPE_ == "$le")
 			constgtge #(.A_WIDTH(B_WIDTH), .B_WIDTH(A_WIDTH))
 				_TECHMAP_REPLACE_(.A(B), .B(A), .Y(Y),
-					.C(_TECHMAP_CELLTYPE_ == "$lt"));
+					.C(_TECHMAP_CELLTYPE_ == "$le"));
 		else
 			constltle #(.A_WIDTH(B_WIDTH), .B_WIDTH(A_WIDTH))
 				_TECHMAP_REPLACE_(.A(B), .B(A), .Y(Y),
-					.C(_TECHMAP_CELLTYPE_ == "$gt"));
+					.C(_TECHMAP_CELLTYPE_ == "$ge"));
 	end else if (&_TECHMAP_CONSTMSK_B_) begin
 		if (B_WIDTH > A_WIDTH)
 			wire _TECHMAP_FAIL_ = 1;
