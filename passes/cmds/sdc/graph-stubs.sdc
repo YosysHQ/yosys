@@ -1,3 +1,6 @@
+set sdc_call_index 0
+set sdc_calls {}
+
 proc unknown {args} {
     # Check if it's a getter
     if {[llength $args] > 0} {
