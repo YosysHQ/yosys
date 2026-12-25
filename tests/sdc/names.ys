@@ -5,7 +5,7 @@ read_verilog <<EOT
 module my_buf(input A, output Y);
 endmodule
 
-module top(input a, input b, output y);
+module top(input a, input b, input \e[0] , output y);
 my_buf u1(.A(a), .Y(y));
 endmodule
 EOT

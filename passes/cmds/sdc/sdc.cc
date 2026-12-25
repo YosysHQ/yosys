@@ -149,7 +149,7 @@ struct SdcObjects {
 			design_cells.push_back(std::make_pair(path, cell));
 			for (auto& pin : cell->connections()) {
 				IdString pin_name = pin.first;
-				std::string pin_name_sdc = path + "/" + RTLIL::unescape_id(design->twines().str(pin.first));
+				std::string pin_name_sdc = path + "/" + design->twines().unescaped_str(pin.first);
 				design_pins.push_back(std::make_pair(pin_name_sdc, std::make_pair(cell, pin_name)));
 			}
 			if (auto sub_mod = mod->design->module(cell->type)) {
@@ -169,7 +169,7 @@ struct SdcObjects {
 				// This should not be possible. See https://github.com/YosysHQ/yosys/pull/5594#issue-3791198573
 				log_error("Port %s doesn't exist\n", PooledName(design, port).unescape());
 			}
-			design_ports.push_back(std::make_pair(RTLIL::unescape_id(design->twines().str(port)), wire));
+			design_ports.push_back(std::make_pair(design->twines().unescaped_str(port), wire));
 		}
 		std::list<std::string> hierarchy{};
 		sniff_module(hierarchy, top);
@@ -545,6 +545,10 @@ find_matching(U objects, const MatchConfig& config, const std::vector<std::strin
 			bool found = false;
 			for (auto [name, obj] : objects) {
 				auto [does_match, matching_bits] = matches(name, pat, config);
+				if (name == pat) {
+					does_match = true;
+					matching_bits.set_all();
+				}
 				if (does_match) {
 					found = true;
 					resolved.push_back(std::make_tuple(name, obj, matching_bits));
@@ -649,6 +653,11 @@ static int sdc_get_pins_cmd(ClientData data, Tcl_Interp *interp, int objc, Tcl_O
 	std::vector<std::tuple<std::string, SdcObjects::CellPin, BitSelection>> resolved;
 	const auto& pins = objects->design_pins;
 	resolved = find_matching<SdcObjects::CellPin, decltype(pins)>(pins, config, opts.patterns, "pin");
+
+	for (auto [name, pin, matching_bits] : resolved) {
+		if (objects->collect_mode != SdcObjects::CollectMode::FullConstraint)
+			merge_or_init(std::make_pair(name, pin), objects->constrained_pins, matching_bits);
+	}
 
 	return getter_graph_node(TclCall{interp, objc, objv});
 }
