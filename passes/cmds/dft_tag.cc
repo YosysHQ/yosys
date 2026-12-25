@@ -75,7 +75,7 @@ struct DftTagWorker {
 	pool<Cell *> warned_cells;
 
 	DftTagWorker(Module *module, DftTagOptions options) :
-		module(module), options(options), modwalker(module->design), sigmap(modwalker.sigmap)
+		module(module), options(options), sigmap(modwalker.sigmap)
 	{
 		modwalker.setup(module);
 		initvals.set(&modwalker.sigmap, module);

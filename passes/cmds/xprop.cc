@@ -97,7 +97,7 @@ struct XpropWorker
 
 	XpropWorker(Module *module, XpropOptions options) :
 		module(module), options(options),
-		modwalker(module->design), sigmap(modwalker.sigmap)
+		sigmap(modwalker.sigmap)
 	{
 		modwalker.setup(module);
 		initvals.set(&modwalker.sigmap, module);

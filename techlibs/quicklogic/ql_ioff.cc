@@ -24,7 +24,7 @@ struct QlIoffPass : public Pass {
 	{
 		log_header(design, "Executing QL_IOFF pass.\n");
 
-		ModWalker modwalker(design);
+		ModWalker modwalker;
 		Module *module = design->top_module();
 		if (!module)
 			return;

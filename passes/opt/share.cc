@@ -362,7 +362,7 @@ struct ShareWorker
 	{
 		for (auto cell : module->cells())
 		{
-			if (!design->selected(module, cell) || !modwalker.ct.cell_known(cell->type))
+			if (!design->selected(module, cell) || !cell->known())
 				continue;
 
 			for (auto &bit : modwalker.cell_outputs[cell])
@@ -1277,7 +1277,7 @@ struct ShareWorker
 	}
 
 	ShareWorker(ShareWorkerConfig config, RTLIL::Design* design) :
-			config(config), design(design), modwalker(design)
+			config(config), design(design)
 	{
 		generic_ops = StaticCellTypes::Categories::join(generic_ops, config.generic_uni_ops);
 		generic_ops = StaticCellTypes::Categories::join(generic_ops, config.generic_bin_ops);
