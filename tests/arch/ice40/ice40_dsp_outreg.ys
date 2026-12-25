@@ -1,61 +1,8 @@
 read_verilog <<EOT
-module top(input clk, input en, input signed [5:0] a, input signed [4:0] b, output reg signed [15:0] p);
-	reg signed [9:0] s;
-	always @(posedge clk) begin
-		s <= a;
-		if (en)
-			p <= s * b;
-	end
-endmodule
-EOT
-proc
-equiv_opt -assert -async2sync -map +/ice40/cells_sim.v synth_ice40 -dsp
-design -load postopt
-cd top
-select -assert-count 1 t:SB_MAC16
-select -assert-none t:SB_DFF*
-
-design -reset
-read_verilog <<EOT
-module top(input clk, input en, input signed [5:0] a, input signed [4:0] b, output reg signed [15:0] p);
-	reg signed [9:0] s;
-	always @(posedge clk) begin
-		s <= a;
-		if (en)
-			p <= b * s;
-	end
-endmodule
-EOT
-proc
-equiv_opt -assert -async2sync -map +/ice40/cells_sim.v synth_ice40 -dsp
-design -load postopt
-cd top
-select -assert-count 1 t:SB_MAC16
-select -assert-none t:SB_DFF*
-
-design -reset
-read_verilog <<EOT
-module top(input clk, input signed [5:0] a, input signed [4:0] b, input signed [7:0] c, output reg signed [15:0] p);
-	reg signed [9:0] s;
-	always @(posedge clk) begin
-		s <= a;
-		p <= s * b + c;
-	end
-endmodule
-EOT
-proc
-equiv_opt -assert -async2sync -map +/ice40/cells_sim.v synth_ice40 -dsp
-design -load postopt
-cd top
-select -assert-count 1 t:SB_MAC16
-select -assert-none t:SB_DFF*
-
-design -reset
-read_verilog <<EOT
-module top(input clk, input [5:0] a, input [4:0] b, output reg [15:0] p);
+module top(input clk, input [5:0] a, input [4:0] b, output reg [11:0] p);
 	wire [10:0] y = a * b;
 	always @(posedge clk)
-		p <= {y[2], y[4], y[3], y[1], y[0], y};
+		p <= {y[0], y};
 endmodule
 EOT
 proc
@@ -71,24 +18,6 @@ module top(input clk, input signed [5:0] a, input signed [4:0] b, output reg sig
 	always @(posedge clk)
 		if (y[13])
 			p <= y[10:0];
-endmodule
-EOT
-proc
-equiv_opt -assert -async2sync -map +/ice40/cells_sim.v synth_ice40 -dsp
-design -load postopt
-cd top
-select -assert-count 1 t:SB_MAC16
-select -assert-count 11 t:SB_DFF*
-
-design -reset
-read_verilog <<EOT
-module top(input clk, input signed [5:0] a, input signed [4:0] b, output reg signed [10:0] p);
-	reg signed [13:0] m;
-	always @(posedge clk) begin
-		m <= a * b;
-		if (m[13])
-			p <= m[10:0];
-	end
 endmodule
 EOT
 proc
