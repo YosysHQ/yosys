@@ -110,8 +110,8 @@ class PrettyJson:
         self.end_array()
 
 
-addr_re = re.compile(r'\\\[[0-9]+\]$')
-public_name_re = re.compile(r"\\([a-zA-Z_][a-zA-Z0-9_]*(\[[0-9]+\])?|\[[0-9]+\])$")
+addr_re = re.compile(r'\\\[-?[0-9]+\]$')
+public_name_re = re.compile(r"\\([a-zA-Z_][a-zA-Z0-9_]*(\[[0-9]+\])?|\[-?[0-9]+\])$")
 
 def pretty_name(id):
     if public_name_re.match(id):
