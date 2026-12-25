@@ -262,7 +262,7 @@ struct SynthIntelALMPass : public ScriptPass {
 		if (check_label("map_ffs")) {
 			run("check -latchonly -assert");
 			run("techmap");
-			run("dfflegalize -cell $_DFFE_PN0P_ 0 -cell $_SDFFCE_PP0P_ 0");
+			run("dfflegalize -cell $_DFFE_PN0P_ 0 -cell $_SDFFCE_PP0P_ 0 -minsrst 8");
 			run("techmap -map +/intel_alm/common/dff_map.v");
 			run("opt -full -undriven -mux_undef");
 			run("clean -purge");
