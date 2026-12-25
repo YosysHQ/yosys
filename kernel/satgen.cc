@@ -432,7 +432,15 @@ bool SatGen::importCell(RTLIL::Cell *cell, int timestep)
 			std::vector<int> part_of_b(b.begin()+i*a.size(), b.begin()+(i+1)*a.size());
 			tmp = ez->vec_ite(s.at(i), part_of_b, tmp);
 		}
-		ez->assume(ez->vec_eq(tmp, yy));
+		int y_eq = ez->vec_eq(tmp, yy);
+		if (free_undef) {
+			int found_active = ez->CONST_FALSE;
+			for (int bit : s) {
+				y_eq = ez->OR(y_eq, ez->AND(bit, found_active));
+				found_active = ez->OR(found_active, bit);
+			}
+		}
+		ez->assume(y_eq);
 
 		if (model_undef)
 		{

@@ -796,6 +796,8 @@ struct ShareWorker
 		for (int i = 0; i < GetSize(p_first_bits); i++) {
 			RTLIL::SigBit b = p_first_bits[i];
 			RTLIL::State v = p.second[i];
+			if (b == State::Sx || b == State::Sz)
+				continue;
 			if (p_bits.count(b) && p_bits.at(b) != v)
 				return false;
 			p_bits[b] = v;
@@ -1397,6 +1399,7 @@ struct ShareWorker
 				optimize_activation_patterns(filtered_other_cell_activation_patterns);
 
 				QuickConeSat qcsat(modwalker);
+				qcsat.satgen.free_undef = true;
 				if (config.opt_fast) {
 					qcsat.max_cell_outs = 3;
 					qcsat.max_cell_count = 100;
