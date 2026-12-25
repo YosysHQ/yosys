@@ -1,7 +1,7 @@
 #ifndef ICE40_DSP_H
 #define ICE40_DSP_H
 
-#include "kernel/matcher.h"
+#include "techlibs/common/dsp_ff.h"
 
 YOSYS_NAMESPACE_BEGIN
 
@@ -494,12 +494,7 @@ struct Ice40Dsp : MatchPattern<Ice40Dsp, Ice40DspMatch>
 				continue;
 			if (!(port(ff, ID::D).extract(offset, GetSize(m.argD)) == m.argD))
 				continue;
-			SigSpec other = port(ff, ID::D);
-			other.remove(offset, GetSize(m.argD));
-			for (auto &conn : ff->connections())
-				if (conn.first != ID::D)
-					other.append(port(ff, conn.first));
-			if (!other.extract(m.argD).empty())
+			if (dsp_ff_reads_elsewhere(*this, ff, offset, m.argD))
 				continue;
 			Match n = m;
 			n.ff = ff;

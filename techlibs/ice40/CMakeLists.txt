@@ -12,6 +12,7 @@ yosys_pass(ice40_opt
 yosys_pass(ice40_dsp
 	ice40_dsp.cc
 	ice40_dsp.h
+	../common/dsp_ff.h
 )
 yosys_pass(ice40_wrapcarry
 	ice40_wrapcarry.cc
