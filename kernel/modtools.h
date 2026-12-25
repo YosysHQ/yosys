@@ -23,7 +23,6 @@
 #include "kernel/yosys.h"
 #include "kernel/sigtools.h"
 #include "kernel/celltypes.h"
-#include "kernel/newcelltypes.h"
 
 YOSYS_NAMESPACE_BEGIN
 
@@ -355,7 +354,6 @@ struct ModWalker
 		}
 	};
 
-	RTLIL::Design *design;
 	RTLIL::Module *module;
 
 	SigMap sigmap;
@@ -412,7 +410,7 @@ struct ModWalker
 		}
 	}
 
-	ModWalker(RTLIL::Design *design, RTLIL::Module *module = nullptr) : design(design), module(NULL)
+	explicit ModWalker(RTLIL::Module *module = nullptr) : module(nullptr)
 	{
 		if (module)
 			setup(module);

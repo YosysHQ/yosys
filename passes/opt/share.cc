@@ -1277,7 +1277,7 @@ struct ShareWorker
 	}
 
 	ShareWorker(ShareWorkerConfig config, RTLIL::Design* design) :
-			config(config), design(design), modwalker(design)
+			config(config), design(design)
 	{
 		generic_ops = StaticCellTypes::Categories::join(generic_ops, config.generic_uni_ops);
 		generic_ops = StaticCellTypes::Categories::join(generic_ops, config.generic_bin_ops);
