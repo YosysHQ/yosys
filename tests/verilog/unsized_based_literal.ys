@@ -1,0 +1,29 @@
+design -reset
+read_verilog -formal -sv <<EOT
+module top(input logic [3:0] a);
+	// IEEE 1800-2017 5.7.1: an unsized based literal is unsigned and at least
+	// 32 bits wide, so a wider context zero-extends it
+	localparam logic [63:0] P1 = 'hF0000000;
+	localparam logic [63:0] P2 = 'h1;
+	wire [32:0] w1 = a + 'hF0000000;
+	wire [7:0] w2 = 4'('hFF);
+	wire [7:0] w3 = 6'('hFFF);
+	// only an x or z in its leftmost bit extends to the width of the context
+	localparam logic [63:0] P3 = 'hx;
+	localparam logic [63:0] P4 = 'hz;
+
+	// reference values from icarus verilog
+	always @* begin
+		assert(P1 === 64'h0000_0000_F000_0000);
+		assert(P2 === 64'h1);
+		assert(w1 == {29'h0, a} + 33'h0_F000_0000);
+		assert(w2 === 8'h0F);
+		assert(w3 === 8'h3F);
+		assert(P3 === {64{1'bx}});
+		assert(P4 === {64{1'bz}});
+	end
+endmodule
+EOT
+prep -top top
+chformal -lower
+sat -verify -enable_undef -set-def-inputs -prove-asserts -show-all
