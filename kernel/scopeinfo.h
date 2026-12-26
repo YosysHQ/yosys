@@ -25,7 +25,6 @@
 
 #include "kernel/attributes/import_export.h"
 #include "kernel/yosys.h"
-#include "kernel/celltypes.h"
 
 YOSYS_NAMESPACE_BEGIN
 

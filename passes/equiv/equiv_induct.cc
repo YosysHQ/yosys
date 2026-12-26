@@ -18,6 +18,7 @@
  */
 
 #include "kernel/yosys.h"
+#include "kernel/celltypes.h"
 #include "passes/equiv/equiv.h"
 
 USING_YOSYS_NAMESPACE

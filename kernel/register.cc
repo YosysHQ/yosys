@@ -23,6 +23,7 @@
 #include "kernel/gzip.h"
 #include "kernel/log_help.h"
 #include "kernel/newcelltypes.h"
+#include "libs/ezsat/ezminisat.h"
 
 #include <string.h>
 #include <stdlib.h>

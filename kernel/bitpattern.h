@@ -20,7 +20,6 @@
 #ifndef BITPATTERN_H
 #define BITPATTERN_H
 
-#include "kernel/log.h"
 #include "kernel/rtlil.h"
 
 YOSYS_NAMESPACE_BEGIN

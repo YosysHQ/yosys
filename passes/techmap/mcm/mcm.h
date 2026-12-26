@@ -22,12 +22,10 @@
 
 #include "kernel/yosys.h"
 #include <cstdint>
-#include <cstdlib>
 #include <map>
 #include <optional>
 #include <set>
 #include <variant>
-#include <vector>
 #include <bit>
 
 #include "libs/bigint/BigUnsigned.hh"

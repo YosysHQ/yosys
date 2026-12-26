@@ -3,7 +3,6 @@
 
 #include "kernel/yosys_common.h"
 
-#include <bit>
 #include <deque>
 #include <vector>
 

@@ -26,9 +26,7 @@
 #include "kernel/srcpool.h"
 
 #include <concepts>
-#include <deque>
 #include <string_view>
-#include <unordered_map>
 
 YOSYS_NAMESPACE_BEGIN
 

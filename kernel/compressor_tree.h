@@ -20,7 +20,6 @@
 #ifndef COMPRESSOR_TREE_H
 #define COMPRESSOR_TREE_H
 
-#include "kernel/sigtools.h"
 #include "kernel/yosys.h"
 
 YOSYS_NAMESPACE_BEGIN

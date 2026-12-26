@@ -4,6 +4,7 @@
 #include "kernel/hashcons.h"
 
 #include <algorithm>
+#include <bit>
 
 YOSYS_NAMESPACE_BEGIN
 

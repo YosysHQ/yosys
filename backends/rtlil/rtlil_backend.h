@@ -27,7 +27,6 @@
 
 #include "kernel/yosys.h"
 #include "kernel/attributes/target.h"
-#include <stdio.h>
 
 YOSYS_NAMESPACE_BEGIN
 
