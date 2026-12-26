@@ -1,0 +1,28 @@
+[project]
+name = "yosys-hypothesis"
+version = "0.0.0"
+requires-python = ">=3.14"
+dependencies = [
+    "atheris>=3.1.0",
+    "hypothesis>=6.170.14",
+]
+
+[dependency-groups]
+dev = [
+    "pyrefly>=1.4.1",
+    "pytest>=9.2.0",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+target-version = "py314"
+line-length = 120
+
+[tool.ruff.lint]
+extend-select = ["I"]
+
+[tool.pyrefly]
+python-interpreter-path = "../.venv/bin/python"
+search-path = [".", "../build-hypothesis/python"]
