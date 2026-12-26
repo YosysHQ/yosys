@@ -46,7 +46,9 @@
 
 
 %code requires {
+	#include <stack>
 	#include "kernel/yosys_common.h"
+	#include "frontends/ast/ast.h"
 	#include "frontends/verilog/verilog_error.h"
 	#include "frontends/verilog/verilog_location.h"
 	YOSYS_NAMESPACE_BEGIN

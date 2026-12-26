@@ -4,16 +4,12 @@
 #include "kernel/hashcons.h"
 #include "kernel/yosys_common.h"
 
-#include <algorithm>
 #include <bit>
 #include <cstdint>
 #include <cstring>
-#include <deque>
 #include <limits>
-#include <span>
 #include <string>
 #include <string_view>
-#include <unordered_set>
 #include <variant>
 #include <vector>
 

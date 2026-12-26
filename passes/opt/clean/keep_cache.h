@@ -18,9 +18,8 @@
  */
 
 #include "kernel/rtlil.h"
-#include "kernel/sigtools.h"
+#include "kernel/newcelltypes.h"
 #include "kernel/threading.h"
-#include "kernel/celltypes.h"
 #include "kernel/yosys_common.h"
 
 #ifndef OPT_CLEAN_KEEP_CACHE_H

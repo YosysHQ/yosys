@@ -19,6 +19,7 @@
 
 #include "kernel/satgen.h"
 #include "kernel/ff.h"
+#include "kernel/macc.h"
 #include "kernel/yosys_common.h"
 
 USING_YOSYS_NAMESPACE

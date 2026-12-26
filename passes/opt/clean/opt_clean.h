@@ -18,6 +18,7 @@
  */
 
 #include "kernel/rtlil.h"
+#include "kernel/sigtools.h"
 #include "kernel/threading.h"
 #include "passes/opt/clean/keep_cache.h"
 
