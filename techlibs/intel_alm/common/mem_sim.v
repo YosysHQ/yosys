@@ -105,11 +105,11 @@ endspecify
 `endif
 
 always @(posedge CLK1) begin
-    if (!A1EN)
-        mem[(A1ADDR + 1) * CFG_DBITS - 1 : A1ADDR * CFG_DBITS] <= A1DATA;
+    if ((CFG_DBITS == 40 && A1EN) || (CFG_DBITS != 40 && !A1EN))
+        mem[A1ADDR * CFG_DBITS +: CFG_DBITS] <= A1DATA;
 
     if (B1EN)
-        B1DATA <= mem[(B1ADDR + 1) * CFG_DBITS - 1 : B1ADDR * CFG_DBITS];
+        B1DATA <= mem[B1ADDR * CFG_DBITS +: CFG_DBITS];
 end
 
 endmodule
