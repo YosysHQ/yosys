@@ -378,23 +378,30 @@ struct NexusPreadd18 : MatchPattern<NexusPreadd18, NexusPreadd18Match>
 			return;
 		}
 
+		IdString other = actual_mul_AB == ID::A ? ID::B : ID::A;
+		SigSpec factor = port(m.mul, other);
+		if (!factor.extract(preadd_out).empty())
+			return;
+		SigSpec lhs = port(m.preadd, ID::A);
+		SigSpec rhs = port(m.preadd, ID::B);
+		if (m.preadd->type != ID($add) || param(m.mul, ID::A_SIGNED).as_bool() || param(m.mul, ID::B_SIGNED).as_bool() ||
+				param(m.preadd, ID::A_SIGNED).as_bool() || param(m.preadd, ID::B_SIGNED).as_bool())
+			return;
+		if (GetSize(factor) > 18 || GetSize(lhs) > 18 || GetSize(rhs) > 18 || GetSize(port(m.mul, ID::Y)) > 36)
+			return;
+		int sum_width = std::max(GetSize(lhs), GetSize(rhs)) + 1;
+		if (GetSize(port(m.mul, ID::Y)) > std::min(18, GetSize(preadd_out)) && sum_width > std::min(18, GetSize(preadd_out)))
+			return;
+		if (!port(m.mul, actual_mul_AB).extract_end(GetSize(preadd_out)).is_fully_zero())
+			return;
+
 		Cell *mac = module->addCell(NEW_ID, "$__NX_PREADD18X18");
-
-		IdString mul_other = (actual_mul_AB == ID::A) ? ID::B : ID::A;
-		IdString sgn_AC = (mul_other == ID::A) ? ID::B_SIGNED : ID::A_SIGNED;
-		IdString sgn_B = (mul_other == ID::A) ? ID::A_SIGNED : ID::B_SIGNED;
-
-		SigSpec sig_A = port(m.preadd, ID::A);
-		SigSpec sig_C = port(m.preadd, ID::B);
-		SigSpec sig_B = port(m.mul, mul_other);
-
-		sig_A.extend_u0(18, false);
-		sig_C.extend_u0(18, false);
-		sig_B.extend_u0(18, false);
-
-		mac->setPort(ID::A, sig_A.extract(0, 18));
-		mac->setPort(ID::C, sig_C.extract(0, 18));
-		mac->setPort(ID::B, sig_B.extract(0, 18));
+		factor.extend_u0(18, false);
+		lhs.extend_u0(18, false);
+		rhs.extend_u0(18, false);
+		mac->setPort(ID::A, factor);
+		mac->setPort(ID::B, lhs);
+		mac->setPort(ID::C, rhs);
 
 		if (m.pipe_ff) {
 			mac->setPort(ID::Y, port(m.pipe_ff, ID::Q));
@@ -406,9 +413,9 @@ struct NexusPreadd18 : MatchPattern<NexusPreadd18, NexusPreadd18Match>
 			mac->setParam(ID::PIPELINED, State::S0);
 		}
 
-		mac->setParam(ID::A_SIGNED, m.mul->getParam(sgn_AC));
-		mac->setParam(ID::B_SIGNED, m.mul->getParam(sgn_B));
-		mac->setParam(ID::C_SIGNED, m.mul->getParam(sgn_AC));
+		mac->setParam(ID::A_SIGNED, State::S0);
+		mac->setParam(ID::B_SIGNED, State::S0);
+		mac->setParam(ID::C_SIGNED, State::S0);
 
 		if (m.pipe_ff) autoremove(m.pipe_ff);
 		autoremove(m.mul);
