@@ -18,6 +18,7 @@ struct XilinxSrlFixed : MatchPattern<XilinxSrlFixed, XilinxSrlFixedMatch>
 	vector<Cell*> chain = {};
 	vector<Cell*> longest_chain = {};
 	pool<Cell*> non_first_cells = {};
+	dict<SigSpec, vector<vector<Cell*>>> reset_groups = {};
 	int minlen = {};
 
 	vector<Cell*> first_cells = {};
@@ -29,8 +30,7 @@ struct XilinxSrlFixed : MatchPattern<XilinxSrlFixed, XilinxSrlFixedMatch>
 			if (cell->type.in(ID($_DFF_N_), ID($_DFF_P_), ID($_DFFE_NN_), ID($_DFFE_NP_), ID($_DFFE_PN_), ID($_DFFE_PP_), ID::FDRE, ID::FDRE_1) &&
 					!cell->has_keep_attr() &&
 					(!cell->type.in(ID::FDRE) || !param(cell, ID::IS_R_INVERTED).as_bool()) &&
-					(!cell->type.in(ID::FDRE) || !param(cell, ID::IS_D_INVERTED).as_bool()) &&
-					(!cell->type.in(ID::FDRE, ID::FDRE_1) || port(cell, ID::R, State::S0).is_fully_zero()))
+					(!cell->type.in(ID::FDRE) || !param(cell, ID::IS_D_INVERTED).as_bool()))
 				first_cells.push_back(cell);
 			if (cell->type.in(ID($_DFF_N_), ID($_DFF_P_), ID($_DFFE_NN_), ID($_DFFE_NP_), ID($_DFFE_PN_), ID($_DFFE_PP_), ID::FDRE, ID::FDRE_1) &&
 					!cell->has_keep_attr() &&
@@ -67,7 +67,7 @@ struct XilinxSrlFixed : MatchPattern<XilinxSrlFixed, XilinxSrlFixedMatch>
 		return port(next, m.clk_port) == port(m.first, m.clk_port) &&
 				(m.en_port == IdString::Null || port(next, m.en_port) == port(m.first, m.en_port)) &&
 				(!m.first->type.in(ID::FDRE) || same_inversion(next, m.first)) &&
-				(!m.first->type.in(ID::FDRE, ID::FDRE_1) || port(next, ID::R, State::S0).is_fully_zero());
+				(!m.first->type.in(ID::FDRE, ID::FDRE_1) || port(next, ID::R, State::S0) == port(m.first, ID::R, State::S0));
 	}
 
 	void start(const Match &m)
@@ -189,8 +189,9 @@ struct XilinxSrlFixed : MatchPattern<XilinxSrlFixed, XilinxSrlFixedMatch>
 			cell->setPort(ID::D, module->addWire(NEW_ID));
 			cell->setPort(ID::Q, chain.back()->getPort(ID::D));
 			if (cell->type == ID::FDRE) {
-				if (rng(2) == 0)
-					cell->setPort(ID::R, port(chain.back(), ID::R, State::S0));
+				SigSpec R = port(chain.back(), ID::R, State::S0);
+				if (!R.is_fully_zero() || rng(2) == 0)
+					cell->setPort(ID::R, R);
 				cell->setPort(ID::CE, chain.back()->getPort(ID::CE));
 			}
 			else if (cell->type.begins_with("$_DFFE_"))
