@@ -1,0 +1,35 @@
+# Regression test: `stat` must account for the area of blackbox cells whose
+# area comes from the module's `area` attribute (rather than from a `-liberty`
+# file passed to `stat` itself).
+
+read_rtlil << EOT
+attribute \blackbox 1
+attribute \area "1.500000"
+module \blackbox_cell
+  wire input 1 \A
+  wire output 2 \Y
+end
+
+module \top
+  wire input 1 \A
+  wire output 2 \Y
+  cell \blackbox_cell \inst
+    connect \A \A
+    connect \Y \Y
+  end
+end
+EOT
+
+# Regular stat: the blackbox cell must be counted as a cell with area 1.5,
+# not as a submodule with 0 cells/0 area.
+logger -expect log "Chip area for module '\\top': 1.500000" 1
+logger -expect log "1\.5.*blackbox_cell" 1
+logger -expect-no-warnings
+stat
+
+# Hierarchical stat: same expectations — the blackbox cell contributes its
+# area to the hierarchical total without being reclassified as a submodule.
+logger -expect log "Chip area for module '\\top': 1.500000" 1
+logger -expect log "1\.5.*blackbox_cell" 1
+logger -expect-no-warnings
+stat -hierarchy
