@@ -131,7 +131,7 @@ struct SimShared
 	SimulationMode sim_mode = SimulationMode::sim;
 	bool cycles_set = false;
 	std::vector<std::unique_ptr<OutputWriter>> outputfiles;
-	std::vector<std::pair<int,std::map<int,Const>>> output_data;
+	std::vector<std::pair<uint64_t,std::map<int,Const>>> output_data;
 	bool ignore_x = false;
 	bool date = false;
 	bool multiclock = false;
@@ -1385,7 +1385,7 @@ struct SimWorker : SimShared
 		top->register_signals(top->shared->next_output_id);
 	}
 
-	void register_output_step(int t)
+	void register_output_step(uint64_t t)
 	{
 		std::map<int,Const> data;
 		top->register_output_step_values(&data);
@@ -1489,7 +1489,7 @@ struct SimWorker : SimShared
 		}
 	}
 
-	void run(Module *topmod, int cycle_width, int numcycles)
+	void run(Module *topmod, uint64_t cycle_width, int numcycles)
 	{
 		log_assert(top == nullptr);
 		top = new SimInstance(this, scope, topmod);
@@ -1518,7 +1518,7 @@ struct SimWorker : SimShared
 		{
 			if (debug) {
 				log("\n");
-				log("===== %d =====\n", int(cycle_width*cycle + cycle_width/2));
+				log("===== %llu =====\n", (unsigned long long)(cycle_width*cycle + cycle_width/2));
 			}
 			else if (verbose)
 				log("Simulating cycle %d.\n", (cycle*2)+1);
@@ -1533,7 +1533,7 @@ struct SimWorker : SimShared
 
 			if (debug) {
 				log("\n");
-				log("===== %d =====\n", int(cycle_width*cycle + cycle_width));
+				log("===== %llu =====\n", (unsigned long long)(cycle_width*cycle + cycle_width));
 			}
 			else if (verbose)
 				log("Simulating cycle %d.\n", (cycle*2)+2);
@@ -1696,7 +1696,7 @@ struct SimWorker : SimShared
 		return atoi(name.substr(pos+1).c_str());
 	}
 
-	void run_cosim_aiger_witness(Module *topmod, int cycle_width)
+	void run_cosim_aiger_witness(Module *topmod, uint64_t cycle_width)
 	{
 		log_assert(top == nullptr);
 		if (!multiclock && (clock.size()+clockn.size())==0)
@@ -1844,7 +1844,7 @@ struct SimWorker : SimShared
 		return name.substr(0, pos);
 	}
 
-	void run_cosim_btor2_witness(Module *topmod, int cycle_width)
+	void run_cosim_btor2_witness(Module *topmod, uint64_t cycle_width)
 	{
 		log_assert(top == nullptr);
 		if (!multiclock && (clock.size()+clockn.size())==0)
@@ -2100,7 +2100,7 @@ struct SimWorker : SimShared
 		}
 	}
 
-	void run_cosim_yw_witness(Module *topmod, int cycle_width, int append)
+	void run_cosim_yw_witness(Module *topmod, uint64_t cycle_width, int append)
 	{
 		if (!clock.empty())
 			log_cmd_error("The -clock option is not required nor supported when reading a Yosys witness file.\n");
@@ -2472,7 +2472,7 @@ struct VCDWriter : public OutputWriter
 
 		for(auto& d : worker->output_data)
 		{
-			vcdfile << stringf("#%d\n", d.first);
+			vcdfile << stringf("#%llu\n", (unsigned long long)d.first);
 			for (auto &data : d.second)
 			{
 				if (!use_signal.at(data.first)) continue;
