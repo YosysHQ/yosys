@@ -95,7 +95,12 @@ endspecify
 `endif // TIMING
 `endif
 
-assign Q = LUT >> {F, E, D, C, B, A};
+wire [31:0] s5 = F ?      LUT[63:32]  :    LUT[31:0];
+wire [15:0] s4 = E ?       s5[31:16]  :      s5[15:0];
+wire [7:0]  s3 = D ?       s4[15:8]   :      s4[7:0];
+wire [3:0]  s2 = C ?       s3[ 7:4]   :      s3[3:0];
+wire [1:0]  s1 = B ?       s2[ 3:2]   :      s2[1:0];
+assign Q =       A ?          s1[1]    :       s1[0];
 
 endmodule
 
@@ -117,7 +122,11 @@ endspecify
 `endif // TIMING
 `endif
 
-assign Q = LUT >> {E, D, C, B, A};
+wire [15:0] s4 = E ?      LUT[31:16]  :    LUT[15:0];
+wire [7:0]  s3 = D ?       s4[15:8]   :      s4[7:0];
+wire [3:0]  s2 = C ?       s3[ 7:4]   :      s3[3:0];
+wire [1:0]  s1 = B ?       s2[ 3:2]   :      s2[1:0];
+assign Q =       A ?          s1[1]    :       s1[0];
 
 endmodule
 
@@ -138,7 +147,10 @@ endspecify
 `endif // TIMING
 `endif
 
-assign Q = LUT >> {D, C, B, A};
+wire [7:0] s3 = D ?      LUT[15:8]  :      LUT[7:0];
+wire [3:0] s2 = C ?       s3[ 7:4]  :       s3[3:0];
+wire [1:0] s1 = B ?       s2[ 3:2]  :       s2[1:0];
+assign Q =      A ?          s1[1]  :         s1[0];
 
 endmodule
 
@@ -158,7 +170,9 @@ endspecify
 `endif // TIMING
 `endif
 
-assign Q = LUT >> {C, B, A};
+wire [3:0] s2 = C ?      LUT[ 7:4]  :      LUT[3:0];
+wire [1:0] s1 = B ?       s2[ 3:2]  :       s2[1:0];
+assign Q =      A ?          s1[1]  :         s1[0];
 
 endmodule
 
@@ -177,7 +191,8 @@ endspecify
 `endif // TIMING
 `endif
 
-assign Q = LUT >> {B, A};
+wire [1:0] s1 = B ?      LUT[ 3:2]  :      LUT[1:0];
+assign Q =      A ?          s1[1]  :         s1[0];
 
 endmodule
 
@@ -225,8 +240,15 @@ endspecify
 
 wire q0, q1;
 
-assign q0 = LUT0 >> {D0, C, B, A};
-assign q1 = LUT1 >> {D1, C, B, A};
+wire [7:0] s30 = D0 ?     LUT0[15:8]  :     LUT0[7:0];
+wire [3:0] s20 = C  ?      s30[ 7:4]  :      s30[3:0];
+wire [1:0] s10 = B  ?      s20[ 3:2]  :      s20[1:0];
+assign q0 =      A  ?         s10[1]  :        s10[0];
+
+wire [7:0] s31 = D1 ?     LUT1[15:8]  :     LUT1[7:0];
+wire [3:0] s21 = C  ?      s31[ 7:4]  :      s31[3:0];
+wire [1:0] s11 = B  ?      s21[ 3:2]  :      s21[1:0];
+assign q1 =      A  ?         s11[1]  :        s11[0];
 
 assign {CO, SO} = q0 + !q1 + CI;
 
