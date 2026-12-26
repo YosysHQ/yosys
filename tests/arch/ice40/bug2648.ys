@@ -1,0 +1,56 @@
+# truncated product into a wider $add
+read_verilog <<EOT
+module top(input [7:0] a, b, input [11:0] c, output [13:0] o);
+wire [11:0] p = a * b;
+assign o = p + c;
+endmodule
+EOT
+equiv_opt -assert -async2sync -map +/ice40/cells_sim.v synth_ice40 -dsp
+design -load postopt
+select -assert-count 1 t:SB_MAC16
+
+# signed product into an unsigned $add
+design -reset
+read_verilog <<EOT
+module top(input signed [5:0] a, b, input [3:0] c, output [13:0] o);
+wire signed [11:0] p = a * b;
+assign o = p + c;
+endmodule
+EOT
+equiv_opt -assert -async2sync -map +/ice40/cells_sim.v synth_ice40 -dsp
+design -load postopt
+select -assert-count 1 t:SB_MAC16
+
+# signed 33-bit sum that overflows 32 bits
+design -reset
+read_verilog <<EOT
+module top(input signed [5:0] a, b, input signed [31:0] c, output signed [32:0] o);
+assign o = a * b + c;
+endmodule
+EOT
+equiv_opt -assert -async2sync -map +/ice40/cells_sim.v synth_ice40 -dsp
+design -load postopt
+select -assert-count 1 t:SB_MAC16
+
+# registered 33-bit sum
+design -reset
+read_verilog <<EOT
+module top(input clk, input [5:0] a, b, input [31:0] c, output reg [32:0] o);
+always @(posedge clk) o <= a * b + c;
+endmodule
+EOT
+proc
+equiv_opt -assert -async2sync -map +/ice40/cells_sim.v synth_ice40 -dsp
+design -load postopt
+select -assert-count 1 t:SB_MAC16
+
+# 33-bit C input
+design -reset
+read_verilog <<EOT
+module top(input [5:0] a, b, input [32:0] c, output [32:0] o);
+assign o = a * b + c;
+endmodule
+EOT
+equiv_opt -assert -async2sync -map +/ice40/cells_sim.v synth_ice40 -dsp
+design -load postopt
+select -assert-count 1 t:SB_MAC16

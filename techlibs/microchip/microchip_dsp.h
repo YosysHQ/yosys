@@ -291,8 +291,7 @@ struct MicrochipDspPack : MatchPattern<MicrochipDspPack, MicrochipDspPackMatch>
 				continue;
 			if (!(port(postAdd, AB).extract(0, GetSize(m.sigP)) == m.sigP))
 				continue;
-			// Check that remainder of AB is a sign- or zero-extension
-			if (!(port(postAdd, AB).extract_end(GetSize(m.sigP)) == SigSpec(m.sigP[GetSize(m.sigP)-1], GetSize(port(postAdd, AB))-GetSize(m.sigP)) || port(postAdd, AB).extract_end(GetSize(m.sigP)) == SigSpec(State::S0, GetSize(port(postAdd, AB))-GetSize(m.sigP))))
+			if (!dsp_postadd_has_product(*this, m.dsp, postAdd, AB, m.sigP))
 				continue;
 			Match n = m;
 			n.postAdd = postAdd;
