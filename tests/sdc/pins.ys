@@ -1,0 +1,17 @@
+read_verilog <<EOT
+(* blackbox *)
+module my_buf(input A, output Y);
+endmodule
+
+module sub(input A, output Y);
+my_buf u2(.A(A), .Y(Y));
+endmodule
+
+module top(input a, output y);
+sub s1(.A(a), .Y(y));
+endmodule
+EOT
+
+hierarchy -top top
+sdc -keep_hierarchy pins.sdc
+select -assert-mod-count 2 A:keep_hierarchy

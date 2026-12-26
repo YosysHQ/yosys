@@ -149,7 +149,7 @@ struct SdcObjects {
 			design_cells.push_back(std::make_pair(path, cell));
 			for (auto& pin : cell->connections()) {
 				IdString pin_name = pin.first;
-				std::string pin_name_sdc = path + "/" + design->twines().str(pin.first);
+				std::string pin_name_sdc = path + "/" + design->twines().unescaped_str(pin.first);
 				design_pins.push_back(std::make_pair(pin_name_sdc, std::make_pair(cell, pin_name)));
 			}
 			if (auto sub_mod = mod->design->module(cell->type)) {
@@ -169,7 +169,7 @@ struct SdcObjects {
 				// This should not be possible. See https://github.com/YosysHQ/yosys/pull/5594#issue-3791198573
 				log_error("Port %s doesn't exist\n", PooledName(design, port).unescape());
 			}
-			design_ports.push_back(std::make_pair(design->twines().str(port), wire));
+			design_ports.push_back(std::make_pair(design->twines().unescaped_str(port), wire));
 		}
 		std::list<std::string> hierarchy{};
 		sniff_module(hierarchy, top);
@@ -535,18 +535,30 @@ std::vector<std::tuple<std::string, T, BitSelection>>
 find_matching(U objects, const MatchConfig& config, const std::vector<std::string> &patterns, const char* obj_type)
 {
 	std::vector<std::tuple<std::string, T, BitSelection>> resolved;
-	for (auto pat : patterns) {
-		bool found = false;
-		for (auto [name, obj] : objects) {
-			auto [does_match, matching_bits] = matches(name, pat, config);
-			if (does_match) {
-				found = true;
-				resolved.push_back(std::make_tuple(name, obj, matching_bits));
-				// TODO add a continue statement, conditional on config
+	for (auto pat_list : patterns) {
+		YS_Tcl_Size count;
+		const char** names;
+		if (Tcl_SplitList(nullptr, pat_list.c_str(), &count, &names) != TCL_OK)
+			log_error("Couldn't split %s pattern list '%s' into names\n", obj_type, pat_list);
+		for (YS_Tcl_Size i = 0; i < count; i++) {
+			std::string pat = names[i];
+			bool found = false;
+			for (auto [name, obj] : objects) {
+				auto [does_match, matching_bits] = matches(name, pat, config);
+				if (name == pat) {
+					does_match = true;
+					matching_bits.set_all();
+				}
+				if (does_match) {
+					found = true;
+					resolved.push_back(std::make_tuple(name, obj, matching_bits));
+					// TODO add a continue statement, conditional on config
+				}
 			}
+			if (!found)
+				log_warning("No matches in design for %s %s\n", obj_type, pat);
 		}
-		if (!found)
-			log_warning("No matches in design for %s %s\n", obj_type, pat);
+		Tcl_Free((char*)names);
 	}
 	return resolved;
 }
@@ -641,6 +653,11 @@ static int sdc_get_pins_cmd(ClientData data, Tcl_Interp *interp, int objc, Tcl_O
 	std::vector<std::tuple<std::string, SdcObjects::CellPin, BitSelection>> resolved;
 	const auto& pins = objects->design_pins;
 	resolved = find_matching<SdcObjects::CellPin, decltype(pins)>(pins, config, opts.patterns, "pin");
+
+	for (auto [name, pin, matching_bits] : resolved) {
+		if (objects->collect_mode != SdcObjects::CollectMode::FullConstraint)
+			merge_or_init(std::make_pair(name, pin), objects->constrained_pins, matching_bits);
+	}
 
 	return getter_graph_node(TclCall{interp, objc, objv});
 }

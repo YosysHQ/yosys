@@ -1,0 +1,15 @@
+logger -werror "No matches in design"
+
+read_verilog <<EOT
+(* blackbox *)
+module my_buf(input A, output Y);
+endmodule
+
+module top(input a, input b, input \e[0] , output y);
+my_buf u1(.A(a), .Y(y));
+endmodule
+EOT
+
+hierarchy -top top
+sdc no_calls.sdc
+sdc names.sdc
