@@ -76,8 +76,8 @@ struct XilinxDspCascade : MatchPattern<XilinxDspCascade, XilinxDspCascadeMatch>
 			if (((cell->type.in(ID::DSP48A, ID::DSP48A1) && port(cell, ID::OPMODE, Const(0, 8)).extract(2,2) == Const::from_string("00")) || (cell->type.in(ID::DSP48E1) && port(cell, ID::OPMODE, Const(0, 7)).extract(4,3) == Const::from_string("000"))) &&
 					nusers(port(cell, ID::PCOUT, SigSpec())) <= 1)
 				first_cells.push_back(cell);
-			if ((!cell->type.in(ID::DSP48E1) || !param(cell, ID::CREG).as_bool()) &&
-					((cell->type.in(ID::DSP48A, ID::DSP48A1) && port(cell, ID::OPMODE, Const(0, 8)).extract(2,2) == Const::from_string("11")) || (cell->type.in(ID::DSP48E1) && port(cell, ID::OPMODE, Const(0, 7)).extract(4,3) == Const::from_string("011"))) &&
+			if (((cell->type.in(ID::DSP48A, ID::DSP48A1) && port(cell, ID::OPMODE, Const(0, 8)).extract(2,2) == Const::from_string("11")) || (cell->type.in(ID::DSP48E1) && port(cell, ID::OPMODE, Const(0, 7)).extract(4,3) == Const::from_string("011"))) &&
+					!param(cell, ID::CREG).as_bool() &&
 					nusers(port(cell, ID::C, SigSpec())) > 1 &&
 					nusers(port(cell, ID::PCIN, SigSpec())) == 0)
 				nextP_index.add(port(cell, ID::C)[0], cell);

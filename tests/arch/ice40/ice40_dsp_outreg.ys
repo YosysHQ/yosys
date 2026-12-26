@@ -1,0 +1,77 @@
+read_verilog <<EOT
+module top(input clk, input [5:0] a, input [4:0] b, output reg [11:0] p);
+	wire [10:0] y = a * b;
+	always @(posedge clk)
+		p <= {y[0], y};
+endmodule
+EOT
+proc
+equiv_opt -assert -async2sync -map +/ice40/cells_sim.v synth_ice40 -dsp
+design -load postopt
+cd top
+select -assert-count 1 t:SB_MAC16
+
+design -reset
+read_verilog <<EOT
+module top(input clk, input signed [5:0] a, input signed [4:0] b, output reg signed [10:0] p);
+	wire signed [13:0] y = a * b;
+	always @(posedge clk)
+		if (y[13])
+			p <= y[10:0];
+endmodule
+EOT
+proc
+equiv_opt -assert -async2sync -map +/ice40/cells_sim.v synth_ice40 -dsp
+design -load postopt
+cd top
+select -assert-count 1 t:SB_MAC16
+select -assert-count 11 t:SB_DFF*
+
+design -reset
+read_verilog <<EOT
+module top(input clk, input [5:0] a, input [4:0] b, output reg [10:0] p);
+	reg [10:0] m;
+	always @(posedge clk) begin
+		m <= a * b;
+		p <= m;
+	end
+endmodule
+EOT
+proc
+equiv_opt -assert -async2sync -map +/ice40/cells_sim.v synth_ice40 -dsp
+design -load postopt
+cd top
+select -assert-count 1 t:SB_MAC16
+select -assert-none t:SB_DFF*
+
+design -reset
+read_verilog <<EOT
+module top(input clk, input [5:0] a, input [4:0] b, output reg [14:0] p);
+	reg [10:0] m;
+	always @(posedge clk) begin
+		m <= a * b;
+		p <= {p[3:0], m};
+	end
+endmodule
+EOT
+proc
+equiv_opt -assert -async2sync -map +/ice40/cells_sim.v synth_ice40 -dsp
+design -load postopt
+cd top
+select -assert-count 1 t:SB_MAC16
+select -assert-count 4 t:SB_DFF*
+
+design -reset
+read_verilog <<EOT
+module top(input clk, input signed [5:0] a, input signed [4:0] b, output reg [21:0] p);
+	wire signed [10:0] y = a * b;
+	always @(posedge clk)
+		p <= {p[10:0], y};
+endmodule
+EOT
+proc
+equiv_opt -assert -async2sync -map +/ice40/cells_sim.v synth_ice40 -dsp
+design -load postopt
+cd top
+select -assert-count 1 t:SB_MAC16
+select -assert-count 11 t:SB_DFF*

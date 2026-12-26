@@ -1,0 +1,23 @@
+read_verilog <<EOT
+module top(input clk, input [4:0] a, input [3:0] b, output reg [9:0] p);
+	wire [8:0] y = a * b;
+	always @(posedge clk)
+		p <= {y[0], y};
+endmodule
+EOT
+synth_microchip -top top -family polarfire -noiopad -run :map_memory
+check -assert
+select -assert-count 1 t:MACC_PA
+
+design -reset
+read_verilog <<EOT
+module top(input clk, input signed [4:0] a, input signed [3:0] b, output reg signed [8:0] p);
+	wire signed [11:0] y = a * b;
+	always @(posedge clk)
+		if (y[11])
+			p <= y[8:0];
+endmodule
+EOT
+synth_microchip -top top -family polarfire -noiopad -run :map_memory
+check -assert
+select -assert-count 1 t:MACC_PA

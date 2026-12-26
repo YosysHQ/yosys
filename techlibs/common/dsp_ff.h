@@ -71,6 +71,16 @@ inline bool dsp_is_extension_of(const SigSpec &sig, const SigSpec &low)
 	return high == SigSpec(low[GetSize(low)-1], GetSize(high)) || high == SigSpec(State::S0, GetSize(high));
 }
 
+inline bool dsp_ff_reads_elsewhere(const MatchPatternBase &pm, Cell *ff, int offset, const SigSpec &sig)
+{
+	SigSpec other = pm.port(ff, ID::D);
+	other.remove(offset, GetSize(sig));
+	for (auto &conn : ff->connections())
+		if (conn.first != ID::D)
+			other.append(pm.port(ff, conn.first));
+	return !other.extract(sig).empty();
+}
+
 struct DspFf
 {
 	Cell *cell = nullptr;
@@ -188,6 +198,8 @@ struct DspFfIndex
 			if (GetSize(pm.port(ff, ID::D)) < offset + GetSize(argD))
 				continue;
 			if (pm.port(ff, ID::D).extract(offset, GetSize(argD)) != argD)
+				continue;
+			if (dsp_ff_reads_elsewhere(pm, ff, offset, argD))
 				continue;
 			if (clock != SigBit() && pm.port(ff, ID::CLK)[0] != clock)
 				continue;

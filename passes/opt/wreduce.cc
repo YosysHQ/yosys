@@ -429,6 +429,8 @@ struct WreduceWorker
 
 				SigBit padbit = is_signed ? sig[GetSize(sig)-1] : State::S0;
 				module->connect(extra_bits, SigSpec(padbit, GetSize(extra_bits)));
+				for (auto bit : extra_bits)
+					work_queue_bits.insert(bit);
 			}
 		}
 

@@ -86,6 +86,9 @@ void create_ice40_dsp(Ice40Dsp &pm, const Ice40Dsp::Match &st)
 	cell->setPort(ID::B, B);
 	cell->setPort(ID::C, CD.extract(16, 16));
 	cell->setPort(ID::D, CD.extract(0, 16));
+	pm.add_siguser(A, cell);
+	pm.add_siguser(B, cell);
+	pm.add_siguser(CD, cell);
 
 	cell->setParam(ID(A_REG), st.ffA ? State::S1 : State::S0);
 	cell->setParam(ID(B_REG), st.ffB ? State::S1 : State::S0);
