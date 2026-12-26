@@ -2,6 +2,8 @@
 #include "kernel/hashcons_impl.h"
 #include "kernel/log.h"
 
+#include <charconv>
+
 YOSYS_NAMESPACE_BEGIN
 
 template struct HashConsPool<SrcPool, SrcSet, SrcRef, Hasher::hash_t>;
@@ -61,19 +63,47 @@ Hasher::hash_t SrcSet::hash_members(std::span<const IdString> members) {
 }
 
 IdString SrcPool::file(std::string_view name) {
-	return twines.add(TwineSpec{TwineSpec::Root{std::string(name)}});
+	return twines.stamp(twines.intern(TwineNode::NO_PREFIX, name));
+}
+
+namespace {
+struct LocationSuffix {
+	char text[64];
+	char *end = text;
+
+	void append(char c) { *end++ = c; }
+	void append(int number) { end = std::to_chars(end, text + sizeof(text), number).ptr; }
+	std::string_view view() const { return {text, (size_t)(end - text)}; }
+};
 }
 
 IdString SrcPool::location(IdString file, int line) {
-	return twines.add(file, stringf(":%d", line));
+	LocationSuffix suffix;
+	suffix.append(':');
+	suffix.append(line);
+	return twines.add(file, suffix.view());
 }
 
 IdString SrcPool::location(IdString file, int line, int col) {
-	return twines.add(file, stringf(":%d.%d", line, col));
+	LocationSuffix suffix;
+	suffix.append(':');
+	suffix.append(line);
+	suffix.append('.');
+	suffix.append(col);
+	return twines.add(file, suffix.view());
 }
 
 IdString SrcPool::location(IdString file, int line1, int col1, int line2, int col2) {
-	return twines.add(file, stringf(":%d.%d-%d.%d", line1, col1, line2, col2));
+	LocationSuffix suffix;
+	suffix.append(':');
+	suffix.append(line1);
+	suffix.append('.');
+	suffix.append(col1);
+	suffix.append('-');
+	suffix.append(line2);
+	suffix.append('.');
+	suffix.append(col2);
+	return twines.add(file, suffix.view());
 }
 
 SrcRef SrcPool::add(IdString location) {
