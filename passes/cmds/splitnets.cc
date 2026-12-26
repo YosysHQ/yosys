@@ -28,7 +28,7 @@ PRIVATE_NAMESPACE_BEGIN
 
 struct SplitnetsWorker
 {
-	dict<RTLIL::Wire*, std::vector<RTLIL::SigBit>> splitmap; // SILIMATE: insertion order, not wire addresses
+	dict<RTLIL::Wire*, std::vector<RTLIL::SigBit>> splitmap;
 
 	void append_wire(RTLIL::Module *module, RTLIL::Wire *wire, int offset, int width, std::string format)
 	{
@@ -172,7 +172,7 @@ struct SplitnetsPass : public Pass {
 			{
 				CellTypes ct(design);
 
-				dict<RTLIL::Wire*, std::set<int>> split_wires_at; // SILIMATE: insertion order, not wire addresses
+				dict<RTLIL::Wire*, std::set<int>> split_wires_at;
 
 				for (auto c : module->cells())
 				for (auto &p : c->connections())
