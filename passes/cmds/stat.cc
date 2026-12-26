@@ -789,21 +789,12 @@ statdata_t hierarchy_builder(RTLIL::Design *design, const RTLIL::Module *top_mod
 					if (design->module(cell->type)->attributes.has(ID::area) &&
 					    design->module(cell->type)->attributes.at(ID::area).size() != 0) {
 						double blackbox_area = atof(design->module(cell->type)->attributes.at(ID::area).decode_string().c_str());
-						mod_data.num_submodules_by_type[cell->type]++;
-						mod_data.num_submodules++;
-						mod_data.submodules_area_by_type[cell->type] += blackbox_area;
-						mod_data.submodule_area += blackbox_area;
-						mod_data.area += blackbox_area;
 						mod_data.unknown_cell_area.erase(cell->type);
-						mod_data.num_cells -=
-						  (mod_data.num_cells_by_type.count(cell->type) != 0) ? mod_data.num_cells_by_type.at(cell->type) : 0;
-						mod_data.num_cells_by_type.erase(cell->type);
-						mod_data.local_num_cells -= (mod_data.local_num_cells_by_type.count(cell->type) != 0)
-									      ? mod_data.local_num_cells_by_type.at(cell->type)
-									      : 0;
-						mod_data.local_num_cells_by_type.erase(cell->type);
-						mod_data.local_area_cells_by_type.erase(cell->type);
-					}
+						mod_data.area += blackbox_area;
+						mod_data.local_area += blackbox_area;
+						mod_data.area_cells_by_type[cell->type.str()] += blackbox_area;
+						mod_data.local_area_cells_by_type[cell->type.str()] += blackbox_area;
+					}	
 				}
 			}
 		}
