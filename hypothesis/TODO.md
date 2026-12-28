@@ -9,7 +9,6 @@
 # Isolation
 
 - Forking while Yosys worker threads run is unsafe. Fork from a worker started before Yosys spawns threads
-- A hang in the child hangs the test. Add a timeout, e.g. `signal.alarm` in the child
 - Every `TestRaisedInChild` is raised from the same line, so Hypothesis sees distinct failures as one bug
 - Send the child's Yosys log back for the report, and try `bugpoint` to reduce crashes
 

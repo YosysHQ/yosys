@@ -4,8 +4,14 @@ import sys
 import traceback
 from collections.abc import Callable
 
+TIMEOUT_SECONDS = 10
+
 
 class YosysKilledBySignal(Exception):
+    pass
+
+
+class YosysTimedOut(Exception):
     pass
 
 
@@ -24,7 +30,7 @@ def exit_child(code: int) -> None:
     os._exit(code)
 
 
-# Runs test in a forked child, so a Yosys crash or log_error fails one example instead of killing pytest
+# Runs test in a forked child, so a Yosys crash, hang or log_error fails one example instead of killing pytest
 def run_isolated(test: Callable[[], None]) -> None:
     sys.stdout.flush()
     sys.stderr.flush()
@@ -32,6 +38,7 @@ def run_isolated(test: Callable[[], None]) -> None:
     pid = os.fork()
     if pid == 0:
         os.close(read_fd)
+        signal.alarm(TIMEOUT_SECONDS)
         try:
             test()
         except BaseException:  # noqa: BLE001 - the child must report anything, or it's lost
@@ -45,7 +52,10 @@ def run_isolated(test: Callable[[], None]) -> None:
     _, status = os.waitpid(pid, 0)
 
     if os.WIFSIGNALED(status):
-        raise YosysKilledBySignal(signal.Signals(os.WTERMSIG(status)).name)
+        killer = signal.Signals(os.WTERMSIG(status))
+        if killer == signal.SIGALRM:
+            raise YosysTimedOut(f"still running after {TIMEOUT_SECONDS} s")
+        raise YosysKilledBySignal(killer.name)
     if child_traceback:
         raise TestRaisedInChild(child_traceback)
     if os.WEXITSTATUS(status) != 0:
