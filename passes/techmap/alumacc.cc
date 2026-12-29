@@ -246,7 +246,8 @@ struct AlumaccWorker
 			max_positive += magnitude;
 			max_negative += magnitude;
 
-			// products don't reach the full magnitude on either side
+			// a product fits in size bits even when negated, so neither side reaches the full magnitude 
+			// (for example signed 4x4 is -56..64, counted as -127..127)
 			bool is_product = GetSize(port.in_b) > 0;
 			if (is_product || !port.do_subtract)
 				max_positive--;
