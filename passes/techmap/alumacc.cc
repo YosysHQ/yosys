@@ -21,6 +21,7 @@
 #include "kernel/attributes/transfer.h"
 #include "kernel/sigtools.h"
 #include "kernel/macc.h"
+#include "libs/bigint/BigUnsigned.hh"
 
 USING_YOSYS_NAMESPACE
 PRIVATE_NAMESPACE_BEGIN
@@ -229,38 +230,32 @@ struct AlumaccWorker
 
 	static bool macc_may_overflow(Macc &macc, int width, bool is_signed)
 	{
-		std::vector<int> port_sizes;
+		BigUnsigned max_positive = 0, max_negative = 0;
 
 		for (auto &port : macc.terms) {
 			if (port.is_signed != is_signed)
 				return true;
 			if (!port.is_signed && port.do_subtract)
 				return true;
-			if (GetSize(port.in_b))
-				port_sizes.push_back(GetSize(port.in_a) + GetSize(port.in_b));
-			else
-				port_sizes.push_back(GetSize(port.in_a));
+
+			int size = GetSize(port.in_a) + GetSize(port.in_b);
+			if (size == 0)
+				continue;
+
+			BigUnsigned magnitude = BigUnsigned(1) << (size - is_signed);
+			max_positive += magnitude;
+			max_negative += magnitude;
+
+			// products don't reach the full magnitude on either side
+			bool is_product = GetSize(port.in_b) > 0;
+			if (is_product || !port.do_subtract)
+				max_positive--;
+			if (is_product || port.do_subtract)
+				max_negative--;
 		}
 
-		std::sort(port_sizes.begin(), port_sizes.end());
-
-		int acc_sum = 0, acc_shift = 0;
-		for (int sz : port_sizes) {
-			while ((sz - acc_shift) > 20) {
-				if (acc_sum & 1)
-					acc_sum++;
-				acc_sum = acc_sum >> 1;
-				acc_shift++;
-			}
-			acc_sum += (1 << (sz - acc_shift)) - 1;
-		}
-
-		while (acc_sum) {
-			acc_sum = acc_sum >> 1;
-			acc_shift++;
-		}
-
-		return acc_shift > width;
+		BigUnsigned limit = BigUnsigned(1) << (width - is_signed);
+		return max_positive >= limit || (is_signed && max_negative > limit);
 	}
 
 	void merge_macc()
