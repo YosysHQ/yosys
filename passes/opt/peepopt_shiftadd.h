@@ -144,6 +144,9 @@ struct PeepoptShiftadd : MatchPattern<PeepoptShiftadd, PeepoptShiftaddMatch>
 			// shift must read B with the add/sub signedness
 			if (varport_signed != (param(m.shift, ID::B_SIGNED).as_bool() && !m.msb_zeros))
 				continue;
+			// offset must fit int and WIDTH_LIMIT
+			if (port(add, constport).as_const().get_min_size(constport_signed) + m.log2scale > 30)
+				continue;
 			Match n = m;
 			n.add = add;
 			// state-variables are assigned at the end only:
