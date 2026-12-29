@@ -143,23 +143,26 @@ module top(
   input  wire signed [3:0] b,
   input  wire signed [3:0] c,
   input  wire signed [3:0] d,
+  input  wire signed [3:0] e,
   output wire signed [10:0] larger_operand,
   output wire signed [10:0] smaller_operand,
   output wire signed [10:0] both_operands,
   output wire signed [10:0] positive,
-  output wire signed [10:0] positive_operand
+  output wire signed [10:0] positive_operand,
+  output wire signed [10:0] nested_operand
 );
   assign larger_operand = a * -8'sd107;
   assign smaller_operand = b * -7'sd53;
   assign both_operands = c * -6'sd27;
   assign positive = d * 3'sd3;
   assign positive_operand = d * -6'sd19;
+  assign nested_operand = e * -9'sd219;
 endmodule
 EOF
 equiv_opt -assert mcm
 design -load postopt
 select -assert-count 0 t:$mul
-select -assert-count 11 t:$add t:$sub t:$neg
+select -assert-count 14 t:$add t:$sub t:$neg
 
 design -reset
 

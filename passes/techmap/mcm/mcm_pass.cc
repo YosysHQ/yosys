@@ -237,9 +237,15 @@ struct McmWorker {
 		return false;
 	}
 
-	void assign_signs(const McmGroup &group, McmPlan &plan)
+	// collects the nodes that have to be positive:
+	//   pos(1), pos(n) if n is a positive output
+	//   pos(u +- v) -> pos(u), pos(v)
+	//   !pos(u - v) -> pos(u), pos(v), swapped to negate
+	//   !pos(u + v) -> an operand may carry the sign
+	std::set<UnsignedContainer> find_positive(const McmGroup &group, McmPlan &plan) const
 	{
 		std::set<UnsignedContainer> positive{1};
+		// additions with no sign to flip
 		for (AOp op : plan.ops)
 			if (positive.count(op.u) && positive.count(op.v) && !to_subtraction(op))
 				positive.insert(op.res);
@@ -252,11 +258,13 @@ struct McmWorker {
 			if (positive.count(op.res) || to_subtraction(op)) {
 				positive.insert(op.u);
 				positive.insert(op.v);
-			} else if (op.u != op.v && !positive.count(std::max(op.u, op.v))) {
-				positive.insert(std::min(op.u, op.v));
 			}
 		}
+		return positive;
+	}
 
+	void mark_negated(const std::set<UnsignedContainer> &positive, McmPlan &plan) const
+	{
 		for (auto &op : plan.ops)
 			if (!positive.count(op.res) && (op.cfg.sub || plan.negated.count(op.u) || plan.negated.count(op.v)))
 				plan.negated.insert(op.res);
@@ -311,7 +319,8 @@ struct McmWorker {
 		if (!select_active_items(group, graph, plan))
 			return false;
 		prune_graph(group, graph, plan);
-		assign_signs(group, plan);
+		auto positive = find_positive(group, plan);
+		mark_negated(positive, plan);
 		propagate_widths(group, plan);
 		return true;
 	}
@@ -329,6 +338,7 @@ struct McmWorker {
 			SigSpec a = shl(nodes.at(op.u), op.cfg.su, width, group.is_signed);
 			SigSpec b = shl(nodes.at(op.v), op.cfg.sv, width, group.is_signed);
 
+			// a sub is swapped to negate it, an add takes the sign from its operands
 			bool u_negated = plan.negated.contains(op.u), v_negated = plan.negated.contains(op.v);
 			bool u_is_smaller = (op.u.to_big_unsigned() << op.cfg.su) < (op.v.to_big_unsigned() << op.cfg.sv);
 			if (op.cfg.sub ? u_is_smaller != plan.negated.contains(op.res) : v_negated)
