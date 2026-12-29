@@ -24,4 +24,8 @@ memory_map
 opt_dff
 design -stash postopt
 
-equiv_opt -assert -run prepare: dummy
+design -copy-from preopt -as gold A:top
+design -copy-from postopt -as gate A:top
+equiv_make gold gate equiv
+equiv_induct equiv
+equiv_status -assert equiv

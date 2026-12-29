@@ -41,7 +41,11 @@ design -load orig
 proc -norom
 design -stash preopt
 
-equiv_opt -assert -run prepare: dummy
+design -copy-from preopt -as gold A:top
+design -copy-from postopt -as gate A:top
+equiv_make gold gate equiv
+equiv_induct equiv
+equiv_status -assert equiv
 
 
 
@@ -88,7 +92,11 @@ design -load orig
 proc -norom
 design -stash preopt
 
-equiv_opt -assert -run prepare: dummy
+design -copy-from preopt -as gold A:top
+design -copy-from postopt -as gate A:top
+equiv_make gold gate equiv
+equiv_induct equiv
+equiv_status -assert equiv
 
 
 
@@ -135,7 +143,11 @@ design -load orig
 proc -norom
 design -stash preopt
 
-equiv_opt -assert -run prepare: dummy
+design -copy-from preopt -as gold A:top
+design -copy-from postopt -as gate A:top
+equiv_make gold gate equiv
+equiv_induct equiv
+equiv_status -assert equiv
 
 
 design -reset
@@ -183,7 +195,11 @@ design -load orig
 proc -norom
 design -stash preopt
 
-equiv_opt -assert -run prepare: dummy
+design -copy-from preopt -as gold A:top
+design -copy-from postopt -as gate A:top
+equiv_make gold gate equiv
+equiv_induct equiv
+equiv_status -assert equiv
 
 
 design -reset
