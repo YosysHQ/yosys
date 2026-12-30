@@ -18,6 +18,7 @@
  *
  */
 
+#include "kernel/attributes/import_export.h"
 #include "kernel/register.h"
 #include "kernel/sigtools.h"
 #include "kernel/utils.h"
@@ -38,14 +39,14 @@ void check(RTLIL::Design *design, bool dff_mode)
 {
 	dict<IdString,IdString> box_lookup;
 	for (auto m : design->modules()) {
-		auto flop = m->get_bool_attribute(ID::abc9_flop);
-		auto box = m->get_bool_attribute(ID::abc9_box);
-		auto it = m->attributes.find(ID::abc9_box_id);
+		auto flop = m->attributes.get_bool(ID::abc9_flop);
+		auto box = m->attributes.get_bool(ID::abc9_box);
+		bool has_box_id = m->attributes.has(ID::abc9_box_id);
 		if (!flop) {
-			if (!box && it == m->attributes.end())
+			if (!box && !has_box_id)
 				continue;
-			if (it != m->attributes.end()) {
-				auto id = it->second.as_int();
+			if (has_box_id) {
+				auto id = m->attributes.at(ID::abc9_box_id).as_int();
 				auto r = box_lookup.insert(std::make_pair(design->twines().add(stringf("$__boxid%d", id)), IdString(m->name)));
 				if (!r.second)
 					log_error("Module '%s' has the same abc9_box_id = %d value as '%s'.\n",
@@ -66,7 +67,7 @@ void check(RTLIL::Design *design, bool dff_mode)
 				if (w->port_output)
 					has_output = true;
 			}
-			if (w->get_bool_attribute(ID::abc9_carry)) {
+			if (w->attributes.get_bool(ID::abc9_carry)) {
 				if (w->port_input) {
 					if (carry_in != IdString())
 						log_error("Module '%s' contains more than one (* abc9_carry *) input port.\n", m);
@@ -127,13 +128,13 @@ void check(RTLIL::Design *design, bool dff_mode)
 				else {
 					// Check potential (since its value may depend on a parameter,
 					//   but not its existence)
-					if (!inst_module->has_attribute(ID::abc9_flop))
+					if (!inst_module->attributes.has(ID::abc9_flop))
 						continue;
 					derived_type = inst_module->derive(design, cell->parameters);
 					derived_module = design->module(derived_type);
 					log_assert(derived_module);
 				}
-				if (!derived_module->get_bool_attribute(ID::abc9_flop))
+				if (!derived_module->attributes.get_bool(ID::abc9_flop))
 					continue;
 				if (derived_module->get_blackbox_attribute(true /* ignore_wb */))
 					log_error("Module '%s' with (* abc9_flop *) is a blackbox.\n", design->twines().unescaped_str(derived_type));
@@ -191,7 +192,7 @@ void prep_hier(RTLIL::Design *design, bool dff_mode)
 				unused_derived.insert(derived_type);
 			}
 
-			if (derived_module->get_bool_attribute(ID::abc9_flop)) {
+			if (derived_module->attributes.get_bool(ID::abc9_flop)) {
 				if (!dff_mode)
 					continue;
 			}
@@ -205,7 +206,7 @@ void prep_hier(RTLIL::Design *design, bool dff_mode)
 						break;
 					}
 				}
-				if (!derived_module->get_bool_attribute(ID::abc9_box) && !derived_module->get_bool_attribute(ID::abc9_bypass) && !has_timing) {
+				if (!derived_module->attributes.get_bool(ID::abc9_box) && !derived_module->attributes.get_bool(ID::abc9_bypass) && !has_timing) {
 					if (unmap_design->module(translate(unmap_design, design, derived_type))) {
 						// If derived_type is present in unmap_design, it means that it was processed previously, but found to be incompatible -- e.g. if
 						// it contained a non-zero initial state. In this case, continue to replace the cell type/parameters so that it has the same properties
@@ -222,7 +223,7 @@ void prep_hier(RTLIL::Design *design, bool dff_mode)
 				if (derived_module->has_processes())
 					Pass::call_on_module(design, derived_module, "proc -noopt");
 
-				if (derived_module->get_bool_attribute(ID::abc9_flop)) {
+				if (derived_module->attributes.get_bool(ID::abc9_flop)) {
 					for (auto derived_cell : derived_module->cells())
 						if (derived_cell->type.in(ID($dff), ID($_DFF_N_), ID($_DFF_P_))) {
 							SigBit Q = derived_cell->getPort(ID::Q);
@@ -233,16 +234,16 @@ void prep_hier(RTLIL::Design *design, bool dff_mode)
 							//   because ABC9 doesn't support them
 							if (init != State::S0) {
 								log_warning("Whitebox '%s' with (* abc9_flop *) contains a %s cell with non-zero initial state -- this is not supported for ABC9 sequential synthesis. Treating as a blackbox.\n", derived_module, derived_cell->type.unescape());
-								derived_module->set_bool_attribute(ID::abc9_flop, false);
+								derived_module->attributes.set_bool(ID::abc9_flop, false);
 							}
 							break;
 						}
 				}
-				else if (derived_module->get_bool_attribute(ID::abc9_box)) {
+				else if (derived_module->attributes.get_bool(ID::abc9_box)) {
 					for (auto derived_cell : derived_module->cells())
 						if (derived_cell->is_mem_cell() || derived_cell->is_builtin_ff()) {
-							derived_module->set_bool_attribute(ID::abc9_box, false);
-							derived_module->set_bool_attribute(ID::abc9_bypass);
+							derived_module->attributes.set_bool(ID::abc9_box, false);
+							derived_module->attributes.set_bool(ID::abc9_bypass);
 							break;
 						}
 				}
@@ -302,7 +303,7 @@ void prep_bypass(RTLIL::Design *design)
 			auto inst_module = design->module(cell->type);
 			if (!inst_module)
 				continue;
-			if (!inst_module->get_bool_attribute(ID::abc9_bypass))
+			if (!inst_module->attributes.get_bool(ID::abc9_bypass))
 				continue;
 			log_assert(!inst_module->get_blackbox_attribute(true /* ignore_wb */));
 			log_assert(cell->parameters.empty());
@@ -351,7 +352,7 @@ void prep_bypass(RTLIL::Design *design)
 			for (auto port_name : inst_module->ports)
 				map_module->ports.push_back(translate(map_design, design, port_name));
 			map_module->check();
-			map_module->set_bool_attribute(ID::whitebox);
+			map_module->attributes.set_bool(ID::whitebox);
 
 			// Create the bypass module in the user design, which has the same
 			//   interface as the derived module but with additional input
@@ -383,8 +384,8 @@ void prep_bypass(RTLIL::Design *design)
 				specify->setParam(ID::T_FALL_TYP, 0);
 				specify->setParam(ID::T_FALL_MAX, 0);
 			}
-			bypass_module->set_bool_attribute(ID::blackbox);
-			bypass_module->set_bool_attribute(ID::abc9_box);
+			bypass_module->attributes.set_bool(ID::blackbox);
+			bypass_module->attributes.set_bool(ID::abc9_box);
 
 			// Copy any 'simple' (combinatorial) specify paths from
 			//   the derived module into the bypass module, if EN
@@ -487,7 +488,7 @@ void prep_dff(RTLIL::Design *design)
 			auto inst_module = design->module(cell->type);
 			if (!inst_module)
 				continue;
-			if (!inst_module->get_bool_attribute(ID::abc9_flop))
+			if (!inst_module->attributes.get_bool(ID::abc9_flop))
 				continue;
 			log_assert(!inst_module->get_blackbox_attribute(true /* ignore_wb */));
 			if (!cell->parameters.empty())
@@ -509,7 +510,7 @@ void prep_dff_submod(RTLIL::Design *design)
 		SigBit Q;
 		Cell* dff_cell = nullptr;
 
-		if (!module->get_bool_attribute(ID::abc9_flop))
+		if (!module->attributes.get_bool(ID::abc9_flop))
 			continue;
 
 		for (auto cell : module->cells())
@@ -548,7 +549,7 @@ void prep_dff_unmap(RTLIL::Design *design)
 	Design *unmap_design = saved_designs.at("$abc9_unmap").get();
 
 	for (auto module : design->modules()) {
-		if (!module->get_bool_attribute(ID::abc9_flop) || module->get_bool_attribute(ID::abc9_box))
+		if (!module->attributes.get_bool(ID::abc9_flop) || module->attributes.get_bool(ID::abc9_box))
 			continue;
 
 		// Make sure the box module has all the same ports present on flop cell
@@ -596,22 +597,19 @@ void break_scc(RTLIL::Module *module)
 	pool<RTLIL::Cell*> scc_cells;
 	pool<RTLIL::Const> ids_seen;
 	for (auto cell : module->cells()) {
-		auto it = cell->attributes.find(ID::abc9_scc_id);
-		if (it == cell->attributes.end())
+		if (!cell->attributes.has(ID::abc9_scc_id))
 			continue;
 		scc_cells.insert(cell);
 		auto inst_module = design->module(cell->type);
-		if (inst_module && inst_module->has_attribute(ID::abc9_bypass))
-			ids_seen.insert(it->second);
+		if (inst_module && inst_module->attributes.has(ID::abc9_bypass))
+			ids_seen.insert(cell->attributes.at(ID::abc9_scc_id));
 	}
 
 	SigSpec I, O;
 	for (auto cell : scc_cells) {
-		auto it = cell->attributes.find(ID::abc9_scc_id);
-		log_assert(it != cell->attributes.end());
-		auto id = it->second;
+		auto id = cell->attributes.at(ID::abc9_scc_id);
 		auto r = ids_seen.insert(id);
-		cell->attributes.erase(it);
+		cell->attributes.erase(ID::abc9_scc_id);
 		// Cut exactly one representative cell per SCC id.
 		if (!r.second)
 			continue;
@@ -665,12 +663,12 @@ void prep_delays(RTLIL::Design *design, bool dff_mode)
 			if (!cell->parameters.empty())
 				continue;
 
-			if (inst_module->get_bool_attribute(ID::abc9_box))
+			if (inst_module->attributes.get_bool(ID::abc9_box))
 				continue;
-			if (inst_module->get_bool_attribute(ID::abc9_bypass))
+			if (inst_module->attributes.get_bool(ID::abc9_bypass))
 				continue;
 
-			if (dff_mode && inst_module->get_bool_attribute(ID::abc9_flop)) {
+			if (dff_mode && inst_module->attributes.get_bool(ID::abc9_flop)) {
 				continue; 	// do not add $__ABC9_DELAY boxes to flops
 						//   as delays will be captured in the flop box
 			}
@@ -747,11 +745,11 @@ void prep_xaiger(RTLIL::Module *module, bool dff)
 			continue;
 
 		auto inst_module = design->module(cell->type);
-		bool abc9_flop = inst_module && inst_module->get_bool_attribute(ID::abc9_flop);
+		bool abc9_flop = inst_module && inst_module->attributes.get_bool(ID::abc9_flop);
 		if (abc9_flop && !dff)
 			continue;
 
-		if (inst_module && inst_module->get_bool_attribute(ID::abc9_box)) {
+		if (inst_module && inst_module->attributes.get_bool(ID::abc9_box)) {
 			auto r = box_ports.insert(cell->type);
 			if (r.second) {
 				// Make carry in the last PI, and carry out the last PO
@@ -760,7 +758,7 @@ void prep_xaiger(RTLIL::Module *module, bool dff)
 				for (const auto &port_name : inst_module->ports) {
 					auto w = inst_module->wire(port_name);
 					log_assert(w);
-					if (w->get_bool_attribute(ID::abc9_carry)) {
+					if (w->attributes.get_bool(ID::abc9_carry)) {
 						log_assert(w->port_input != w->port_output);
 						if (w->port_input)
 							carry_in = port_name;
@@ -792,10 +790,10 @@ void prep_xaiger(RTLIL::Module *module, bool dff)
 				continue;
 
 			auto inst_module = design->module(cell->type);
-			bool abc9_flop = inst_module && inst_module->get_bool_attribute(ID::abc9_flop);
+			bool abc9_flop = inst_module && inst_module->attributes.get_bool(ID::abc9_flop);
 			if (abc9_flop && !dff)
 				continue;
-			if (!(inst_module && inst_module->get_bool_attribute(ID::abc9_box)) && !yosys_celltypes.cell_known(cell->type))
+			if (!(inst_module && inst_module->attributes.get_bool(ID::abc9_box)) && !yosys_celltypes.cell_known(cell->type))
 				continue;
 
 			// TODO: Speed up toposort -- we care about box ordering only
@@ -841,7 +839,7 @@ void prep_xaiger(RTLIL::Module *module, bool dff)
 				auto cell = module->cell(cell_name);
 				log_assert(cell);
 				auto inst_module = design->module(cell->type);
-				if (inst_module && inst_module->get_bool_attribute(ID::abc9_box))
+				if (inst_module && inst_module->attributes.get_bool(ID::abc9_box))
 					continue;
 				for (auto &c : cell->connections_) {
 					if (c.second.is_fully_const()) continue;
@@ -874,7 +872,7 @@ void prep_xaiger(RTLIL::Module *module, bool dff)
 			for (auto cell_name : it) {
 				auto cell = module->cell(cell_name);
 				log_assert(cell);
-				log("\t%s (%s @ %s)\n", cell, cell->type.unescape(), cell->get_src_attribute());
+				log("\t%s (%s @ %s)\n", cell, cell->type.unescape(), src_string(cell));
 			}
 		}
 	}
@@ -900,7 +898,7 @@ void prep_xaiger(RTLIL::Module *module, bool dff)
 		RTLIL::Module* box_module = design->module(cell->type);
 		if (!box_module)
 			continue;
-		if (!box_module->get_bool_attribute(ID::abc9_box))
+		if (!box_module->attributes.get_bool(ID::abc9_box))
 			continue;
 		if (!cell->parameters.empty())
 		{
@@ -917,7 +915,7 @@ void prep_xaiger(RTLIL::Module *module, bool dff)
 		auto r = cell_cache.insert(cell->type);
 		auto &holes_cell = r.first->second;
 		if (r.second) {
-			if (box_module->get_bool_attribute(ID::whitebox)) {
+			if (box_module->attributes.get_bool(ID::whitebox)) {
 				holes_cell = holes_module->addCell(NEW_ID, translate(holes_design, cell->module->design, cell->type));
 
 				if (box_module->has_processes())
@@ -978,8 +976,7 @@ void prep_lut(RTLIL::Design *design, int maxlut)
 	};
 	std::map<int,t_lut> table;
 	for (auto module : design->modules()) {
-		auto it = module->attributes.find(ID::abc9_lut);
-		if (it == module->attributes.end())
+		if (!module->attributes.has(ID::abc9_lut))
 			continue;
 
 		auto &t = timing.setup_module(module);
@@ -1003,7 +1000,7 @@ void prep_lut(RTLIL::Design *design, int maxlut)
 		std::sort(delays.begin(), delays.end());
 
 		int K = GetSize(delays);
-		auto entry = t_lut{module->name, it->second.as_int(), std::move(delays)};
+		auto entry = t_lut{module->name, module->attributes.at(ID::abc9_lut).as_int(), std::move(delays)};
 		auto r = table.emplace(K, entry);
 		if (!r.second) {
 			if (r.first->second.area != entry.area)
@@ -1055,17 +1052,12 @@ void prep_box(RTLIL::Design *design)
 	std::stringstream ss;
 	dict<IdString,std::vector<IdString>> box_ports;
 	for (auto module : design->modules()) {
-		auto it = module->attributes.find(ID::abc9_box);
-		if (it == module->attributes.end())
-			continue;
-		bool box = it->second.as_bool();
-		if (!box)
+		if (!module->attributes.get_bool(ID::abc9_box))
 			continue;
 
-		auto r = module->attributes.insert(ID::abc9_box_id);
-		r.first->second = abc9_box_id++;
+		module->attributes[ID::abc9_box_id] = abc9_box_id++;
 
-		if (module->get_bool_attribute(ID::abc9_flop)) {
+		if (module->attributes.get_bool(ID::abc9_flop)) {
 			int num_inputs = 0, num_outputs = 0;
 			for (auto port_name : module->ports) {
 				auto wire = module->wire(port_name);
@@ -1075,8 +1067,8 @@ void prep_box(RTLIL::Design *design)
 			}
 			log_assert(num_outputs == 1);
 
-			ss << module->name.unescape() << " " << r.first->second.as_int();
-			log_assert(module->get_bool_attribute(ID::whitebox));
+			ss << module->name.unescape() << " " << module->attributes.at(ID::abc9_box_id).as_int();
+			log_assert(module->attributes.get_bool(ID::whitebox));
 			ss << " " << "1";
 			ss << " " << num_inputs << " " << num_outputs << std::endl;
 
@@ -1135,7 +1127,7 @@ void prep_box(RTLIL::Design *design)
 				for (const auto &port_name : module->ports) {
 					auto w = module->wire(port_name);
 					log_assert(w);
-					if (w->get_bool_attribute(ID::abc9_carry)) {
+					if (w->attributes.get_bool(ID::abc9_carry)) {
 						log_assert(w->port_input != w->port_output);
 						if (w->port_input)
 							carry_in = port_name;
@@ -1164,7 +1156,7 @@ void prep_box(RTLIL::Design *design)
 			}
 
 			ss << module->name.unescape() << " " << module->attributes.at(ID::abc9_box_id).as_int();
-			bool has_model = module->get_bool_attribute(ID::whitebox) || !module->get_bool_attribute(ID::blackbox);
+			bool has_model = module->attributes.get_bool(ID::whitebox) || !module->attributes.get_bool(ID::blackbox);
 			ss << " " << (has_model ? "1" : "0");
 			ss << " " << GetSize(inputs) << " " << GetSize(outputs) << std::endl;
 
@@ -1251,7 +1243,7 @@ static void replace_zbufs(Design *design)
 				if (sig[i] == State::Sz) {
 					Wire *w = mod->addWire(NEW_ID);
 					Cell *ud = mod->addCell(NEW_ID, ID($tribuf));
-					ud->set_bool_attribute(ID::aiger2_zbuf);
+					ud->attributes.set_bool(ID::aiger2_zbuf);
 					ud->setParam(ID::WIDTH, 1);
 					ud->setPort(ID::Y, w);
 					ud->setPort(ID::EN, State::S0);
@@ -1276,7 +1268,7 @@ static void restore_zbufs(Design *design)
 	for (auto mod : design->modules()) {
 		to_remove.clear();
 		for (auto cell : mod->cells())
-			if (cell->type == ID($tribuf) && cell->has_attribute(ID(aiger2_zbuf)))
+			if (cell->type == ID($tribuf) && cell->attributes.has(ID(aiger2_zbuf)))
 				to_remove.push_back(cell);
 
 		for (auto cell : to_remove) {

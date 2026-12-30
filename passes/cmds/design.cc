@@ -56,7 +56,7 @@ static void import_design(RTLIL::Design *src, RTLIL::Design *dst, std::vector<RT
 	std::vector<RTLIL::Module*> candidates;
 	for (auto module : modules)
 	{
-		if (module->get_bool_attribute(ID::top)) {
+		if (module->attributes.get_bool(ID::top)) {
 			candidates.clear();
 			candidates.push_back(module);
 			break;

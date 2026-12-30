@@ -5,6 +5,8 @@ import sys
 import pprint
 import getopt
 
+print("Warning: pmgen.py is deprecated and may be removed as soon as Yosys 0.75, write pattern matchers in C++ with kernel/matcher.h instead", file=sys.stderr)
+
 pp = pprint.PrettyPrinter(indent=4)
 
 prefix = None
@@ -417,9 +419,9 @@ with open(outfile, "w") as f:
 
     for v, n in sorted(ids.items()):
         if n[0] == "\\":
-            print("  IdString {}{{ID::{}}};".format(v, n[1:]), file=f)
+            print("  static constexpr IdString {} = ID::{};".format(v, n[1:]), file=f)
         else:
-            print("  IdString {}{{ID::{}}};".format(v, n), file=f)
+            print("  static constexpr IdString {} = ID::{};".format(v, n), file=f)
     print("", file=f)
 
     print("  void add_siguser(const SigSpec &sig, Cell *cell) {", file=f)

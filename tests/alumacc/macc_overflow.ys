@@ -1,0 +1,23 @@
+# https://github.com/YosysHQ/yosys/issues/6746
+read_verilog <<EOT
+module top(
+	input signed [3:0] a, output signed [4:0] neg,
+	input signed b, c, d, output signed [2:0] sum, fits,
+	input [21:0] e, f, input [1:0] g, output [23:0] wide
+);
+	wire signed [3:0] neg_trunc = -a;
+	assign neg = neg_trunc + b;
+
+	wire signed [1:0] sum_trunc = b + c + d;
+	assign sum = sum_trunc + b;
+
+	wire signed [1:0] fits_exact = b + c;
+	assign fits = fits_exact + d;
+
+	wire [22:0] wide_trunc = e + f + g;
+	assign wide = wide_trunc + g;
+endmodule
+EOT
+equiv_opt -assert alumacc
+design -load postopt
+select -assert-count 3 t:$macc_v2

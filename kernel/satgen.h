@@ -22,10 +22,8 @@
 
 #include "kernel/rtlil.h"
 #include "kernel/sigtools.h"
-#include "kernel/celltypes.h"
-#include "kernel/macc.h"
 
-#include "libs/ezsat/ezminisat.h"
+#include "libs/ezsat/ezsat.h"
 
 YOSYS_NAMESPACE_BEGIN
 

@@ -19,6 +19,7 @@
 
 #include "kernel/rtlil.h"
 #include "kernel/yosys.h"
+#include "kernel/attributes/import_export.h"
 #include "kernel/celltypes.h"
 #include "kernel/log_help.h"
 
@@ -157,23 +158,23 @@ struct ShowWorker
 				return stringf("color=\"%s\", fontcolor=\"%s\"", s.first, s.first);
 			}
 
-		RTLIL::Const colorattr_value;
 		RTLIL::Cell *cell = member_ref != IdString::Null ? module->cell(member_ref) : nullptr;
 		RTLIL::Wire *wire = member_ref != IdString::Null ? module->wire(member_ref) : nullptr;
 
-		if (cell && cell->attributes.count(colorattr))
-			colorattr_value = cell->attributes.at(colorattr);
-		else if (wire && wire->attributes.count(colorattr))
-			colorattr_value = wire->attributes.at(colorattr);
-		else
+		std::optional<RTLIL::Const> colorattr_value;
+		if (cell)
+			colorattr_value = export_attribute(cell, colorattr);
+		if (!colorattr_value && wire)
+			colorattr_value = export_attribute(wire, colorattr);
+		if (!colorattr_value)
 			return "";
 
-		if (colorattr_cache.count(colorattr_value) == 0) {
+		if (colorattr_cache.count(*colorattr_value) == 0) {
 			int next_id = GetSize(colorattr_cache);
-			colorattr_cache[colorattr_value] = (next_id % 8) + 1;
+			colorattr_cache[*colorattr_value] = (next_id % 8) + 1;
 		}
 
-		return stringf("colorscheme=\"dark28\", color=\"%d\", fontcolor=\"%d\"", colorattr_cache.at(colorattr_value), colorattr_cache.at(colorattr_value));
+		return stringf("colorscheme=\"dark28\", color=\"%d\", fontcolor=\"%d\"", colorattr_cache.at(*colorattr_value), colorattr_cache.at(*colorattr_value));
 	}
 
 	const char *findLabel(std::string member_name)
@@ -378,12 +379,12 @@ struct ShowWorker
 				signals.insert(it);
 	}
 
-	void collect_proc_signals(std::vector<RTLIL::SigSig> &obj, std::set<RTLIL::SigSpec> &input_signals, std::set<RTLIL::SigSpec> &output_signals)
+	void collect_proc_signals(std::vector<RTLIL::SyncAction> &obj, std::set<RTLIL::SigSpec> &input_signals, std::set<RTLIL::SigSpec> &output_signals)
 	{
 		for (auto &it : obj) {
-			output_signals.insert(it.first);
-			if (!it.second.is_fully_const())
-				input_signals.insert(it.second);
+			output_signals.insert(it.lhs);
+			if (!it.rhs.is_fully_const())
+				input_signals.insert(it.rhs);
 		}
 	}
 
@@ -445,8 +446,8 @@ struct ShowWorker
 			const bool is_borderless = (shape == "plaintext") || (shape == "plain") || (shape == "none");
 			if (wire->name.isPublic()) {
 				std::string src_href;
-				if (href && wire->attributes.count(ID::src) > 0)
-					src_href = stringf(", href=\"%s\" ", escape(wire->attributes.at(ID::src).decode_string()));
+				if (href && wire->attributes.has_src())
+					src_href = stringf(", href=\"%s\" ", escape(src_string(wire)));
 				fprintf(f, "n%d [ shape=%s,%s label=\"%s\", %s%s];\n",
 						id2num(wire->name), shape.c_str(), is_borderless? " margin=0, width=0" : "",  findLabel(wire->name.str()),
 						is_borderless
@@ -518,8 +519,8 @@ struct ShowWorker
 			}
 
 			std::string src_href;
-			if (href && cell->attributes.count(ID::src) > 0) {
-				src_href = stringf("%shref=\"%s\" ", (findColor(cell->name).empty() ? "" :" , "), escape(cell->attributes.at(ID::src).decode_string()));
+			if (href && cell->attributes.has_src()) {
+				src_href = stringf("%shref=\"%s\" ", (findColor(cell->name).empty() ? "" :" , "), escape(src_string(cell)));
 			}
 #ifdef CLUSTER_CELLS_AND_PORTBOXES
 			if (!code.empty())
@@ -562,8 +563,8 @@ struct ShowWorker
 			}
 
 			std::string proc_src = proc->name.unescape();
-			if (proc->attributes.count(ID::src) > 0)
-				proc_src = proc->attributes.at(ID::src).decode_string();
+			if (proc->attributes.has_src())
+				proc_src = src_string(proc);
 			fprintf(f, "p%d [shape=box, style=rounded, label=\"PROC %s\\n%s\", %s];\n", pidx, findLabel(proc->name.str()), proc_src.c_str(), findColor(proc->name).c_str());
 		}
 

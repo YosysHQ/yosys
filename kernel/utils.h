@@ -21,7 +21,6 @@
 // do not depend on any other components of yosys (except stuff like log_*).
 
 #include "kernel/yosys.h"
-#include <iterator>
 
 #ifndef UTILS_H
 #define UTILS_H

@@ -363,17 +363,17 @@ prop rm::operator==(rm op) const { return mode == op.mode; }
 void rtlil_traits::precondition(const prop &cond)
 {
 	Cell *cell = symfpu_mod->addAssert(NEW_ID, cond.bit, State::S1);
-	cell->set_bool_attribute(ID(symfpu_pre));
+	cell->attributes.set_bool(ID(symfpu_pre));
 }
 void rtlil_traits::postcondition(const prop &cond)
 {
 	Cell *cell = symfpu_mod->addAssert(NEW_ID, cond.bit, State::S1);
-	cell->set_bool_attribute(ID(symfpu_post));
+	cell->attributes.set_bool(ID(symfpu_post));
 }
 void rtlil_traits::invariant(const prop &cond)
 {
 	Cell *cell = symfpu_mod->addAssert(NEW_ID, cond.bit, State::S1);
-	cell->set_bool_attribute(ID(symfpu_inv));
+	cell->attributes.set_bool(ID(symfpu_inv));
 }
 
 ubv input_ubv(IdString name, int width)
@@ -679,7 +679,7 @@ struct SymFpuConvertPass : public Pass {
 		content_root->usage("symfpu_convert <insize> <outsize> [-rm <RM>]");
 		content_root->paragraph(
 			"Generates netlist for converting given input size to given output size. "
-			"Generated module has one input `i`, and three outputs, `o_if`, `o_fi`, and `o_ff`, "
+			"Generated module has one input 'i', and three outputs, 'o_if', 'o_fi', and 'o_ff', "
 			"performing int -> float, float -> int, and float -> float conversions respectively. "
 		);
 

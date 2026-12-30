@@ -115,8 +115,8 @@ static void proc_rmdead_impl(RTLIL::SwitchRule *sw, int &counter, int &full_case
 			pool.take_all();
 	}
 
-	if (pool.empty() && !sw->get_bool_attribute(ID::full_case)) {
-		sw->set_bool_attribute(ID::full_case);
+	if (pool.empty() && !sw->attributes.get_bool(ID::full_case)) {
+		sw->attributes.set_bool(ID::full_case);
 		full_case_counter++;
 	}
 }

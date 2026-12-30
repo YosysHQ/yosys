@@ -18,6 +18,7 @@
  */
 
 #include "kernel/yosys.h"
+#include "kernel/attributes/transfer.h"
 #include "kernel/sigtools.h"
 #include "kernel/log_help.h"
 
@@ -255,7 +256,7 @@ struct ChformalPass : public Pass {
 
 				for (auto wire : module->wires())
 				{
-					if (wire->attributes.count(ID::init) == 0)
+					if (!wire->attributes.has(ID::init))
 						continue;
 
 					SigSpec initsig = sigmap(wire);
@@ -371,7 +372,7 @@ struct ChformalPass : public Pass {
 				{
 					if (cell->type == ID($check)) {
 						Cell *cover = module->addCell(NEW_ID_SUFFIX("coverenable"), ID($check));
-						cover->attributes = cell->attributes;
+						copy_attributes(cover, cell);
 						cover->parameters = cell->parameters;
 						cover->setParam(ID(FLAVOR), Const("cover"));
 
@@ -382,7 +383,7 @@ struct ChformalPass : public Pass {
 						cover->setPort(ID::EN, State::S1);
 					} else {
 						module->addCover(NEW_ID_SUFFIX("coverenable"),
-							cell->getPort(ID::EN), State::S1, cell->get_src_attribute());
+							cell->getPort(ID::EN), State::S1, cell->attributes.get_src());
 					}
 				}
 			}
@@ -416,7 +417,7 @@ struct ChformalPass : public Pass {
 
 					Cell *plain_cell = module->addCell(NEW_ID, formal_flavor(cell));
 
-					plain_cell->attributes = cell->attributes;
+					copy_attributes(plain_cell, cell);
 
 					SigBit sig_a = cell->getPort(ID::A);
 					SigBit sig_en = cell->getPort(ID::EN);

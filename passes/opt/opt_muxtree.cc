@@ -251,7 +251,7 @@ struct OptMuxtreeWorker
 				for (const auto &conn : cell->connections())
 					mark_non_mux_use(conn.second);
 		for (auto wire : module->wires())
-			if (wire->port_output || wire->get_bool_attribute(ID::keep))
+			if (wire->port_output || wire->attributes.get_bool(ID::keep))
 				mark_non_mux_use(wire);
 
 		fixup_input_muxes();

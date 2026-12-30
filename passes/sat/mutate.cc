@@ -17,6 +17,7 @@
  *
  */
 
+#include "kernel/attributes/import_export.h"
 #include "kernel/yosys.h"
 #include "kernel/log_help.h"
 #include "kernel/sigtools.h"
@@ -440,7 +441,7 @@ void mutate_list(Design *design, const mutate_opts_t &opts, const string &filena
 		dict<SigBit, int> bit_user_cnt;
 
 		for (auto wire : module->wires()) {
-			if (wire->name.isPublic() && wire->attributes.count(ID::src))
+			if (wire->name.isPublic() && wire->attributes.has_src())
 				sigmap.add(wire);
 		}
 
@@ -490,13 +491,13 @@ void mutate_list(Design *design, const mutate_opts_t &opts, const string &filena
 					entry.port = conn.first;
 					entry.portbit = i;
 
-					for (auto &s : cell->get_strpool_attribute(ID::src))
-						entry.src.insert(s);
+					for (IdString loc : src_locations(cell))
+						entry.src.insert(design->twines().str(loc));
 
 					SigBit bit = sigmap(conn.second[i]);
 					if (bit.wire && bit.wire->name.isPublic() && (cell->output(conn.first) || bit_user_cnt[bit] == 1)) {
-						for (auto &s : bit.wire->get_strpool_attribute(ID::src))
-							entry.src.insert(s);
+						for (IdString loc : src_locations(bit.wire))
+							entry.src.insert(design->twines().str(loc));
 						entry.wire = bit.wire->name;
 						entry.wirebit = bit.offset;
 					}

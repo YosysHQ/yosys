@@ -23,7 +23,6 @@
 
 #include "kernel/yosys.h"
 #include "kernel/compute_graph.h"
-#include "kernel/drivertools.h"
 #include "kernel/mem.h"
 #include "kernel/utils.h"
 

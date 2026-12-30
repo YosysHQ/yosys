@@ -1,0 +1,7 @@
+logger -expect error "dangling attribute" 1
+read_rtlil <<EOT
+module \top
+  attribute $signal_src "top.v:1.1-1.2"
+  wire \w
+end
+EOT

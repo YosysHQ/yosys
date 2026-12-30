@@ -43,7 +43,7 @@ struct FutureWorker {
 	dict<SigBit, SigBit> future_ff_signals;
 
 	FutureWorker(Module *module, FutureOptions options) :
-		module(module), options(options), modwalker(module->design), sigmap(modwalker.sigmap)
+		module(module), options(options), sigmap(modwalker.sigmap)
 	{
 		modwalker.setup(module);
 		initvals.set(&modwalker.sigmap, module);

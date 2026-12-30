@@ -85,7 +85,7 @@ struct LatticeGsrPass : public Pass {
 					continue;
 
 				bool gsren = found_gsr;
-				if (cell->get_bool_attribute(ID(nogsr)))
+				if (cell->attributes.get_bool(ID(nogsr)))
 					gsren = false;
 				cell->setParam(ID(GSR), gsren ? Const("ENABLED") : Const("DISABLED"));
 

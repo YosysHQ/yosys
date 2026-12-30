@@ -33,7 +33,6 @@
 #include "frontends/ast/ast.h"
 
 #include <optional>
-#include <stdio.h>
 #include <stdint.h>
 
 YOSYS_NAMESPACE_BEGIN

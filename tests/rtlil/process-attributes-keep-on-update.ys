@@ -1,0 +1,13 @@
+logger -expect error "dangling attribute" 1
+read_rtlil <<EOT
+module \top
+  wire \w
+  memory \m
+  process \p
+    sync always
+      attribute \keep 1
+      update \w \w
+      memwr \m \w \w \w 0
+  end
+end
+EOT

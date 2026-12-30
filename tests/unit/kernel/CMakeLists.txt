@@ -1,4 +1,5 @@
 yosys_gtest(kernel
+	attributesTest.cc
 	bitpatternTest.cc
 	cellTypesTest.cc
 	designStateTest.cc
@@ -6,6 +7,7 @@ yosys_gtest(kernel
 	hashTest.cc
 	ioTest.cc
 	logTest.cc
+	matcherDocTest.cc
 	modindexTest.cc
 	ownedIdTest.cc
 	perfHelpers.h
@@ -16,6 +18,8 @@ yosys_gtest(kernel
 	sigbitPerfTest.cc
 	sigspecExtractTest.cc
 	sigspecRemove2Test.cc
+	srcPoolPerfTest.cc
+	srcPoolTest.cc
 	threadingTest.cc
 	twineHashTest.cc
 	twineSortTest.cc

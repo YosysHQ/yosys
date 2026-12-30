@@ -2,7 +2,6 @@
 #define VERILOG_LEXER_H
 
 #include "kernel/yosys.h"
-#include "frontends/ast/ast.h"
 #include "frontends/verilog/verilog_parser.tab.hh"
 #include <string>
 #include <memory>

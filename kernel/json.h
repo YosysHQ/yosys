@@ -22,7 +22,6 @@
 
 #include "kernel/yosys.h"
 #include "libs/json11/json11.hpp"
-#include <functional>
 
 YOSYS_NAMESPACE_BEGIN
 

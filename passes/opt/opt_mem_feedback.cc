@@ -85,35 +85,65 @@ struct OptMemFeedbackWorker
 		RTLIL::Cell *cell = sig_to_mux.at(sig).first;
 		int bit_idx = sig_to_mux.at(sig).second;
 
-		std::vector<RTLIL::SigBit> sig_a = sigmap(cell->getPort(ID::A));
-		std::vector<RTLIL::SigBit> sig_b = sigmap(cell->getPort(ID::B));
-		std::vector<RTLIL::SigBit> sig_s = sigmap(cell->getPort(ID::S));
-		std::vector<RTLIL::SigBit> sig_y = sigmap(cell->getPort(ID::Y));
-		log_assert(sig_y.at(bit_idx) == sig);
+		if (cell->type == ID::$bmux) {
+			std::vector<RTLIL::SigBit> sig_a = sigmap(cell->getPort(ID::A));
+			std::vector<RTLIL::SigBit> sig_s = sigmap(cell->getPort(ID::S));
+			std::vector<RTLIL::SigBit> sig_y = sigmap(cell->getPort(ID::Y));
+			log_assert(sig_y.at(bit_idx) == sig);
 
-		for (int i = 0; i < GetSize(sig_s); i++)
-			if (state.count(sig_s[i]) && state.at(sig_s[i]) == true) {
-				find_data_feedback(async_rd_bits, sig_b.at(bit_idx + i*sig_y.size()), state, wrport_idx, data_bit_idx, paths);
-				return;
+			for (int word = 0; word < (1 << GetSize(sig_s)); word++) {
+				bool incompatible_state = false;
+				dict<RTLIL::SigBit, bool> new_state = state;
+				for (int i = 0; i < GetSize(sig_s); i++) {
+					bool new_state_val_i = (word >> i) & 1;
+					if (sig_s[i].is_wire()) {
+						// emplace returns old value if the key existed already
+						// if it's incompatible, move on
+						if (new_state.emplace(sig_s[i], new_state_val_i).first->second != new_state_val_i) {
+							incompatible_state = true;
+							break;
+						}
+					} else {
+						if (sig_s[i] != (new_state_val_i ? State::S1 : State::S0)) {
+							incompatible_state = true;
+							break;
+						}
+					}
+				}
+				if (!incompatible_state)
+					find_data_feedback(async_rd_bits, sig_a.at(bit_idx + word * sig_y.size()), new_state, wrport_idx, data_bit_idx, paths);
+			}
+		} else {
+			std::vector<RTLIL::SigBit> sig_a = sigmap(cell->getPort(ID::A));
+			std::vector<RTLIL::SigBit> sig_b = sigmap(cell->getPort(ID::B));
+			std::vector<RTLIL::SigBit> sig_s = sigmap(cell->getPort(ID::S));
+			std::vector<RTLIL::SigBit> sig_y = sigmap(cell->getPort(ID::Y));
+			log_assert(sig_y.at(bit_idx) == sig);
+
+			for (int i = 0; i < GetSize(sig_s); i++)
+				if (state.count(sig_s[i]) && state.at(sig_s[i]) == true) {
+					find_data_feedback(async_rd_bits, sig_b.at(bit_idx + i*sig_y.size()), state, wrport_idx, data_bit_idx, paths);
+					return;
+				}
+
+
+			for (int i = 0; i < GetSize(sig_s); i++)
+			{
+				if (state.count(sig_s[i]) && state.at(sig_s[i]) == false)
+					continue;
+
+				dict<RTLIL::SigBit, bool> new_state = state;
+				new_state[sig_s[i]] = true;
+
+				find_data_feedback(async_rd_bits, sig_b.at(bit_idx + i*sig_y.size()), new_state, wrport_idx, data_bit_idx, paths);
 			}
 
-
-		for (int i = 0; i < GetSize(sig_s); i++)
-		{
-			if (state.count(sig_s[i]) && state.at(sig_s[i]) == false)
-				continue;
-
 			dict<RTLIL::SigBit, bool> new_state = state;
-			new_state[sig_s[i]] = true;
+			for (auto bit : sig_s)
+				new_state[bit] = false;
 
-			find_data_feedback(async_rd_bits, sig_b.at(bit_idx + i*sig_y.size()), new_state, wrport_idx, data_bit_idx, paths);
+			find_data_feedback(async_rd_bits, sig_a.at(bit_idx), new_state, wrport_idx, data_bit_idx, paths);
 		}
-
-		dict<RTLIL::SigBit, bool> new_state = state;
-		for (auto bit : sig_s)
-			new_state[bit] = false;
-
-		find_data_feedback(async_rd_bits, sig_a.at(bit_idx), new_state, wrport_idx, data_bit_idx, paths);
 	}
 
 	RTLIL::SigBit conditions_to_logic(pool<dict<RTLIL::SigBit, bool>> &conditions, SigBit olden)
@@ -305,7 +335,7 @@ struct OptMemFeedbackWorker
 					sigmap_xmux.add(cell->getPort(ID::Y), sig_a);
 			}
 
-			if (cell->type.in(ID($mux), ID($pmux)))
+			if (cell->type.in(ID($mux), ID($pmux), ID($bmux)))
 			{
 				std::vector<RTLIL::SigBit> sig_y = sigmap(cell->getPort(ID::Y));
 				for (int i = 0; i < int(sig_y.size()); i++)

@@ -73,10 +73,10 @@ protected:
 		Pass::call(&design, "hierarchy -top sub -chparam W 3");
 		RTLIL::Module *top = design.top_module();
 		ASSERT_NE(top, nullptr);
-		EXPECT_TRUE(top->attributes.count(design.twines().find("\\frontend_test_mod")));
+		EXPECT_TRUE(top->attributes.has(design.twines().find("\\frontend_test_mod")));
 		RTLIL::Wire *t = top->wire(design.twines().find("\\t"));
 		ASSERT_NE(t, nullptr);
-		EXPECT_TRUE(t->attributes.count(design.twines().find("\\frontend_test_wire")));
+		EXPECT_TRUE(t->attributes.has(design.twines().find("\\frontend_test_wire")));
 	}
 };
 

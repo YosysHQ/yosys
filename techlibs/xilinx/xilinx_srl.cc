@@ -19,29 +19,25 @@
  */
 
 #include "kernel/yosys.h"
-#include "kernel/sigtools.h"
+#include "techlibs/xilinx/xilinx_srl.h"
 
 USING_YOSYS_NAMESPACE
 PRIVATE_NAMESPACE_BEGIN
 
-#include "techlibs/xilinx/xilinx_srl_pm.h"
-
-void run_fixed(xilinx_srl_pm &pm)
+void run_fixed(XilinxSrlFixed &pm, const XilinxSrlFixed::Match &st)
 {
-	auto &st = pm.st_fixed;
-	auto &ud = pm.ud_fixed;
-	log("Found fixed chain of length %d (%s):\n", GetSize(ud.longest_chain), st.first->type.unescape());
+	log("Found fixed chain of length %d (%s):\n", GetSize(pm.longest_chain), st.first->type.unescape());
 
 	SigSpec initval;
-	for (auto cell : ud.longest_chain) {
+	for (auto cell : pm.longest_chain) {
 		log_debug("    %s\n", cell);
 		if (cell->type.in(ID($_DFF_N_), ID($_DFF_P_), ID($_DFFE_NN_), ID($_DFFE_NP_), ID($_DFFE_PN_), ID($_DFFE_PP_))) {
 			SigBit Q = cell->getPort(ID::Q);
 			log_assert(Q.wire);
-			auto it = Q.wire->attributes.find(ID::init);
-			if (it != Q.wire->attributes.end()) {
-				initval.append(it->second[Q.offset]);
-				it->second.set(Q.offset, State::Sx);
+			if (Q.wire->attributes.has(ID::init)) {
+				Const &init = Q.wire->attributes.at(ID::init);
+				initval.append(init[Q.offset]);
+				init.set(Q.offset, State::Sx);
 			}
 			else
 				initval.append(State::Sx);
@@ -57,13 +53,13 @@ void run_fixed(xilinx_srl_pm &pm)
 		pm.autoremove(cell);
 	}
 
-	auto first_cell = ud.longest_chain.back();
-	auto last_cell = ud.longest_chain.front();
+	auto first_cell = pm.longest_chain.back();
+	auto last_cell = pm.longest_chain.front();
 	Cell *c = pm.module->addCell(NEW_ID, ID($__XILINX_SHREG_));
 	pm.module->swap_names(c, first_cell);
 
 	if (first_cell->type.in(ID($_DFF_N_), ID($_DFF_P_), ID($_DFFE_NN_), ID($_DFFE_NP_), ID($_DFFE_PN_), ID($_DFFE_PP_), ID(FDRE), ID(FDRE_1))) {
-		c->setParam(ID::DEPTH, GetSize(ud.longest_chain));
+		c->setParam(ID::DEPTH, GetSize(pm.longest_chain));
 		c->setParam(ID::INIT, initval.as_const());
 		if (first_cell->type.in(ID($_DFF_P_), ID($_DFFE_PN_), ID($_DFFE_PP_)))
 			c->setParam(ID(CLKPOL), 1);
@@ -87,7 +83,7 @@ void run_fixed(xilinx_srl_pm &pm)
 		c->setPort(ID::C, first_cell->getPort(ID::C));
 		c->setPort(ID::D, first_cell->getPort(ID::D));
 		c->setPort(ID::Q, last_cell->getPort(ID::Q));
-		c->setPort(ID::L, GetSize(ud.longest_chain)-1);
+		c->setPort(ID::L, GetSize(pm.longest_chain)-1);
 		if (first_cell->type.in(ID($_DFF_N_), ID($_DFF_P_)))
 			c->setPort(ID::E, State::S1);
 		else if (first_cell->type.in(ID($_DFFE_NN_), ID($_DFFE_NP_), ID($_DFFE_PN_), ID($_DFFE_PP_)))
@@ -103,42 +99,47 @@ void run_fixed(xilinx_srl_pm &pm)
 	log("    -> %s (%s)\n", c, c->type.unescape());
 }
 
-void run_variable(xilinx_srl_pm &pm)
+void detach_bmux_lane(Cell *bmux, int lane)
 {
-	auto &st = pm.st_variable;
-	auto &ud = pm.ud_variable;
+	SigSpec A = bmux->getPort(ID::A);
+	SigSpec Y = bmux->getPort(ID::Y);
+	for (int i = lane; i < GetSize(A); i += GetSize(Y))
+		A[i] = State::Sx;
+	Y[lane] = bmux->module->addWire(NEW_ID);
+	bmux->setPort(ID::A, A);
+	bmux->setPort(ID::Y, Y);
+}
 
-	log("Found variable chain of length %d (%s):\n", GetSize(ud.chain), st.first->type.unescape());
+void run_variable(XilinxSrlVariable &pm, const XilinxSrlVariable::Match &st)
+{
+	log("Found variable chain of length %d (%s):\n", GetSize(pm.chain), st.first->type.unescape());
 
 	SigSpec initval;
-	for (const auto &i : ud.chain) {
+	for (const auto &i : pm.chain) {
 		auto cell = i.first;
 		auto slice = i.second;
 		log_debug("    %s\n", cell);
 		if (cell->type.in(ID($_DFF_N_), ID($_DFF_P_), ID($_DFFE_NN_), ID($_DFFE_NP_), ID($_DFFE_PN_), ID($_DFFE_PP_), ID($dff), ID($dffe))) {
 			SigBit Q = cell->getPort(ID::Q)[slice];
 			log_assert(Q.wire);
-			auto it = Q.wire->attributes.find(ID::init);
-			if (it != Q.wire->attributes.end()) {
-				initval.append(it->second[Q.offset]);
-				it->second.set(Q.offset, State::Sx);
-			}
+			// keep init, the flops can stay alive
+			if (Q.wire->attributes.has(ID::init))
+				initval.append(Q.wire->attributes.at(ID::init)[Q.offset]);
 			else
 				initval.append(State::Sx);
 		}
 		else
 			log_abort();
 	}
-	pm.autoremove(st.shiftx);
 
-	auto first_cell = ud.chain.back().first;
-	auto first_slice = ud.chain.back().second;
+	auto first_cell = pm.chain.back().first;
+	auto first_slice = pm.chain.back().second;
 
 	Cell *c = pm.module->addCell(NEW_ID, ID($__XILINX_SHREG_));
 	pm.module->swap_names(c, first_cell);
 
 	if (first_cell->type.in(ID($_DFF_N_), ID($_DFF_P_), ID($_DFFE_NN_), ID($_DFFE_NP_), ID($_DFFE_PN_), ID($_DFFE_PP_), ID($dff), ID($dffe))) {
-		c->setParam(ID::DEPTH, GetSize(ud.chain));
+		c->setParam(ID::DEPTH, GetSize(pm.chain));
 		c->setParam(ID::INIT, initval.as_const());
 		Const clkpol, enpol;
 		if (first_cell->type.in(ID($_DFF_P_), ID($_DFFE_PN_), ID($_DFFE_PP_)))
@@ -167,8 +168,8 @@ void run_variable(xilinx_srl_pm &pm)
 		else
 			log_abort();
 		c->setPort(ID::D, first_cell->getPort(ID::D)[first_slice]);
-		c->setPort(ID::Q, st.shiftx->getPort(ID::Y));
-		c->setPort(ID::L, st.shiftx->getPort(ID::B));
+		c->setPort(ID::Q, st.shiftx->getPort(ID::Y)[st.lane]);
+		c->setPort(ID::L, st.shiftx->getPort(st.shiftx->type == ID($bmux) ? ID::S : ID::B));
 		if (first_cell->type.in(ID($_DFF_N_), ID($_DFF_P_), ID($dff)))
 			c->setPort(ID::E, State::S1);
 		else if (first_cell->type.in(ID($_DFFE_NN_), ID($_DFFE_NP_), ID($_DFFE_PN_), ID($_DFFE_PP_)))
@@ -180,6 +181,11 @@ void run_variable(xilinx_srl_pm &pm)
 	}
 	else
 		log_abort();
+
+	if (st.stride == 1)
+		pm.autoremove(st.shiftx);
+	else
+		detach_bmux_lane(st.shiftx, st.lane);
 
 	log("    -> %s (%s)\n", c, c->type.unescape());
 }
@@ -206,7 +212,7 @@ struct XilinxSrlPass : public Pass {
 		log("\n");
 		log("    -variable\n");
 		log("        infer variable-length shift registers (i.e. fixed-length shifts where\n");
-		log("        each element also fans-out to a $shiftx cell).\n");
+		log("        each element also fans-out to a $shiftx or $bmux cell).\n");
 		log("\n");
 	}
 
@@ -241,14 +247,17 @@ struct XilinxSrlPass : public Pass {
 			log_cmd_error("'-fixed' and/or '-variable' must be specified.\n");
 
 		for (auto module : design->selected_modules()) {
-			auto pm = xilinx_srl_pm(module, module->selected_cells());
-			pm.ud_fixed.minlen = minlen;
-			pm.ud_variable.minlen = minlen;
+			MatchContext ctx(module);
+			vector<Cell*> cells = module->selected_cells();
+			XilinxSrlFixed srl_fixed(ctx, cells);
+			XilinxSrlVariable srl_variable(ctx, cells);
+			srl_fixed.minlen = minlen;
+			srl_variable.minlen = minlen;
 
 			if (fixed)
-				pm.run_fixed(run_fixed);
+				srl_fixed.run(run_fixed);
 			if (variable)
-				pm.run_variable(run_variable);
+				srl_variable.run(run_variable);
 		}
 	}
 } XilinxSrlPass;

@@ -49,8 +49,8 @@ struct BlackboxPass : public Pass {
 		for (auto module : design->selected_whole_modules_warn(true))
 		{
 			module->makeblackbox();
-			module->set_bool_attribute(ID::blackbox);
-			module->set_bool_attribute(ID::whitebox, false);
+			module->attributes.set_bool(ID::blackbox);
+			module->attributes.set_bool(ID::whitebox, false);
 		}
 	}
 } BlackboxPass;

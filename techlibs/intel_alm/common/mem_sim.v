@@ -46,7 +46,8 @@ module MISTRAL_MLAB(input [4:0] A1ADDR, input A1DATA, A1EN,
     (* clkbuf_sink *) input CLK1,
     input [4:0] B1ADDR, output B1DATA);
 
-reg [31:0] mem = 32'b0;
+parameter INIT = 32'b0;
+reg [31:0] mem = INIT;
 
 `ifdef cyclonev
 `ifdef TIMING
@@ -105,11 +106,11 @@ endspecify
 `endif
 
 always @(posedge CLK1) begin
-    if (!A1EN)
-        mem[(A1ADDR + 1) * CFG_DBITS - 1 : A1ADDR * CFG_DBITS] <= A1DATA;
+    if ((CFG_DBITS == 40 && A1EN) || (CFG_DBITS != 40 && !A1EN))
+        mem[A1ADDR * CFG_DBITS +: CFG_DBITS] <= A1DATA;
 
     if (B1EN)
-        B1DATA <= mem[(B1ADDR + 1) * CFG_DBITS - 1 : B1ADDR * CFG_DBITS];
+        B1DATA <= mem[B1ADDR * CFG_DBITS +: CFG_DBITS];
 end
 
 endmodule

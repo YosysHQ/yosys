@@ -55,9 +55,10 @@ using McmGroupMap = std::map<std::pair<SigSpec, bool>, McmGroup>;
 struct McmPlan {
 	std::vector<int> active_items;
 	std::vector<AOp> ops;
+	std::set<UnsignedContainer> negated;
 	std::map<UnsignedContainer, int> demand;
 	std::map<UnsignedContainer, int> raw_width;
-	int realized_depth = 0;
+	std::map<UnsignedContainer, int> depths;
 	long long shared_cost = 0;
 	long long independent_cost = 0;
 };
@@ -174,9 +175,14 @@ struct McmWorker {
 		return groups;
 	}
 
+	static bool needs_neg(const McmPlan &plan, const McmItem &item)
+	{
+		return item.is_negative && !plan.negated.count(oddify(item.magnitude));
+	}
+
 	bool select_active_items(const McmGroup &group, const AdderGraph &graph, McmPlan &plan)
 	{
-		std::map<UnsignedContainer, int> depths;
+		auto &depths = plan.depths;
 		depths[1] = 0;
 		std::function<int(const UnsignedContainer &)> depth_of = [&](const UnsignedContainer &value) {
 			if (depths.count(value))
@@ -193,7 +199,6 @@ struct McmWorker {
 				continue;
 			}
 			plan.active_items.push_back(i);
-			plan.realized_depth = std::max(plan.realized_depth, depth);
 		}
 		return !plan.active_items.empty();
 	}
@@ -213,6 +218,56 @@ struct McmWorker {
 		};
 		for (int i : plan.active_items)
 			mark_live(oddify(group.items[i].magnitude));
+	}
+
+	bool to_subtraction(AOp &op) const
+	{
+		if (op.cfg.sub)
+			return true;
+		BigUnsigned u = op.u.to_big_unsigned(), v = op.v.to_big_unsigned();
+		for (int shift = config.min_shift; shift <= config.max_shift; shift++)
+			for (AOpCfg cfg : {AOpCfg{shift, 0, 0, true}, AOpCfg{0, shift, 0, true}}) {
+				UnsignedContainer raw = cfg.eval(u, v);
+				if (oddify(raw) != op.res)
+					continue;
+				cfg.norm = shift_of(raw);
+				op.cfg = cfg;
+				return true;
+			}
+		return false;
+	}
+
+	// collects the nodes that have to be positive:
+	//   pos(1), pos(n) if n is a positive output
+	//   pos(u +- v) -> pos(u), pos(v)
+	//   !pos(u - v) -> pos(u), pos(v), swapped to negate
+	//   !pos(u + v) -> an operand may carry the sign
+	std::set<UnsignedContainer> find_positive(const McmGroup &group, McmPlan &plan) const
+	{
+		std::set<UnsignedContainer> positive{1};
+		// additions with no sign to flip
+		for (AOp op : plan.ops)
+			if (positive.count(op.u) && positive.count(op.v) && !to_subtraction(op))
+				positive.insert(op.res);
+		for (int i : plan.active_items)
+			if (!group.items[i].is_negative)
+				positive.insert(oddify(group.items[i].magnitude));
+
+		for (auto it = plan.ops.rbegin(); it != plan.ops.rend(); ++it) {
+			auto &op = *it;
+			if (positive.count(op.res) || to_subtraction(op)) {
+				positive.insert(op.u);
+				positive.insert(op.v);
+			}
+		}
+		return positive;
+	}
+
+	void mark_negated(const std::set<UnsignedContainer> &positive, McmPlan &plan) const
+	{
+		for (auto &op : plan.ops)
+			if (!positive.count(op.res) && (op.cfg.sub || plan.negated.count(op.u) || plan.negated.count(op.v)))
+				plan.negated.insert(op.res);
 	}
 
 	void propagate_widths(const McmGroup &group, McmPlan &plan)
@@ -264,6 +319,8 @@ struct McmWorker {
 		if (!select_active_items(group, graph, plan))
 			return false;
 		prune_graph(group, graph, plan);
+		auto positive = find_positive(group, plan);
+		mark_negated(positive, plan);
 		propagate_widths(group, plan);
 		return true;
 	}
@@ -281,10 +338,13 @@ struct McmWorker {
 			SigSpec a = shl(nodes.at(op.u), op.cfg.su, width, group.is_signed);
 			SigSpec b = shl(nodes.at(op.v), op.cfg.sv, width, group.is_signed);
 
-			if (op.cfg.sub && (op.u.to_big_unsigned() << op.cfg.su) < (op.v.to_big_unsigned() << op.cfg.sv))
+			// a sub is swapped to negate it, an add takes the sign from its operands
+			bool u_negated = plan.negated.contains(op.u), v_negated = plan.negated.contains(op.v);
+			bool u_is_smaller = (op.u.to_big_unsigned() << op.cfg.su) < (op.v.to_big_unsigned() << op.cfg.sv);
+			if (op.cfg.sub ? u_is_smaller != plan.negated.contains(op.res) : v_negated)
 				std::swap(a, b);
 			SigSpec y = module->addWire(NEW_ID, width);
-			if (!op.cfg.sub)
+			if (!op.cfg.sub && u_negated == v_negated)
 				module->addAdd(NEW_ID, a, b, y, group.is_signed);
 			else
 				module->addSub(NEW_ID, a, b, y, group.is_signed);
@@ -303,7 +363,7 @@ struct McmWorker {
 			log_assert(nodes.count(odd));
 			SigSpec output = item.cell->getPort(ID::Y);
 			SigSpec value = shl(nodes.at(odd), shift, GetSize(output), group.is_signed);
-			if (item.is_negative && item.magnitude != 0) {
+			if (needs_neg(plan, item)) {
 				SigSpec negated = module->addWire(NEW_ID, GetSize(output));
 				module->addNeg(NEW_ID, value, negated, group.is_signed);
 				value = negated;
@@ -349,11 +409,15 @@ struct McmWorker {
 		emit_plan(group, plan);
 		n_groups++;
 
-		int negations = std::count_if(plan.active_items.begin(), plan.active_items.end(),
-				[&](int i) { return group.items[i].is_negative; });
+		int negations = 0, depth = 0;
+		for (int i : plan.active_items) {
+			int negation = needs_neg(plan, group.items[i]) ? 1 : 0;
+			negations += negation;
+			depth = std::max(depth, plan.depths.at(oddify(group.items[i].magnitude)) + negation);
+		}
 		log("  mcm: %d constant multiplier(s) sharing one operand -> %d adder(s), depth %d, "
 				"estimated bit cost %lld (independent %lld).\n", GetSize(plan.active_items),
-				GetSize(plan.ops) + negations, plan.realized_depth, plan.shared_cost, plan.independent_cost);
+				GetSize(plan.ops) + negations, depth, plan.shared_cost, plan.independent_cost);
 	}
 
 	void run()

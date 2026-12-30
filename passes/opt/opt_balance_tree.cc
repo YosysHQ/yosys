@@ -20,6 +20,7 @@
  */
 
 #include "kernel/yosys.h"
+#include "kernel/attributes/transfer.h"
 #include "kernel/sigtools.h"
 #include "kernel/utils.h"
 
@@ -69,11 +70,15 @@ struct OptBalanceTreeWorker {
 		return y_width >= natural_width;
 	}
 
+	bool is_same_signedness(Cell *a, Cell *b) {
+		return a->getParam(ID::A_SIGNED).as_bool() == b->getParam(ID::A_SIGNED).as_bool();
+	}
+
 	// Get the driver of a cell input port if it continues the chain, else nullptr
 	Cell *chain_driver(Cell *cell, IdString port, IdString cell_type) {
 		auto sig = sigmap(cell->getPort(port));
 		Cell *drv = sig_to_driver[sig];
-		if (!drv || !is_right_type(drv, cell_type))
+		if (!drv || !is_right_type(drv, cell_type) || !is_same_signedness(drv, cell))
 			return nullptr;
 		for (auto bit : sig)
 			if (input_port_sigs.count(bit) && !consumed_cells.count(drv))
@@ -97,7 +102,7 @@ struct OptBalanceTreeWorker {
 			Cell* new_cell = module->addCell(NEW_ID, cell_type);
 
 			// Copy attributes from reference cell
-			new_cell->attributes = cell->attributes;
+			copy_attributes(new_cell, cell);
 
 			// Create output wire
 			int out_width = cell->getParam(ID::Y_WIDTH).as_int();
@@ -132,7 +137,7 @@ struct OptBalanceTreeWorker {
 		Cell* new_cell = module->addCell(NEW_ID, cell_type);
 
 		// Copy attributes from reference cell
-		new_cell->attributes = cell->attributes;
+		copy_attributes(new_cell, cell);
 
 		// Create output wire
 		int out_width = cell->getParam(ID::Y_WIDTH).as_int();
@@ -215,9 +220,9 @@ struct OptBalanceTreeWorker {
 						if (!visited_loads.insert(x).second)
 							continue;
 
-						// If not the correct type, don't follow any further
+						// If not the correct type or signedness, don't follow any further
 						// (but add the originating cell to the list of sinks)
-						if (!is_right_type(x, cell_type))
+						if (!is_right_type(x, cell_type) || !is_same_signedness(x, cell))
 						{
 							sinks.insert(cell);
 							continue;
@@ -293,7 +298,6 @@ struct OptBalanceTreeWorker {
 					// drivers, counting the paths leading back to the head so
 					// reconvergent sources are counted with multiplicity
 					dict<SigSpec, int> sources;
-					dict<SigSpec, bool> signeds;
 					int inner_cells = GetSize(toposort.sorted) - 1;
 					dict<Cell*, int> reach;
 					reach[head_cell] = 1;
@@ -306,7 +310,6 @@ struct OptBalanceTreeWorker {
 							} else {
 								auto sig = sigmap(x->getPort(port));
 								sources[sig] += reach[x];
-								signeds[sig] = x->getParam(port == ID::A ? ID::A_SIGNED : ID::B_SIGNED).as_bool();
 							}
 						}
 					}
@@ -318,17 +321,10 @@ struct OptBalanceTreeWorker {
 
 						// Build a vector of all source signals
 						vector<SigSpec> source_signals;
-						vector<bool> signed_flags;
 						for (auto &source : sources) {
 							for (int i = 0; i < source.second; i++) {
 								source_signals.push_back(source.first);
-								signed_flags.push_back(signeds[source.first]);
 							}
-						}
-
-						// If not all signed flags are the same, do not balance
-						if (!std::all_of(signed_flags.begin(), signed_flags.end(), [&](bool flag) { return flag == signed_flags[0]; })) {
-							continue;
 						}
 
 						// Create the balanced tree

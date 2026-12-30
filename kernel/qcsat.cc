@@ -44,7 +44,7 @@ void QuickConeSat::prepare()
 		modwalker.get_drivers(portbits, bits_queue);
 
 		for (auto bit : bits_queue)
-			if (bit.wire && bit.wire->get_bool_attribute(ID::onehot) && !imported_onehot.count(bit.wire))
+			if (bit.wire && bit.wire->attributes.get_bool(ID::onehot) && !imported_onehot.count(bit.wire))
 			{
 				std::vector<int> bits = satgen.importSigSpec(bit.wire);
 				for (int i : bits)

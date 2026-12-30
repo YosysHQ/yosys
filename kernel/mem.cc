@@ -17,10 +17,19 @@
  *
  */
 
+#include "kernel/attributes/transfer.h"
 #include "kernel/mem.h"
 #include "kernel/ff.h"
 
 USING_YOSYS_NAMESPACE
+
+template<typename Name>
+static Wire *add_wire_with_src(Module *module, Name name, int width, SrcRef src)
+{
+	Wire *wire = module->addWire(std::move(name), width);
+	wire->attributes.set_src(src);
+	return wire;
+}
 
 void Mem::remove() {
 	if (cell) {
@@ -126,7 +135,7 @@ void Mem::emit() {
 			cell = module->addCell(memid, ID($mem_v2));
 		}
 		cell->type = ID($mem_v2);
-		cell->attributes = attributes;
+		copy_attributes(cell, this);
 		cell->parameters[ID::MEMID] = Const(memid.str());
 		cell->parameters[ID::WIDTH] = Const(width);
 		cell->parameters[ID::OFFSET] = Const(start_offset);
@@ -154,9 +163,7 @@ void Mem::emit() {
 		Const::Builder rd_srst_value_builder;
 		Const::Builder rd_init_value_builder;
 		for (auto &port : rd_ports) {
-			for (auto attr: port.attributes)
-				if (!cell->has_attribute(attr.first))
-					cell->attributes.insert(attr);
+			fill_attributes(cell, {module, &port});
 			if (port.cell) {
 				module->remove(port.cell);
 				port.cell = nullptr;
@@ -232,9 +239,7 @@ void Mem::emit() {
 		Const::Builder wr_clk_polarity_builder;
 		Const::Builder wr_priority_mask_builder;
 		for (auto &port : wr_ports) {
-			for (auto attr: port.attributes)
-				if (!cell->has_attribute(attr.first))
-					cell->attributes.insert(attr);
+			fill_attributes(cell, {module, &port});
 			if (port.cell) {
 				module->remove(port.cell);
 				port.cell = nullptr;
@@ -275,9 +280,7 @@ void Mem::emit() {
 		cell->setPort(ID::WR_ADDR, wr_addr);
 		cell->setPort(ID::WR_DATA, wr_data);
 		for (auto &init : inits) {
-			for (auto attr: init.attributes)
-				if (!cell->has_attribute(attr.first))
-					cell->attributes.insert(attr);
+			fill_attributes(cell, {module, &init});
 			if (init.cell) {
 				module->remove(init.cell);
 				init.cell = nullptr;
@@ -297,12 +300,12 @@ void Mem::emit() {
 		mem->width = width;
 		mem->start_offset = start_offset;
 		mem->size = size;
-		mem->attributes = attributes;
+		copy_attributes(mem, this);
 		for (auto &port : rd_ports) {
 			if (!port.cell)
 				port.cell = module->addCell(NEW_ID, ID($memrd_v2));
 			port.cell->type = ID($memrd_v2);
-			port.cell->attributes = port.attributes;
+			copy_attributes(port.cell, {module, &port});
 			port.cell->parameters[ID::MEMID] = memid.str();
 			port.cell->parameters[ID::ABITS] = GetSize(port.addr);
 			port.cell->parameters[ID::WIDTH] = width << port.wide_log2;
@@ -327,7 +330,7 @@ void Mem::emit() {
 			if (!port.cell)
 				port.cell = module->addCell(NEW_ID, ID($memwr_v2));
 			port.cell->type = ID($memwr_v2);
-			port.cell->attributes = port.attributes;
+			copy_attributes(port.cell, {module, &port});
 			if (port.cell->parameters.count(ID::PRIORITY))
 				port.cell->parameters.erase(ID::PRIORITY);
 			port.cell->parameters[ID::MEMID] = memid.str();
@@ -352,7 +355,7 @@ void Mem::emit() {
 					init.cell->unsetPort(ID::EN);
 				init.cell->type = v2 ? ID($meminit_v2) : ID($meminit);
 			}
-			init.cell->attributes = init.attributes;
+			copy_attributes(init.cell, {module, &init});
 			init.cell->parameters[ID::MEMID] = memid.str();
 			init.cell->parameters[ID::ABITS] = GetSize(init.addr);
 			init.cell->parameters[ID::WIDTH] = width;
@@ -563,7 +566,7 @@ namespace {
 		Mem res(module, mem->name, mem->width, mem->start_offset, mem->size);
 		res.packed = false;
 		res.mem = mem;
-		res.attributes = mem->attributes;
+		copy_attributes(&res, mem);
 		std::vector<bool> rd_transparent;
 		std::vector<int> wr_portid;
 		if (index.rd_ports.count(memid)) {
@@ -571,7 +574,7 @@ namespace {
 				MemRd mrd;
 				bool is_compat = cell->type == ID($memrd);
 				mrd.cell = cell;
-				mrd.attributes = cell->attributes;
+				copy_attributes({module, &mrd}, cell);
 				mrd.clk_enable = cell->parameters.at(ID::CLK_ENABLE).as_bool();
 				mrd.clk_polarity = cell->parameters.at(ID::CLK_POLARITY).as_bool();
 				mrd.clk = cell->getPort(ID::CLK);
@@ -615,7 +618,7 @@ namespace {
 				MemWr mwr;
 				bool is_compat = cell->type == ID($memwr);
 				mwr.cell = cell;
-				mwr.attributes = cell->attributes;
+				copy_attributes({module, &mwr}, cell);
 				mwr.clk_enable = cell->parameters.at(ID::CLK_ENABLE).as_bool();
 				mwr.clk_polarity = cell->parameters.at(ID::CLK_POLARITY).as_bool();
 				mwr.clk = cell->getPort(ID::CLK);
@@ -659,7 +662,7 @@ namespace {
 			for (auto cell : index.inits.at(memid)) {
 				MemInit init;
 				init.cell = cell;
-				init.attributes = cell->attributes;
+				copy_attributes({module, &init}, cell);
 				auto addr = cell->getPort(ID::ADDR);
 				auto data = cell->getPort(ID::DATA);
 				if (!addr.is_fully_const())
@@ -725,7 +728,7 @@ namespace {
 		int abits = cell->parameters.at(ID::ABITS).as_int();
 		res.packed = true;
 		res.cell = cell;
-		res.attributes = cell->attributes;
+		copy_attributes(&res, cell);
 		Const &init = cell->parameters.at(ID::INIT);
 		if (!init.is_fully_undef()) {
 			int pos = 0;
@@ -888,6 +891,7 @@ Cell *Mem::extract_rdff(int idx, FfInitVals *initvals) {
 		return nullptr;
 
 	log_assert(module && module->design);
+	SrcRef mem_src = attributes.get_src();
 	std::string memid_str = memid.str();
 
 	Cell *c;
@@ -926,7 +930,7 @@ Cell *Mem::extract_rdff(int idx, FfInitVals *initvals) {
 
 		if (width)
 		{
-			SigSpec sig_q = module->addWire(stringf("$%s$rdreg[%d]$q", memid_str, idx), width);
+			SigSpec sig_q = add_wire_with_src(module, stringf("$%s$rdreg[%d]$q", memid_str, idx), width, mem_src);
 			SigSpec sig_d;
 
 			int pos = 0;
@@ -936,7 +940,7 @@ Cell *Mem::extract_rdff(int idx, FfInitVals *initvals) {
 					port.addr[i] = sig_q[pos++];
 				}
 
-			c = module->addDff(stringf("$%s$rdreg[%d]", memid_str, idx), port.clk, sig_d, sig_q, port.clk_polarity);
+			c = module->addDff(stringf("$%s$rdreg[%d]", memid_str, idx), port.clk, sig_d, sig_q, port.clk_polarity, mem_src);
 		} else {
 			c = nullptr;
 		}
@@ -945,7 +949,7 @@ Cell *Mem::extract_rdff(int idx, FfInitVals *initvals) {
 	{
 		log_assert(port.arst == State::S0 || port.srst == State::S0);
 
-		SigSpec async_d = module->addWire(stringf("$%s$rdreg[%d]$d", memid_str, idx), GetSize(port.data));
+		SigSpec async_d = add_wire_with_src(module, stringf("$%s$rdreg[%d]$d", memid_str, idx), GetSize(port.data), mem_src);
 		SigSpec sig_d = async_d;
 
 		for (int i = 0; i < GetSize(wr_ports); i++) {
@@ -968,7 +972,7 @@ Cell *Mem::extract_rdff(int idx, FfInitVals *initvals) {
 						raddr = port.sub_addr(sub);
 					SigSpec addr_eq;
 					if (raddr != waddr)
-						addr_eq = module->Eq(stringf("$%s$rdtransen[%d][%d][%d]$d", memid_str, idx, i, sub), raddr, waddr);
+						addr_eq = module->Eq(stringf("$%s$rdtransen[%d][%d][%d]$d", memid_str, idx, i, sub), raddr, waddr, false, mem_src);
 					int pos = 0;
 					int ewidth = width << min_wide_log2;
 					int wsub = wide_write ? sub : 0;
@@ -981,10 +985,10 @@ Cell *Mem::extract_rdff(int idx, FfInitVals *initvals) {
 						SigSpec other = port.transparency_mask[i] ? wport.data.extract(pos + wsub * width, epos-pos) : Const(State::Sx, epos-pos);
 						SigSpec cond;
 						if (raddr != waddr)
-							cond = module->And(stringf("$%s$rdtransgate[%d][%d][%d][%d]$d", memid_str, idx, i, sub, pos), wport.en[pos + wsub * width], addr_eq);
+							cond = module->And(stringf("$%s$rdtransgate[%d][%d][%d][%d]$d", memid_str, idx, i, sub, pos), wport.en[pos + wsub * width], addr_eq, false, mem_src);
 						else
 							cond = wport.en[pos + wsub * width];
-						SigSpec merged = module->Mux(stringf("$%s$rdtransmux[%d][%d][%d][%d]$d", memid_str, idx, i, sub, pos), cur, other, cond);
+						SigSpec merged = module->Mux(stringf("$%s$rdtransmux[%d][%d][%d][%d]$d", memid_str, idx, i, sub, pos), cur, other, cond, mem_src);
 						sig_d.replace(pos + rsub * width, merged);
 						pos = epos;
 					}
@@ -994,6 +998,7 @@ Cell *Mem::extract_rdff(int idx, FfInitVals *initvals) {
 
 		IdString name = module->twines().add(stringf("$%s$rdreg[%d]", memid_str, idx));
 		FfData ff(module, initvals, name);
+		absorb_attributes(&ff, this);
 		ff.width = GetSize(port.data);
 		ff.has_clk = true;
 		ff.sig_clk = port.clk;
@@ -1130,7 +1135,7 @@ void Mem::emulate_priority(int idx1, int idx2, FfInitVals *initvals)
 			addr1 = port1.sub_addr(sub);
 		else
 			addr2 = port2.sub_addr(sub);
-		SigSpec addr_eq = module->Eq(NEW_ID, addr1, addr2);
+		SigSpec addr_eq = module->Eq(NEW_ID, addr1, addr2, false, attributes.get_src());
 		int ewidth = width << min_wide_log2;
 		int sub1 = wide1 ? sub : 0;
 		int sub2 = wide1 ? 0 : sub;
@@ -1142,9 +1147,9 @@ void Mem::emulate_priority(int idx1, int idx2, FfInitVals *initvals)
 			if (cache.count(key)) {
 				en1 = cache[key];
 			} else {
-				SigBit active2 = module->And(NEW_ID, addr_eq, en2);
-				SigBit nactive2 = module->Not(NEW_ID, active2);
-				en1 = cache[key] = module->And(NEW_ID, en1, nactive2);
+				SigBit active2 = module->And(NEW_ID, addr_eq, en2, false, attributes.get_src());
+				SigBit nactive2 = module->Not(NEW_ID, active2, false, attributes.get_src());
+				en1 = cache[key] = module->And(NEW_ID, en1, nactive2, false, attributes.get_src());
 			}
 		}
 	}
@@ -1168,8 +1173,8 @@ void Mem::emulate_transparency(int widx, int ridx, FfInitVals *initvals) {
 	// The write data FF doesn't need full reset/init behavior, as it'll be masked by
 	// the mux whenever this would be relevant.  It does, however, need to have the same
 	// clock enable signal as the read port.
-	SigSpec wdata_q = module->addWire(NEW_ID, GetSize(wport.data));
-	module->addDffe(NEW_ID, rport.clk, rport.en, wport.data, wdata_q, rport.clk_polarity, true);
+	SigSpec wdata_q = add_wire_with_src(module, NEW_ID, GetSize(wport.data), attributes.get_src());
+	module->addDffe(NEW_ID, rport.clk, rport.en, wport.data, wdata_q, rport.clk_polarity, true, attributes.get_src());
 	for (int sub = 0; sub < (1 << max_wide_log2); sub += (1 << min_wide_log2)) {
 		SigSpec raddr = rport.addr;
 		SigSpec waddr = wport.addr;
@@ -1180,26 +1185,27 @@ void Mem::emulate_transparency(int widx, int ridx, FfInitVals *initvals) {
 				raddr = rport.sub_addr(sub);
 		SigSpec addr_eq;
 		if (raddr != waddr)
-			addr_eq = module->Eq(NEW_ID, raddr, waddr);
+			addr_eq = module->Eq(NEW_ID, raddr, waddr, false, attributes.get_src());
 		int pos = 0;
 		int ewidth = width << min_wide_log2;
 		int wsub = wide_write ? sub : 0;
 		int rsub = wide_write ? 0 : sub;
-		SigSpec rdata_a = module->addWire(NEW_ID, ewidth);
+		SigSpec rdata_a = add_wire_with_src(module, NEW_ID, ewidth, attributes.get_src());
 		while (pos < ewidth) {
 			int epos = pos;
 			while (epos < ewidth && wport.en[epos + wsub * width] == wport.en[pos + wsub * width])
 				epos++;
 			SigSpec cond;
 			if (raddr != waddr)
-				cond = module->And(NEW_ID, wport.en[pos + wsub * width], addr_eq);
+				cond = module->And(NEW_ID, wport.en[pos + wsub * width], addr_eq, false, attributes.get_src());
 			else
 				cond = wport.en[pos + wsub * width];
-			SigSpec cond_q = module->addWire(NEW_ID);
+			Wire *cond_q = add_wire_with_src(module, NEW_ID, 1, attributes.get_src());
 			// The FF for storing the bypass enable signal must be carefully
 			// constructed to preserve the overall init/reset/enable behavior
 			// of the whole port.
 			FfData ff(module, initvals, NEW_ID);
+			ff.attributes.set_src(attributes.get_src());
 			ff.width = 1;
 			ff.sig_q = cond_q;
 			ff.sig_d = cond;
@@ -1233,7 +1239,7 @@ void Mem::emulate_transparency(int widx, int ridx, FfInitVals *initvals) {
 			SigSpec cur = rdata_a.extract(pos, epos-pos);
 			SigSpec other = wdata_q.extract(pos + wsub * width, epos-pos);
 			SigSpec dest = rport.data.extract(pos + rsub * width, epos-pos);
-			module->addMux(NEW_ID, cur, other, cond_q, dest);
+			module->addMux(NEW_ID, cur, other, cond_q, dest, attributes.get_src());
 			pos = epos;
 		}
 		rport.data.replace(rsub * width, rdata_a);
@@ -1379,8 +1385,8 @@ void Mem::widen_wr_port(int idx, int wide_log2) {
 			} else {
 				// May or may not write to this subword.
 				new_data.append(port.data);
-				SigSpec addr_eq = module->Eq(NEW_ID, addr_lo, cur_addr_lo);
-				SigSpec en = module->Mux(NEW_ID, Const(State::S0, GetSize(port.data)), port.en, addr_eq);
+				SigSpec addr_eq = module->Eq(NEW_ID, addr_lo, cur_addr_lo, false, attributes.get_src());
+				SigSpec en = module->Mux(NEW_ID, Const(State::S0, GetSize(port.data)), port.en, addr_eq, attributes.get_src());
 				new_en.append(en);
 			}
 		}
@@ -1395,11 +1401,13 @@ void Mem::emulate_rden(int idx, FfInitVals *initvals) {
 	auto &port = rd_ports[idx];
 	log_assert(port.clk_enable);
 	emulate_rd_ce_over_srst(idx);
-	Wire *new_data = module->addWire(NEW_ID, GetSize(port.data));
-	Wire *prev_data = module->addWire(NEW_ID, GetSize(port.data));
-	Wire *sel = module->addWire(NEW_ID);
+	Wire *new_data = add_wire_with_src(module, NEW_ID, GetSize(port.data), attributes.get_src());
+	Wire *prev_data = add_wire_with_src(module, NEW_ID, GetSize(port.data), attributes.get_src());
+	Wire *sel = add_wire_with_src(module, NEW_ID, 1, attributes.get_src());
 	FfData ff_sel(module, initvals, NEW_ID);
+	ff_sel.attributes.set_src(attributes.get_src());
 	FfData ff_data(module, initvals, NEW_ID);
+	ff_data.attributes.set_src(attributes.get_src());
 	ff_sel.width = 1;
 	ff_sel.has_clk = true;
 	ff_sel.sig_clk = port.clk;
@@ -1447,7 +1455,7 @@ void Mem::emulate_rden(int idx, FfInitVals *initvals) {
 	}
 	ff_sel.emit();
 	ff_data.emit();
-	module->addMux(NEW_ID, prev_data, new_data, sel, port.data);
+	module->addMux(NEW_ID, prev_data, new_data, sel, port.data, attributes.get_src());
 	port.data = new_data;
 	port.en = State::S1;
 }
@@ -1455,9 +1463,10 @@ void Mem::emulate_rden(int idx, FfInitVals *initvals) {
 void Mem::emulate_reset(int idx, bool emu_init, bool emu_arst, bool emu_srst, FfInitVals *initvals) {
 	auto &port = rd_ports[idx];
 	if (emu_init && !port.init_value.is_fully_undef()) {
-		Wire *sel = module->addWire(NEW_ID);
+		Wire *sel = add_wire_with_src(module, NEW_ID, 1, attributes.get_src());
 		FfData ff_sel(module, initvals, NEW_ID);
-		Wire *new_data = module->addWire(NEW_ID, GetSize(port.data));
+		ff_sel.attributes.set_src(attributes.get_src());
+		Wire *new_data = add_wire_with_src(module, NEW_ID, GetSize(port.data), attributes.get_src());
 		ff_sel.width = 1;
 		ff_sel.has_clk = true;
 		ff_sel.sig_clk = port.clk;
@@ -1496,14 +1505,15 @@ void Mem::emulate_reset(int idx, bool emu_init, bool emu_arst, bool emu_srst, Ff
 			}
 		}
 		ff_sel.emit();
-		module->addMux(NEW_ID, port.init_value, new_data, sel, port.data);
+		module->addMux(NEW_ID, port.init_value, new_data, sel, port.data, attributes.get_src());
 		port.data = new_data;
 		port.init_value = Const(State::Sx, GetSize(port.data));
 	}
 	if (emu_arst && port.arst != State::S0) {
-		Wire *sel = module->addWire(NEW_ID);
+		Wire *sel = add_wire_with_src(module, NEW_ID, 1, attributes.get_src());
 		FfData ff_sel(module, initvals, NEW_ID);
-		Wire *new_data = module->addWire(NEW_ID, GetSize(port.data));
+		ff_sel.attributes.set_src(attributes.get_src());
+		Wire *new_data = add_wire_with_src(module, NEW_ID, GetSize(port.data), attributes.get_src());
 		ff_sel.width = 1;
 		ff_sel.has_clk = true;
 		ff_sel.sig_clk = port.clk;
@@ -1536,14 +1546,15 @@ void Mem::emulate_reset(int idx, bool emu_init, bool emu_arst, bool emu_srst, Ff
 			}
 		}
 		ff_sel.emit();
-		module->addMux(NEW_ID, port.arst_value, new_data, sel, port.data);
+		module->addMux(NEW_ID, port.arst_value, new_data, sel, port.data, attributes.get_src());
 		port.data = new_data;
 		port.arst = State::S0;
 	}
 	if (emu_srst && port.srst != State::S0) {
-		Wire *sel = module->addWire(NEW_ID);
+		Wire *sel = add_wire_with_src(module, NEW_ID, 1, attributes.get_src());
 		FfData ff_sel(module, initvals, NEW_ID);
-		Wire *new_data = module->addWire(NEW_ID, GetSize(port.data));
+		ff_sel.attributes.set_src(attributes.get_src());
+		Wire *new_data = add_wire_with_src(module, NEW_ID, GetSize(port.data), attributes.get_src());
 		ff_sel.width = 1;
 		ff_sel.has_clk = true;
 		ff_sel.sig_clk = port.clk;
@@ -1571,7 +1582,7 @@ void Mem::emulate_reset(int idx, bool emu_init, bool emu_arst, bool emu_srst, Ff
 			ff_sel.val_arst = State::S1;
 		}
 		ff_sel.emit();
-		module->addMux(NEW_ID, port.srst_value, new_data, sel, port.data);
+		module->addMux(NEW_ID, port.srst_value, new_data, sel, port.data, attributes.get_src());
 		port.data = new_data;
 		port.srst = State::S0;
 	}
@@ -1585,7 +1596,7 @@ void Mem::emulate_rd_ce_over_srst(int idx) {
 		return;
 	}
 	port.ce_over_srst = false;
-	port.srst = module->And(NEW_ID, port.en, port.srst);
+	port.srst = module->And(NEW_ID, port.en, port.srst, false, attributes.get_src());
 }
 
 void Mem::emulate_rd_srst_over_ce(int idx) {
@@ -1596,7 +1607,7 @@ void Mem::emulate_rd_srst_over_ce(int idx) {
 		return;
 	}
 	port.ce_over_srst = true;
-	port.en = module->Or(NEW_ID, port.en, port.srst);
+	port.en = module->Or(NEW_ID, port.en, port.srst, false, attributes.get_src());
 }
 
 bool Mem::emulate_read_first_ok() {
@@ -1642,13 +1653,16 @@ void Mem::emulate_read_first(FfInitVals *initvals) {
 			rd_ports[i].transparency_mask[j] = true;
 		}
 	for (auto &port: wr_ports) {
-		Wire *new_data = module->addWire(NEW_ID, GetSize(port.data));
-		Wire *new_addr = module->addWire(NEW_ID, GetSize(port.addr));
+		Wire *new_data = add_wire_with_src(module, NEW_ID, GetSize(port.data), attributes.get_src());
+		Wire *new_addr = add_wire_with_src(module, NEW_ID, GetSize(port.addr), attributes.get_src());
 		auto compressed = port.compress_en();
-		Wire *new_en = module->addWire(NEW_ID, GetSize(compressed.first));
+		Wire *new_en = add_wire_with_src(module, NEW_ID, GetSize(compressed.first), attributes.get_src());
 		FfData ff_data(module, initvals, NEW_ID);
+		ff_data.attributes.set_src(attributes.get_src());
 		FfData ff_addr(module, initvals, NEW_ID);
+		ff_addr.attributes.set_src(attributes.get_src());
 		FfData ff_en(module, initvals, NEW_ID);
+		ff_en.attributes.set_src(attributes.get_src());
 		ff_data.width = GetSize(port.data);
 		ff_data.has_clk = true;
 		ff_data.sig_clk = port.clk;

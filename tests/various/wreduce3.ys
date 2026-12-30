@@ -1,0 +1,15 @@
+read_verilog <<EOF
+module top(input clk, input signed [4:0] a, input signed [3:0] b, output reg signed [11:0] p);
+	reg signed [7:0] s;
+	always @(posedge clk) begin
+		s <= a;
+		p <= s * b;
+	end
+endmodule
+EOF
+proc
+equiv_opt -assert wreduce
+design -load postopt
+select -assert-count 1 t:$dff r:WIDTH=9 %i
+select -assert-count 1 t:$dff r:WIDTH=5 %i
+select -assert-count 1 t:$mul r:Y_WIDTH=9 %i

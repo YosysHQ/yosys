@@ -1,0 +1,2 @@
+pybind11>=3,<4
+cxxheaderparser>=1.4

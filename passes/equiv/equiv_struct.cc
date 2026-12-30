@@ -110,7 +110,7 @@ struct EquivStructWorker
 			module->connect(sig_b, sig_a);
 		}
 
-		cell_a->set_bool_attribute(ID::equiv_merged);
+		cell_a->attributes.set_bool(ID::equiv_merged);
 		module->remove(cell_b);
 	}
 

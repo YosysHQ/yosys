@@ -17,6 +17,7 @@
  *
  */
 
+#include "kernel/attributes/transfer.h"
 #include "kernel/register.h"
 #include "kernel/celltypes.h"
 #include "kernel/rtlil.h"
@@ -61,21 +62,19 @@ struct SplitnetsWorker
 		new_wire->port_output = wire->port_output;
 		new_wire->start_offset = wire->start_offset + offset;
 
-		auto it = wire->attributes.find(ID::src);
-		if (it != wire->attributes.end())
-			new_wire->attributes.emplace(ID::src, it->second);
+		std::vector<int> bits;
+		for (int i = offset; i < offset + width; i++)
+			bits.push_back(i);
+		slice_attributes(new_wire, wire, bits);
 
-		it = wire->attributes.find(ID::hdlname);
-		if (it != wire->attributes.end())
-			new_wire->attributes.emplace(ID::hdlname, it->second);
+		if (wire->attributes.has(ID::hdlname))
+			new_wire->attributes.emplace(ID::hdlname, wire->attributes.at(ID::hdlname));
 
-		it = wire->attributes.find(ID::keep);
-		if (it != wire->attributes.end())
-			new_wire->attributes.emplace(ID::keep, it->second);
+		if (wire->attributes.has(ID::keep))
+			new_wire->attributes.emplace(ID::keep, wire->attributes.at(ID::keep));
 
-		it = wire->attributes.find(ID::init);
-		if (it != wire->attributes.end()) {
-			Const old_init = it->second;
+		if (wire->attributes.has(ID::init)) {
+			Const old_init = wire->attributes.at(ID::init);
 			RTLIL::Const::Builder new_init_bits_builder(width);
 			for (int i = offset; i < offset+width; i++)
 				new_init_bits_builder.push_back(i < GetSize(old_init) ? old_init.at(i) : State::Sx);
@@ -208,7 +207,7 @@ struct SplitnetsPass : public Pass {
 			else
 			{
 				for (auto wire : module->wires()) {
-					if (((wire->width > 1) || (wire->has_attribute(ID::single_bit_vector)))
+					if (((wire->width > 1) || (wire->attributes.has(ID::single_bit_vector)))
 						&& (wire->port_id == 0 || flag_ports)
 						&& design->selected(module, wire)) {
 						wire->attributes.erase(ID::single_bit_vector);

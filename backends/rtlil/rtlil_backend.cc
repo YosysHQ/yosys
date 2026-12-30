@@ -24,6 +24,7 @@
 
 #include "rtlil_backend.h"
 #include "kernel/yosys.h"
+#include "kernel/attributes/import_export.h"
 #include "kernel/utils.h"
 #include <errno.h>
 #include <iterator>
@@ -32,11 +33,28 @@ USING_YOSYS_NAMESPACE
 using namespace RTLIL_BACKEND;
 YOSYS_NAMESPACE_BEGIN
 
+struct SrcNumbering {
+	std::vector<SrcRef> order;
+	dict<size_t, size_t> numbers;
+
+	size_t number(const SrcPool &srcs, SrcRef ref)
+	{
+		auto [it, added] = numbers.emplace(SrcPoolIo::index(srcs, ref), order.size());
+		if (added)
+			order.push_back(ref);
+		return it->second;
+	}
+};
+
 static pool<IdString> *emitted_twines = nullptr;
+static SrcNumbering *emitted_srcs = nullptr;
 
 struct TwineCollector {
-	TwineCollector(pool<IdString> *collect) { emitted_twines = collect; }
-	~TwineCollector() { emitted_twines = nullptr; }
+	TwineCollector(pool<IdString> *twines, SrcNumbering *srcs) {
+		emitted_twines = twines;
+		emitted_srcs = srcs;
+	}
+	~TwineCollector() { emitted_twines = nullptr; emitted_srcs = nullptr; }
 };
 
 static std::string twine_handle(IdString ref)
@@ -122,13 +140,49 @@ void RTLIL_BACKEND::dump_const(std::ostream &f, const RTLIL::Const &data, int wi
 	}
 }
 
-void RTLIL_BACKEND::dump_attributes(std::ostream &f, std::string indent, const RTLIL::AttrObject *obj, const RTLIL::Design *design, DumpMode mode)
+static void dump_attribute(std::ostream &f, const std::string &indent, const RTLIL::Design *design, IdString name, const RTLIL::Const &value, DumpMode mode)
 {
-	for (const auto& [name, value] : reversed(obj->attributes)) {
-		f << stringf("%s" "attribute %s ", indent, twine_ref(design, name, mode));
-		dump_const(f, value);
-		f << stringf("\n");
+	f << stringf("%s" "attribute %s ", indent, twine_ref(design, name, mode));
+	RTLIL_BACKEND::dump_const(f, value);
+	f << stringf("\n");
+}
+
+static void dump_src(std::ostream &f, const std::string &indent, const char *name, SrcRef id, const SrcPool &srcs, DumpMode mode)
+{
+	f << stringf("%s" "attribute %s ", indent, name);
+	const std::vector<IdString> &members = srcs.locations(id);
+	if (emitted_twines != nullptr)
+		for (IdString member : members)
+			emitted_twines->insert(member);
+	if (members.size() == 1) {
+		RTLIL_BACKEND::dump_const(f, RTLIL::Const(stringf("@%zu", members[0].raw())));
+	} else {
+		size_t number = emitted_srcs != nullptr ? emitted_srcs->number(srcs, id) : SrcPoolIo::index(srcs, id);
+		RTLIL_BACKEND::dump_const(f, RTLIL::Const(stringf("$%zu", number)));
 	}
+	if (mode == DumpMode::Replayable)
+		f << stringf("  # %s", srcs.str(id));
+	f << stringf("\n");
+}
+
+static void dump_specialized(std::ostream &f, const std::string &indent, const char *name, const RTLIL::SpecializedAttributes &attributes, const SrcPool &srcs, DumpMode mode)
+{
+	if (mode != DumpMode::Readable && attributes.has_src())
+		dump_src(f, indent, name, attributes.get_src(), srcs, mode);
+}
+
+void RTLIL_BACKEND::dump_attributes(std::ostream &f, std::string indent, AttrSource source, const RTLIL::Design *design, DumpMode mode)
+{
+	const RTLIL::AttrObject *obj = source.object;
+	if (mode == DumpMode::Readable) {
+		for (IdString id : RTLIL::specialized_attributes)
+			if (std::optional<RTLIL::Const> value = export_attribute(source, id))
+				dump_attribute(f, indent, design, id, *value, mode);
+	} else if (obj->attributes.has_src()) {
+		dump_src(f, indent, "\\src", obj->attributes.get_src(), src_pool(source.owner), mode);
+	}
+	for (const auto& [name, value] : reversed(plain_attribute_dict(obj->attributes)))
+		dump_attribute(f, indent, design, name, value, mode);
 }
 
 static void dump_twines(std::ostream &f, const RTLIL::Design *design, const pool<IdString> &used)
@@ -164,13 +218,28 @@ static void dump_twines(std::ostream &f, const RTLIL::Design *design, const pool
 	f << stringf("  end\n");
 }
 
-void RTLIL_BACKEND::dump_metadata(std::ostream &f, const RTLIL::Design *design, const pool<IdString> &used_twines)
+static void dump_srcs(std::ostream &f, const RTLIL::Design *design, const std::vector<SrcRef> &used)
+{
+	f << stringf("  srcs\n");
+	for (size_t number = 0; number < used.size(); number++) {
+		SrcRef ref = used[number];
+		f << stringf("    set %zu", number);
+		for (IdString member : src_pool(design).locations(ref))
+			f << stringf(" %zu", member.raw());
+		f << stringf("\n");
+	}
+	f << stringf("  end\n");
+}
+
+void RTLIL_BACKEND::dump_metadata(std::ostream &f, const RTLIL::Design *design, const pool<IdString> &used_twines, const std::vector<SrcRef> &used_srcs)
 {
 	if (design == nullptr || used_twines.empty())
 		return;
 
 	f << stringf("metadata\n");
 	dump_twines(f, design, used_twines);
+	if (!used_srcs.empty())
+		dump_srcs(f, design, used_srcs);
 	f << stringf("end\n");
 }
 
@@ -285,7 +354,8 @@ void RTLIL_BACKEND::dump_cell(std::ostream &f, std::string indent, const RTLIL::
 
 void RTLIL_BACKEND::dump_proc_case_body(std::ostream &f, std::string indent, const RTLIL::CaseRule *cs, const RTLIL::Design *design, DumpMode mode)
 {
-	for (const auto& [lhs, rhs] : cs->actions) {
+	for (const auto& [lhs, rhs, attributes] : cs->actions) {
+		dump_specialized(f, indent, "\\src", attributes, src_pool(cs), mode);
 		f << stringf("%s" "assign ", indent);
 		dump_sigspec(f, lhs, true, mode);
 		f << stringf(" ");
@@ -300,6 +370,7 @@ void RTLIL_BACKEND::dump_proc_case_body(std::ostream &f, std::string indent, con
 void RTLIL_BACKEND::dump_proc_switch(std::ostream &f, std::string indent, const RTLIL::SwitchRule *sw, const RTLIL::Design *design, DumpMode mode)
 {
 	dump_attributes(f, indent, sw, design, mode);
+	dump_specialized(f, indent, "$signal_src", sw->signal_attributes, src_pool(sw), mode);
 
 	f << stringf("%s" "switch ", indent);
 	dump_sigspec(f, sw->signal, true, mode);
@@ -308,6 +379,7 @@ void RTLIL_BACKEND::dump_proc_switch(std::ostream &f, std::string indent, const 
 	for (const auto case_ : sw->cases)
 	{
 		dump_attributes(f, indent, case_, design, mode);
+		dump_specialized(f, indent, "$compare_src", case_->compare_attributes, src_pool(case_), mode);
 		f << stringf("%s  case ", indent);
 		for (size_t i = 0; i < case_->compare.size(); i++) {
 			if (i > 0)
@@ -322,7 +394,7 @@ void RTLIL_BACKEND::dump_proc_switch(std::ostream &f, std::string indent, const 
 	f << stringf("%s" "end\n", indent);
 }
 
-void RTLIL_BACKEND::dump_proc_sync(std::ostream &f, std::string indent, const RTLIL::SyncRule *sy, const RTLIL::Design *design, DumpMode mode)
+void RTLIL_BACKEND::dump_proc_sync(std::ostream &f, std::string indent, const RTLIL::SyncRule *sy, const RTLIL::Module *module, const RTLIL::Design *design, DumpMode mode)
 {
 	f << stringf("%s" "sync ", indent);
 	switch (sy->type) {
@@ -339,7 +411,8 @@ void RTLIL_BACKEND::dump_proc_sync(std::ostream &f, std::string indent, const RT
 	case RTLIL::STi: f << stringf("init\n"); break;
 	}
 
-	for (const auto& [lhs, rhs] : sy->actions) {
+	for (const auto& [lhs, rhs, attributes] : sy->actions) {
+		dump_specialized(f, indent + "  ", "\\src", attributes, src_pool(module), mode);
 		f << stringf("%s  update ", indent);
 		dump_sigspec(f, lhs, true, mode);
 		f << stringf(" ");
@@ -348,7 +421,7 @@ void RTLIL_BACKEND::dump_proc_sync(std::ostream &f, std::string indent, const RT
 	}
 
 	for (auto &it: sy->mem_write_actions) {
-		dump_attributes(f, indent, &it, design, mode);
+		dump_attributes(f, indent, {module, &it}, design, mode);
 		f << stringf("%s  memwr %s ", indent, twine_ref(design, it.memid, mode));
 		dump_sigspec(f, it.address, true, mode);
 		f << stringf(" ");
@@ -368,7 +441,7 @@ void RTLIL_BACKEND::dump_proc(std::ostream &f, std::string indent, const RTLIL::
 	f << twine_ref(design, proc->name, mode) << twine_cmt(design, proc->name, mode) << "\n";
 	dump_proc_case_body(f, indent + "  ", &proc->root_case, design, mode);
 	for (auto* sync : proc->syncs)
-		dump_proc_sync(f, indent + "  ", sync, design, mode);
+		dump_proc_sync(f, indent + "  ", sync, proc->module, design, mode);
 	f << stringf("%s" "end\n", indent);
 }
 
@@ -473,8 +546,15 @@ void RTLIL_BACKEND::dump_design(std::ostream &f, RTLIL::Design *design, bool onl
 		for (auto* module : design->modules()) {
 			if (design->selected_whole_module(module->name))
 				flag_m = true;
-			if (design->selected(module))
+			if (design->selected(module)) {
 				count_selected_mods++;
+				bool has_srcs = false;
+				if (mode == DumpMode::Readable)
+					for (auto &[_, process] : module->processes)
+						process->walk_specialized([&](const RTLIL::SpecializedAttributes &attributes) { has_srcs |= attributes.has_src(); });
+				if (has_srcs)
+					log_warning("Module %s contains processes. Source locations inside them will be lost.\n", module);
+			}
 		}
 		if (count_selected_mods > 1)
 			flag_m = true;
@@ -482,8 +562,10 @@ void RTLIL_BACKEND::dump_design(std::ostream &f, RTLIL::Design *design, bool onl
 
 	std::stringstream body;
 	pool<IdString> used_twines;
+	SrcNumbering used_srcs;
 	{
-		TwineCollector collector(mode == DumpMode::Readable ? nullptr : &used_twines);
+		TwineCollector collector(mode == DumpMode::Readable ? nullptr : &used_twines,
+				mode == DumpMode::Readable ? nullptr : &used_srcs);
 		for (const auto& [_, module] : reversed(design->modules_)) {
 			if (!only_selected || design->selected(module)) {
 				if (only_selected)
@@ -500,7 +582,7 @@ void RTLIL_BACKEND::dump_design(std::ostream &f, RTLIL::Design *design, bool onl
 		if (only_selected)
 			f << stringf("\n");
 		f << stringf("autoidx %d\n", design->twines().autoidx());
-		dump_metadata(f, design, used_twines);
+		dump_metadata(f, design, used_twines, used_srcs.order);
 	}
 
 	if (body.tellp() > 0)

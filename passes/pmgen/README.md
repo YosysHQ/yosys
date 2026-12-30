@@ -1,6 +1,10 @@
 Pattern Matcher Generator
 =========================
 
+**Deprecated:** pmgen is no longer used in-tree and may be removed as soon as
+Yosys 0.75. Write new pattern matchers in C++ with `kernel/matcher.h`, see
+`docs/source/yosys_internals/extending_yosys/pattern_matching.rst`.
+
 The program `pmgen.py` reads a `.pmg` (Pattern Matcher Generator) file and
 writes a header-only C++ library that implements that pattern matcher.
 

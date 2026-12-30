@@ -1,0 +1,301 @@
+read_verilog -icells << EOT
+module top #(
+	parameter A_WIDTH = 4,
+	parameter A_SIGNED = 0,
+	parameter [A_WIDTH-1:0] A = 1,
+	parameter B_WIDTH = 2,
+	parameter Y_WIDTH = 4,
+	parameter S_WIDTH = Y_WIDTH,
+	parameter WIDTH = 7
+) (
+	input [B_WIDTH-1:0] sel,
+	input [WIDTH*S_WIDTH-1:0] data,
+	output [WIDTH-1:0] y
+);
+	wire [Y_WIDTH-1:0] decoded;
+	\$shl #(.A_SIGNED(A_SIGNED), .B_SIGNED(0), .A_WIDTH(A_WIDTH), .B_WIDTH(B_WIDTH), .Y_WIDTH(Y_WIDTH))
+		decoder (.A(A), .B(sel), .Y(decoded));
+	\$pmux #(.WIDTH(WIDTH), .S_WIDTH(S_WIDTH))
+		pick (.A({WIDTH{1'b0}}), .B(data), .S(decoded[S_WIDTH-1:0]), .Y(y));
+endmodule
+EOT
+
+design -save base
+
+# required behaviors for this pattern
+log full_decoder_power_of_two_word_width
+chparam -set WIDTH 8 top
+equiv_opt -assert -undef pmux2bmux
+design -load postopt
+select -assert-count 1 t:$bmux
+select -assert-none t:$pmux
+
+design -load base
+log full_decoder_non_power_of_two_word_width
+equiv_opt -assert -undef pmux2bmux
+design -load postopt
+select -assert-count 1 t:$bmux
+select -assert-none t:$pmux
+
+design -load base
+log reordered_controls
+connect -port pick S decoded[0],decoded[1],decoded[2],decoded[3]
+equiv_opt -assert -undef pmux2bmux
+design -load postopt
+select -assert-count 1 t:$bmux r:S_WIDTH=2 %i
+select -assert-none t:$pmux
+
+design -load base
+log grouped_decoder_controls_after_opt
+connect -port pick B 7'b0000000,data[13:7],data[6:0],data[13:7]
+opt
+select -assert-count 1 t:$reduce_or
+equiv_opt -assert -undef pmux2bmux
+design -load postopt
+select -assert-count 1 t:$bmux r:S_WIDTH=2 %i
+select -assert-none t:$pmux
+
+design -load base
+log partial_controls_with_live_default
+chparam -set S_WIDTH 3 top
+add -input fallback 7
+connect -port pick A fallback
+equiv_opt -assert -undef pmux2bmux
+design -load postopt
+select -assert-count 1 t:$bmux r:S_WIDTH=2 %i
+select -assert-none t:$pmux
+
+design -load base
+log zero_control
+connect -port pick S decoded[3:1],1'b0
+equiv_opt -assert -undef pmux2bmux
+design -load postopt
+select -assert-count 1 t:$bmux r:S_WIDTH=2 %i
+select -assert-none t:$pmux
+
+design -load base
+log unsigned_one_bit_decoder_input
+chparam -set A_WIDTH 1 top
+equiv_opt -assert -undef pmux2bmux
+design -load postopt
+select -assert-count 1 t:$bmux
+select -assert-none t:$pmux
+
+design -load base
+log signed_positive_decoder_input
+chparam -set A_SIGNED 1 top
+equiv_opt -assert -undef pmux2bmux
+design -load postopt
+select -assert-count 1 t:$bmux
+select -assert-none t:$pmux
+
+design -load base
+log attributes_and_observable_decoder
+setattr -set foo "bar" top/pick
+add -output observed 4
+connect -set observed decoded
+equiv_opt -assert -undef pmux2bmux
+design -load postopt
+select -assert-count 1 t:$bmux a:foo=bar %i
+select -assert-none t:$pmux
+
+design -load base
+log keep_attribute_pmux
+setattr -set keep 1 t:$pmux
+equiv_opt -assert -undef pmux2bmux
+design -load postopt
+select -assert-none t:$bmux
+select -assert-count 1 t:$pmux
+
+design -load base
+log unselected_pmux
+equiv_opt -assert -undef pmux2bmux top/decoder
+design -load postopt
+select -assert-none t:$bmux
+select -assert-count 1 t:$pmux
+
+design -load base
+log unselected_module
+copy top other
+pmux2bmux top
+select -assert-count 1 top/t:$bmux
+select -assert-none top/t:$pmux
+select -assert-none other/t:$bmux
+select -assert-count 1 other/t:$pmux
+check -assert
+
+# cases the rewrite can't handle (yet): check they stay equivalent
+# if support is added later, move the corresponding test up and add an assert to expect $bmux
+design -load base
+log signed_one_bit_decoder_input
+chparam -set A_WIDTH 1 -set A_SIGNED 1 top
+equiv_opt -assert -undef pmux2bmux
+
+design -load base
+log zero_decoder_input
+chparam -set A 0 top
+equiv_opt -assert -undef pmux2bmux
+
+design -load base
+log shifted_one_decoder_input
+chparam -set A 2 top
+equiv_opt -assert -undef pmux2bmux
+
+design -load base
+log multiple_ones_decoder_input
+chparam -set A_WIDTH 65 -set A 65'h10000000000000001 top
+equiv_opt -assert -undef pmux2bmux
+
+design -load base
+log variable_decoder_input
+connect -port decoder A data[3:0]
+equiv_opt -assert -undef pmux2bmux
+
+design -load base
+log non_power_of_two_decoder_output
+chparam -set Y_WIDTH 3 top
+equiv_opt -assert -undef pmux2bmux
+
+design -load base
+log oversized_decoder_output
+chparam -set Y_WIDTH 8 top
+equiv_opt -assert -undef pmux2bmux
+
+design -load base
+log wide_index
+chparam -set B_WIDTH 33 top
+equiv_opt -assert -undef pmux2bmux
+
+design -load base
+log all_zero_controls
+connect -port pick S 4'b0000
+equiv_opt -assert -undef pmux2bmux
+
+design -load base
+log constant_one_control
+connect -port pick S decoded[3:1],1'b1
+equiv_opt -assert -undef pmux2bmux
+
+design -load base
+log duplicate_controls
+connect -port pick S decoded[3],decoded[1],decoded[1],decoded[0]
+equiv_opt -assert -undef pmux2bmux
+
+design -load base
+log independent_controls
+add -input controls 4
+connect -port pick S controls
+equiv_opt -assert -undef pmux2bmux
+
+design -load base
+log non_decoder_cell_type
+setparam -type $shr top/decoder
+equiv_opt -assert -undef pmux2bmux
+
+## other tests
+design -reset
+read_rtlil << EOT
+module \top
+	wire width 2 input 1 \sel
+	wire width 4 input 2 \data
+	wire output 3 \y
+	wire output 4 \z
+	wire width 4 \decoded
+
+	cell $shl \decoder
+		parameter \A_SIGNED 0
+		parameter \B_SIGNED 0
+		parameter \A_WIDTH 1
+		parameter \B_WIDTH 2
+		parameter \Y_WIDTH 4
+		connect \A 1'1
+		connect \B \sel
+		connect \Y \decoded
+	end
+
+	cell $pmux \pick
+		parameter \WIDTH 1
+		parameter \S_WIDTH 4
+		connect \A 1'0
+		connect \B \data
+		connect \S \decoded
+		connect \Y \y
+	end
+
+	cell $pmux \pick_other
+		parameter \WIDTH 1
+		parameter \S_WIDTH 4
+		connect \A 1'1
+		connect \B { \data [1:0] 1'1 1'0 }
+		connect \S \decoded
+		connect \Y \z
+	end
+end
+EOT
+
+log shared_decoder_one_bit_words_and_constant_data
+equiv_opt -assert -undef pmux2bmux
+design -load postopt
+select -assert-count 2 t:$bmux
+select -assert-none t:$pmux
+
+design -reset
+read_verilog -icells << EOT
+module top (
+	input [1:0] sel_a,
+	input [1:0] sel_b,
+	input [27:0] data,
+	output [6:0] y
+);
+	wire [3:0] decoded_a;
+	wire [3:0] decoded_b;
+	\$shl #(.A_SIGNED(0), .B_SIGNED(0), .A_WIDTH(1), .B_WIDTH(2), .Y_WIDTH(4))
+		decoder_a (.A(1'b1), .B(sel_a), .Y(decoded_a));
+	\$shl #(.A_SIGNED(0), .B_SIGNED(0), .A_WIDTH(1), .B_WIDTH(2), .Y_WIDTH(4))
+		decoder_b (.A(1'b1), .B(sel_b), .Y(decoded_b));
+	\$pmux #(.WIDTH(7), .S_WIDTH(4))
+		pick (.A(7'b0), .B(data), .S({decoded_a[3:2], decoded_b[1:0]}), .Y(y));
+endmodule
+EOT
+
+log mixed_decoder_controls
+equiv_opt -assert -undef pmux2bmux
+
+design -reset
+read_verilog -icells << EOT
+module top #(parameter WIDTH = 7) (
+	input [4:0] index,
+	input [31*WIDTH-1:0] data,
+	input [WIDTH-1:0] fallback,
+	output [WIDTH-1:0] y
+);
+	wire [31:0] decoded;
+	wire [30:0] controls;
+	\$shl #(.A_SIGNED(0), .B_SIGNED(0), .A_WIDTH(1), .B_WIDTH(5), .Y_WIDTH(32))
+		decoder (.A(1'b1), .B(index), .Y(decoded));
+	generate if (WIDTH == 7) begin
+		assign controls = {
+			decoded[9], decoded[18], decoded[27], decoded[8], decoded[17], decoded[26], decoded[7], decoded[16],
+			decoded[25], decoded[6], decoded[15], decoded[24], decoded[5], decoded[14], decoded[23], decoded[4],
+			decoded[13], decoded[22], decoded[31], decoded[3], decoded[12], decoded[21], decoded[30], decoded[2],
+			decoded[11], decoded[20], decoded[29], decoded[1], decoded[10], decoded[19], decoded[28]
+		};
+	end else begin
+		assign controls = {
+			decoded[14], decoded[28], decoded[13], decoded[27], decoded[12], decoded[26], decoded[11], decoded[25],
+			decoded[10], decoded[24], decoded[9], decoded[23], decoded[8], decoded[22], decoded[7], decoded[21],
+			decoded[6], decoded[20], decoded[5], decoded[19], decoded[4], decoded[18], decoded[3], decoded[17],
+			decoded[31], decoded[2], decoded[16], decoded[30], decoded[1], decoded[15], decoded[29]
+		};
+	end endgenerate
+	\$pmux #(.WIDTH(WIDTH), .S_WIDTH(31))
+		pick (.A(fallback), .B(data), .S(controls), .Y(y));
+endmodule
+EOT
+
+design -save shuffled_base
+log shuffled_partial_decoder_7bit_words
+equiv_opt -assert -undef pmux2bmux
+design -load postopt
+select -assert-count 1 t:$bmux r:WIDTH=7 %i r:S_WIDTH=5 %i
+select -assert-none t:$pmux

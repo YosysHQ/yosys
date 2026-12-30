@@ -17,6 +17,7 @@
  *
  */
 
+#include "kernel/attributes/transfer.h"
 #include "kernel/register.h"
 #include "kernel/ffinit.h"
 #include "kernel/sigtools.h"
@@ -480,6 +481,7 @@ struct OptMergeWorker
 					}
 				}
 				log_debug("    Removing %s cell `%s' from module `%s'.\n", remove_cell->type, remove_cell->name, module->name);
+				absorb_attributes(keep_cell, remove_cell);
 				module->remove(remove_cell);
 				total_count++;
 			}

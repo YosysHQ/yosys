@@ -2,8 +2,40 @@
 List of major changes and improvements between releases
 =======================================================
 
-Yosys 0.71 .. Yosys 0.72-dev
+Yosys 0.72 .. Yosys 0.73-dev
 --------------------------
+
+Yosys 0.71 .. Yosys 0.72
+--------------------------
+
+ * Commands and options
+    - Added "pmux2bmux" pass to transform $shl-decoded $pmux cells
+      to $bmux cells.
+    - Added "-verific-partsel" to "synth" pass to run "pmux2bmux" on
+      variable part-selects imported from Verific.
+    - Added "-formal" to "prep" pass. This is now the recommended
+      command for elaboration in formal verification (e.g. in
+      SBY or EQY scripts).
+    - Added "-allseq" and "-allconst" to "setundef" pass.
+      These are used by prep -formal.
+    - Added "-unroll-limit" to "read_verilog" pass.
+    - Added "-pack" to "show" pass.
+    - Added "-cleanup" to "verific" pass to clear Verific context.
+    - Added optional async and sync reset signals to "-clk" option
+      of "abc" pass.
+
+ * Various
+    - Pattern matching generator has been deprecated and replaced
+      with C++ implementation.
+    - synth_quicklogic: now runs "pmux2bmux".
+    - gatemate: Muxes are now synthesized instead of logic for $pmux.
+    - Verific integration is now thread-safe.
+    - Added support for multi-threaded runs with linked ABC.
+    - Improved source locations transferring when using abc9 and abc_new.
+      Currently requires scratchpad -set abc9.locations 1 before these
+      commands or a synth script using them.
+    - async2sync: Async reset and set values are now held in latches.
+    - opt_dff: Flops with "keep" attribute are no longer removed.
 
 Yosys 0.70 .. Yosys 0.71
 --------------------------

@@ -38,7 +38,7 @@ struct PruneWorker
 	pool<RTLIL::SigBit> do_switch(RTLIL::SwitchRule *sw, pool<RTLIL::SigBit> assigned, pool<RTLIL::SigBit> &affected)
 	{
 		pool<RTLIL::SigBit> all_assigned;
-		bool full_case = sw->get_bool_attribute(ID::full_case);
+		bool full_case = sw->attributes.get_bool(ID::full_case);
 		bool first = true;
 		for (auto it : sw->cases) {
 			if (it->compare.empty())
@@ -66,8 +66,8 @@ struct PruneWorker
 			assigned.insert(sw_assigned.begin(), sw_assigned.end());
 		}
 		for (auto it = cs->actions.rbegin(); it != cs->actions.rend(); ) {
-			RTLIL::SigSpec lhs = sigmap(it->first);
-			RTLIL::SigSpec rhs = sigmap(it->second);
+			RTLIL::SigSpec lhs = sigmap(it->lhs);
+			RTLIL::SigSpec rhs = sigmap(it->rhs);
 			SigSpec new_lhs, new_rhs;
 			SigSpec conn_lhs, conn_rhs;
 			for (int i = 0; i < GetSize(lhs); i++) {
@@ -93,8 +93,8 @@ struct PruneWorker
 					removed_count++;
 				it = decltype(cs->actions)::reverse_iterator(cs->actions.erase(it.base() - 1));
 			} else {
-				it->first = new_lhs;
-				it->second = new_rhs;
+				it->lhs = new_lhs;
+				it->rhs = new_rhs;
 				it++;
 			}
 		}

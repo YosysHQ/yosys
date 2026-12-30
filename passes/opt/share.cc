@@ -18,6 +18,7 @@
  */
 
 #include "kernel/yosys.h"
+#include "kernel/attributes/transfer.h"
 #include "kernel/qcsat.h"
 #include "kernel/sigtools.h"
 #include "kernel/modtools.h"
@@ -78,7 +79,7 @@ struct ShareWorker
 		queue_bits.insert(modwalker.signal_outputs.begin(), modwalker.signal_outputs.end());
 
 		for (auto wire : module->wires())
-			if (wire->get_bool_attribute(ID::keep))
+			if (wire->attributes.get_bool(ID::keep))
 				for (auto bit : modwalker.sigmap(wire))
 					queue_bits.insert(bit);
 
@@ -98,7 +99,7 @@ struct ShareWorker
 			queue_bits.clear();
 
 			for (auto &pbit : portbits) {
-				if ((pbit.cell->type == ID($mux) || pbit.cell->type == ID($pmux)) && visited_cells.count(pbit.cell) == 0) {
+				if (pbit.cell->type.in(ID($mux), ID($pmux), ID($bmux)) && visited_cells.count(pbit.cell) == 0) {
 					pool<RTLIL::SigBit> bits = modwalker.sigmap(pbit.cell->getPort(ID::S)).to_sigbit_pool();
 					terminal_bits.insert(bits.begin(), bits.end());
 					queue_bits.insert(bits.begin(), bits.end());
@@ -361,7 +362,7 @@ struct ShareWorker
 	{
 		for (auto cell : module->cells())
 		{
-			if (!design->selected(module, cell) || !modwalker.ct.cell_known(cell->type))
+			if (!design->selected(module, cell) || !cell->known())
 				continue;
 
 			for (auto &bit : modwalker.cell_outputs[cell])
@@ -561,6 +562,8 @@ struct ShareWorker
 			supercell_aux.insert(module->addPos(NEW_ID, y, y2));
 
 			supercell_aux.insert(supercell);
+			copy_specialized_attributes(supercell, c1);
+			absorb_specialized_attributes(supercell, c2);
 			return supercell;
 		}
 
@@ -700,6 +703,8 @@ struct ShareWorker
 			}
 
 			supercell_aux.insert(supercell);
+			copy_specialized_attributes(supercell, c1);
+			absorb_specialized_attributes(supercell, c2);
 			return supercell;
 		}
 
@@ -709,12 +714,15 @@ struct ShareWorker
 			supercell_aux.insert(supercell);
 			share_macc(c1, c2, act, supercell, &supercell_aux);
 			supercell->check();
+			copy_specialized_attributes(supercell, c1);
+			absorb_specialized_attributes(supercell, c2);
 			return supercell;
 		}
 
 		if (c1->type.in(ID($memrd), ID($memrd_v2)))
 		{
 			RTLIL::Cell *supercell = module->addCell(NEW_ID, c1);
+			absorb_attributes(supercell, c2);
 			RTLIL::SigSpec addr1 = c1->getPort(ID::ADDR);
 			RTLIL::SigSpec addr2 = c2->getPort(ID::ADDR);
 			if (GetSize(addr1) < GetSize(addr2))
@@ -754,7 +762,7 @@ struct ShareWorker
 		modwalker.get_consumers(pbits, modwalker.cell_outputs[cell]);
 
 		for (auto &bit : pbits) {
-			if ((bit.cell->type == ID($mux) || bit.cell->type == ID($pmux)) && bit.port == ID::S)
+			if (bit.cell->type.in(ID($mux), ID($pmux), ID($bmux)) && bit.port == ID::S)
 				forbidden_controls_cache[cell].insert(bit.cell->getPort(ID::S).extract(bit.offset, 1));
 			consumer_cells.insert(bit.cell);
 		}
@@ -902,7 +910,7 @@ struct ShareWorker
 			}
 			for (auto &pbit : modwalker.signal_consumers[bit]) {
 				log_assert(StaticCellTypes::Compat::internals_nomem_noff(pbit.cell->type));
-				if ((pbit.cell->type == ID($mux) || pbit.cell->type == ID($pmux)) && (pbit.port == ID::A || pbit.port == ID::B))
+				if (pbit.cell->type.in(ID($mux), ID($pmux), ID($bmux)) && (pbit.port == ID::A || pbit.port == ID::B))
 					driven_data_muxes.insert(pbit.cell);
 				else
 					driven_cells.insert(pbit.cell);
@@ -915,44 +923,85 @@ struct ShareWorker
 		{
 			const pool<ssc_pair_t> &c_patterns = find_cell_activation_patterns(c, indent);
 
-			bool used_in_a = false;
-			std::set<int> used_in_b_parts;
+			if (c->type.in(ID($mux), ID($pmux))) {
+				bool used_in_a = false;
+				std::set<int> used_in_b_parts;
 
-			int width = c->parameters.at(ID::WIDTH).as_int();
-			std::vector<RTLIL::SigBit> sig_a = modwalker.sigmap(c->getPort(ID::A));
-			std::vector<RTLIL::SigBit> sig_b = modwalker.sigmap(c->getPort(ID::B));
-			std::vector<RTLIL::SigBit> sig_s = modwalker.sigmap(c->getPort(ID::S));
+				int width = c->parameters.at(ID::WIDTH).as_int();
+				std::vector<RTLIL::SigBit> sig_a = modwalker.sigmap(c->getPort(ID::A));
+				std::vector<RTLIL::SigBit> sig_b = modwalker.sigmap(c->getPort(ID::B));
+				std::vector<RTLIL::SigBit> sig_s = modwalker.sigmap(c->getPort(ID::S));
 
-			for (auto &bit : sig_a)
-				if (cell_out_bits.count(bit))
-					used_in_a = true;
+				for (auto &bit : sig_a)
+					if (cell_out_bits.count(bit))
+						used_in_a = true;
 
-			for (int i = 0; i < GetSize(sig_b); i++)
-				if (cell_out_bits.count(sig_b[i]))
-					used_in_b_parts.insert(i / width);
+				for (int i = 0; i < GetSize(sig_b); i++)
+					if (cell_out_bits.count(sig_b[i]))
+						used_in_b_parts.insert(i / width);
 
-			if (used_in_a)
-				for (auto p : c_patterns) {
-					for (int i = 0; i < GetSize(sig_s); i++)
-						p.first.append(sig_s[i]);
-					p.second.append(RTLIL::Const(RTLIL::State::S0, GetSize(sig_s)));
-					if (sort_check_activation_pattern(p))
+				if (used_in_a)
+					for (auto p : c_patterns) {
+						for (int i = 0; i < GetSize(sig_s); i++)
+							p.first.append(sig_s[i]);
+						p.second.append(RTLIL::Const(RTLIL::State::S0, GetSize(sig_s)));
+						if (sort_check_activation_pattern(p))
+							if (!insert_capped(activation_patterns_cache[cell], p)) {
+								recursion_state.erase(cell);
+								return activation_patterns_cache[cell];
+							}
+					}
+
+				for (int idx : used_in_b_parts)
+					for (auto p : c_patterns) {
+						p.first.append(sig_s[idx]);
+						p.second.append(RTLIL::Const(RTLIL::State::S1));
+						if (sort_check_activation_pattern(p))
 						if (!insert_capped(activation_patterns_cache[cell], p)) {
 							recursion_state.erase(cell);
 							return activation_patterns_cache[cell];
 						}
-				}
+					}
+			} else if (c->type == ID($bmux)) {
+				std::set<int> used_in_a_parts;
+				int width = c->parameters.at(ID::WIDTH).as_int();
+				std::vector<RTLIL::SigBit> sig_a = modwalker.sigmap(c->getPort(ID::A));
+				std::vector<RTLIL::SigBit> sig_s = modwalker.sigmap(c->getPort(ID::S));
 
-			for (int idx : used_in_b_parts)
-				for (auto p : c_patterns) {
-					p.first.append(sig_s[idx]);
-					p.second.append(RTLIL::Const(RTLIL::State::S1));
-					if (sort_check_activation_pattern(p))
-					if (!insert_capped(activation_patterns_cache[cell], p)) {
-						recursion_state.erase(cell);
-						return activation_patterns_cache[cell];
+				for (int i = 0; i < GetSize(sig_a); i++)
+					if (cell_out_bits.count(sig_a[i]))
+						used_in_a_parts.insert(i / width);
+
+				for (int idx : used_in_a_parts) {
+					// Unlike $pmux, $bmux has a defined output if a selector bit is X as long as all candidate branches agree on the value to take.
+					// Omit X selector bits from the pattern (this word is reachable despite them).
+					auto idx_as_const = RTLIL::Const(idx, GetSize(sig_s));
+					SigSpec ctrl;
+					Const ctlr_val;
+					bool incompatible = false;
+					for (int j = 0; j < GetSize(sig_s); j++) {
+						if (sig_s[j].is_wire()){
+							ctrl.append(sig_s[j]);
+							ctlr_val.append(idx_as_const.extract(j));
+						} else if (sig_s[j] == State::S0 || sig_s[j] == State::S1) {
+							if (sig_s[j] != idx_as_const.at(j)) {
+								incompatible = true;
+								break;
+							}
+						}
+					}
+					if (incompatible) continue;
+					for (auto p : c_patterns) {
+						p.first.append(ctrl);
+						p.second.append(ctlr_val);
+						if (sort_check_activation_pattern(p))
+						if (!insert_capped(activation_patterns_cache[cell], p)) {
+							recursion_state.erase(cell);
+							return activation_patterns_cache[cell];
+						}
 					}
 				}
+			}
 		}
 
 		for (auto c : driven_cells) {
@@ -1228,7 +1277,7 @@ struct ShareWorker
 	}
 
 	ShareWorker(ShareWorkerConfig config, RTLIL::Design* design) :
-			config(config), design(design), modwalker(design)
+			config(config), design(design)
 	{
 		generic_ops = StaticCellTypes::Categories::join(generic_ops, config.generic_uni_ops);
 		generic_ops = StaticCellTypes::Categories::join(generic_ops, config.generic_bin_ops);

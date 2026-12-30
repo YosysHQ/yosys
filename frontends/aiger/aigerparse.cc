@@ -547,7 +547,7 @@ void AigerReader::parse_xaiger()
 
 				if (!design->module(mapping_cell.type)) {
 					auto module = design->addModule(mapping_cell.type);
-					module->set_bool_attribute(ID::blackbox);
+					module->attributes.set_bool(ID::blackbox);
 					module->addWire(mapping_cell.out)->port_output = true;
 					for (unsigned j = 0; j < inPinNum; ++j) {
 						module->addWire(mapping_cell.ins.at(j))->port_input = true;
@@ -572,7 +572,7 @@ void AigerReader::parse_xaiger()
 				log_assert(output_sig);
 
 				RTLIL::Cell *cell = module->addCell(stringf("$sc$aiger%d$%d", aiger_autoidx, rootNodeID), mapping_cell.type);
-				cell->set_bool_attribute(ID::abc9_cell);
+				cell->attributes.set_bool(ID::abc9_cell);
 				cell->setPort(mapping_cell.out, output_sig);
 
 				RTLIL::SigSpec input_sig;
@@ -702,7 +702,7 @@ void AigerReader::parse_xaiger()
 					continue;
 				mapped_sources.push_back(equivalences[source]);
 			}
-			lut->set_intvec_attribute(ID::abc9_src, mapped_sources);
+			lut->attributes.set_intvec(ID::abc9_src, mapped_sources);
 		}
 	}
 

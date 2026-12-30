@@ -1,15 +1,19 @@
-read_verilog share.v
+read_verilog -icells share.v
 proc;;
 
 copy test_1 gold_1
 copy test_2 gold_2
 copy test_3 gold_3
-share test_1 test_2 test_3;;
+copy test_bmux gold_bmux
+copy test_bmux_x gold_bmux_x
+share test_1 test_2 test_3 test_bmux test_bmux_x;;
 
 select -assert-count 1 test_1/t:$mul
 select -assert-count 1 test_2/t:$mul
 select -assert-count 1 test_2/t:$div
 select -assert-count 1 test_3/t:$div
+select -assert-count 1 test_bmux/t:$mul
+select -assert-count 2 test_bmux_x/t:$mul
 
 miter -equiv -flatten -make_outputs -make_outcmp gold_1 test_1 miter_1
 sat -verify -prove trigger 0 -show-inputs -show-outputs miter_1
@@ -19,3 +23,9 @@ sat -verify -prove trigger 0 -show-inputs -show-outputs miter_2
 
 miter -equiv -flatten -make_outputs -make_outcmp gold_3 test_3 miter_3
 sat -verify -prove trigger 0 -show-inputs -show-outputs miter_3
+
+miter -equiv -flatten -make_outputs -make_outcmp gold_bmux test_bmux miter_bmux
+sat -verify -prove trigger 0 -show-inputs -show-outputs miter_bmux
+
+miter -equiv -flatten -ignore_gold_x -make_outputs -make_outcmp gold_bmux_x test_bmux_x miter_bmux_x
+sat -verify -enable_undef -set-def-inputs -prove trigger 0 -show-inputs -show-outputs miter_bmux_x

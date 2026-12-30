@@ -38,7 +38,7 @@ struct ModUtils {
 	ModWalker modwalker;
 	QuickConeSat qcsat;
 
-	ModUtils(Design *design, Module *module) : modwalker(design, module), qcsat(modwalker) {}
+	explicit ModUtils(Module *module) : modwalker(module), qcsat(modwalker) {}
 };
 
 struct OptMemPriorityPass : public Pass {
@@ -67,7 +67,7 @@ struct OptMemPriorityPass : public Pass {
 				if (!has_priority(mem))
 					continue;
 				if (!utils)
-					utils.emplace(design, module);
+					utils.emplace(module);
 				QuickConeSat &qcsat = utils->qcsat;
 				bool mem_changed = false;
 				for (int i = 0; i < GetSize(mem.wr_ports); i++) {

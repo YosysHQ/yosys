@@ -2,7 +2,6 @@
 #define VERILOG_ERROR_H
 
 #include "kernel/yosys_common.h"
-#include "frontends/ast/ast.h"
 #include "frontends/verilog/verilog_location.h"
 
 YOSYS_NAMESPACE_BEGIN

@@ -19,6 +19,7 @@
 
 #include "kernel/satgen.h"
 #include "kernel/ff.h"
+#include "kernel/macc.h"
 #include "kernel/yosys_common.h"
 
 USING_YOSYS_NAMESPACE
@@ -1424,6 +1425,8 @@ void report_missing_model(bool warn_only, RTLIL::Cell* cell)
 	if (warn_only) {
 		log_warning_noprefix("%s\n", s);
 	} else {
+		if (!cell->is_builtin_ff())
+			s += "  Use -ignore-unknown-cells to leave its outputs unconstrained.";
 		log_error("%s\n", s);
 	}
 }

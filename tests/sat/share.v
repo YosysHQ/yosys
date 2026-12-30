@@ -52,3 +52,17 @@ module test_3(
 		if (9 <= s && s < 12) y3 <= b / a;
 	end
 endmodule
+
+
+module test_bmux(input [3:0] a, b, c, input [1:0] s, output [7:0] y);
+	wire [7:0] ab = a * b;
+	wire [7:0] ac = a * c;
+	\$bmux #(.WIDTH(8), .S_WIDTH(2)) mux (.A({8'd0, ac, ab, 8'd0}), .S(s), .Y(y));
+endmodule
+
+
+module test_bmux_x(input [3:0] a, b, c, output [7:0] y);
+	wire [7:0] ab = a * b;
+	wire [7:0] ac = a * c;
+	\$bmux #(.WIDTH(8), .S_WIDTH(2)) mux (.A({8'd0, ac, 8'd0, ab}), .S(2'bx0), .Y(y));
+endmodule

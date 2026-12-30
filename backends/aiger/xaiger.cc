@@ -145,11 +145,11 @@ struct XAigerWriter
 
 		// promote keep wires
 		for (auto wire : module->wires())
-			if (wire->get_bool_attribute(ID::keep))
+			if (wire->attributes.get_bool(ID::keep))
 				sigmap.add(wire);
 
 		for (auto wire : module->wires()) {
-			auto it = wire->attributes.find(ID::init);
+			const Const *init = wire->attributes.has(ID::init) ? &wire->attributes.at(ID::init) : nullptr;
 			for (int i = 0; i < GetSize(wire); i++)
 			{
 				SigBit wirebit(wire, i);
@@ -169,18 +169,18 @@ struct XAigerWriter
 				if (wire->port_input)
 					input_bits.insert(bit);
 
-				bool keep = wire->get_bool_attribute(ID::keep);
+				bool keep = wire->attributes.get_bool(ID::keep);
 				if (wire->port_output || keep) {
 					if (bit != wirebit)
 						alias_map[wirebit] = bit;
 					output_bits.insert(wirebit);
 				}
 
-				if (it != wire->attributes.end()) {
-					auto s = it->second[i];
+				if (init != nullptr) {
+					auto s = (*init)[i];
 					if (s != State::Sx) {
-						auto r = init_map.insert(std::make_pair(bit, it->second[i]));
-						if (!r.second && r.first->second != it->second[i])
+						auto r = init_map.insert(std::make_pair(bit, s));
+						if (!r.second && r.first->second != s)
 							log_error("Bit '%s' has a conflicting (* init *) value.\n", log_signal(bit));
 					}
 				}
@@ -213,7 +213,7 @@ struct XAigerWriter
 					continue;
 				}
 
-				if (dff_mode && cell->type.in(ID($_DFF_N_), ID($_DFF_P_)) && !cell->get_bool_attribute(ID::abc9_keep))
+				if (dff_mode && cell->type.in(ID($_DFF_N_), ID($_DFF_P_)) && !cell->attributes.get_bool(ID::abc9_keep))
 				{
 					SigBit D = sigmap(cell->getPort(ID::D).as_bit());
 					SigBit Q = sigmap(cell->getPort(ID::Q).as_bit());
@@ -232,18 +232,17 @@ struct XAigerWriter
 			if (inst_module && inst_module->get_blackbox_attribute()) {
 				bool abc9_flop = false;
 
-				auto it = cell->attributes.find(ID::abc9_box_seq);
-				if (it != cell->attributes.end()) {
+				if (cell->attributes.has(ID::abc9_box_seq)) {
 					log_assert(!cell->has_keep_attr());
 					log_assert(cell->parameters.empty());
-					int abc9_box_seq = it->second.as_int();
+					int abc9_box_seq = cell->attributes.at(ID::abc9_box_seq).as_int();
 					if (GetSize(box_list) <= abc9_box_seq)
 						box_list.resize(abc9_box_seq+1);
 					box_list[abc9_box_seq] = cell;
 					// Only flop boxes may have arrival times
 					//   (all others are combinatorial)
 					log_assert(cell->parameters.empty());
-					abc9_flop = inst_module->get_bool_attribute(ID::abc9_flop);
+					abc9_flop = inst_module->attributes.get_bool(ID::abc9_flop);
 					if (!abc9_flop)
 						continue;
 				}
@@ -314,7 +313,7 @@ struct XAigerWriter
 
 			RTLIL::Module* box_module = design->module(cell->type);
 			log_assert(box_module);
-			log_assert(box_module->has_attribute(ID::abc9_box_id));
+			log_assert(box_module->attributes.has(ID::abc9_box_id));
 
 			auto r = box_ports.insert(cell->type);
 			if (r.second) {
@@ -324,7 +323,7 @@ struct XAigerWriter
 				for (const auto &port_name : box_module->ports) {
 					auto w = box_module->wire(port_name);
 					log_assert(w);
-					if (w->get_bool_attribute(ID::abc9_carry)) {
+					if (w->attributes.get_bool(ID::abc9_carry)) {
 						if (w->port_input) {
 							if (carry_in != IdString())
 								log_error("Module '%s' contains more than one 'abc9_carry' input port.\n", box_module);

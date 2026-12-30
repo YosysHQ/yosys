@@ -18,8 +18,10 @@
  */
 
 #include "kernel/yosys.h"
+#include "kernel/attributes/transfer.h"
 #include "kernel/sigtools.h"
 #include "kernel/macc.h"
+#include "libs/bigint/BigUnsigned.hh"
 
 USING_YOSYS_NAMESPACE
 PRIVATE_NAMESPACE_BEGIN
@@ -56,7 +58,7 @@ struct AlumaccWorker
 						cached_slt = cached_sf;
 					} else {
 						get_of();
-						cached_slt = alu_cell->module->Xor(NEW_ID, cached_of, cached_sf);
+						cached_slt = alu_cell->module->Xor(NEW_ID, cached_of, cached_sf, false, alu_cell->attributes.get_src());
 					}
 				}
 
@@ -75,8 +77,8 @@ struct AlumaccWorker
 				if (GetSize(cached_sgt) == 0) {
 					get_lt(this_signed);
 					get_eq();
-					SigSpec Or = alu_cell->module->Or(NEW_ID, cached_slt, cached_eq);
-					cached_sgt = alu_cell->module->Not(NEW_ID, Or, false, alu_cell->get_src_attribute());
+					SigSpec Or = alu_cell->module->Or(NEW_ID, cached_slt, cached_eq, false, alu_cell->attributes.get_src());
+					cached_sgt = alu_cell->module->Not(NEW_ID, Or, false, alu_cell->attributes.get_src());
 				}
 
 				return cached_sgt;
@@ -84,8 +86,8 @@ struct AlumaccWorker
 				if (GetSize(cached_gt) == 0) {
 					get_lt(this_signed);
 					get_eq();
-					SigSpec Or = alu_cell->module->Or(NEW_ID, cached_lt, cached_eq);
-					cached_gt = alu_cell->module->Not(NEW_ID, Or, false, alu_cell->get_src_attribute());
+					SigSpec Or = alu_cell->module->Or(NEW_ID, cached_lt, cached_eq, false, alu_cell->attributes.get_src());
+					cached_gt = alu_cell->module->Not(NEW_ID, Or, false, alu_cell->attributes.get_src());
 				}
 
 				return cached_gt;
@@ -94,13 +96,13 @@ struct AlumaccWorker
 
 		RTLIL::SigSpec get_eq() {
 			if (GetSize(cached_eq) == 0)
-				cached_eq = alu_cell->module->ReduceAnd(NEW_ID, alu_cell->getPort(ID::X), false, alu_cell->get_src_attribute());
+				cached_eq = alu_cell->module->ReduceAnd(NEW_ID, alu_cell->getPort(ID::X), false, alu_cell->attributes.get_src());
 			return cached_eq;
 		}
 
 		RTLIL::SigSpec get_ne() {
 			if (GetSize(cached_ne) == 0)
-				cached_ne = alu_cell->module->Not(NEW_ID, get_eq(), false, alu_cell->get_src_attribute());
+				cached_ne = alu_cell->module->Not(NEW_ID, get_eq(), false, alu_cell->attributes.get_src());
 			return cached_ne;
 		}
 
@@ -108,7 +110,7 @@ struct AlumaccWorker
 			if (GetSize(cached_cf) == 0) {
 				cached_cf = alu_cell->getPort(ID::CO);
 				log_assert(GetSize(cached_cf) >= 1);
-				cached_cf = alu_cell->module->Not(NEW_ID, cached_cf[GetSize(cached_cf)-1], false, alu_cell->get_src_attribute());
+				cached_cf = alu_cell->module->Not(NEW_ID, cached_cf[GetSize(cached_cf)-1], false, alu_cell->attributes.get_src());
 			}
 			return cached_cf;
 		}
@@ -120,10 +122,10 @@ struct AlumaccWorker
 				if (oversized) {
 					auto max_input = max(GetSize(a), GetSize(b));
 					log_assert(max_input >= 1);
-					cached_of = alu_cell->module->Xor(NEW_ID, cached_of[max_input], cached_of[max_input-1]);
+					cached_of = alu_cell->module->Xor(NEW_ID, cached_of[max_input], cached_of[max_input-1], false, alu_cell->attributes.get_src());
 				} else {
 					log_assert(GetSize(y) >= 1);
-					cached_of = alu_cell->module->Xor(NEW_ID, cached_of[GetSize(y)], cached_of[GetSize(y)-1]);
+					cached_of = alu_cell->module->Xor(NEW_ID, cached_of[GetSize(y)], cached_of[GetSize(y)-1], false, alu_cell->attributes.get_src());
 				}
 			}
 			return cached_of;
@@ -162,7 +164,7 @@ struct AlumaccWorker
 
 		// merging through a kept wire would leave the old cell alive next to the $macc
 		for (auto wire : module->wires())
-			if (wire->get_bool_attribute(ID::keep))
+			if (wire->attributes.get_bool(ID::keep))
 				for (auto bit : sigmap(wire))
 					bit_users[bit]++;
 
@@ -228,38 +230,33 @@ struct AlumaccWorker
 
 	static bool macc_may_overflow(Macc &macc, int width, bool is_signed)
 	{
-		std::vector<int> port_sizes;
+		BigUnsigned max_positive = 0, max_negative = 0;
 
 		for (auto &port : macc.terms) {
 			if (port.is_signed != is_signed)
 				return true;
 			if (!port.is_signed && port.do_subtract)
 				return true;
-			if (GetSize(port.in_b))
-				port_sizes.push_back(GetSize(port.in_a) + GetSize(port.in_b));
-			else
-				port_sizes.push_back(GetSize(port.in_a));
+
+			int size = GetSize(port.in_a) + GetSize(port.in_b);
+			if (size == 0)
+				continue;
+
+			BigUnsigned magnitude = BigUnsigned(1) << (size - is_signed);
+			max_positive += magnitude;
+			max_negative += magnitude;
+
+			// a product fits in size bits even when negated, so neither side reaches the full magnitude 
+			// (for example signed 4x4 is -56..64, counted as -127..127)
+			bool is_product = GetSize(port.in_b) > 0;
+			if (is_product || !port.do_subtract)
+				max_positive--;
+			if (is_product || port.do_subtract)
+				max_negative--;
 		}
 
-		std::sort(port_sizes.begin(), port_sizes.end());
-
-		int acc_sum = 0, acc_shift = 0;
-		for (int sz : port_sizes) {
-			while ((sz - acc_shift) > 20) {
-				if (acc_sum & 1)
-					acc_sum++;
-				acc_sum = acc_sum >> 1;
-				acc_shift++;
-			}
-			acc_sum += (1 << (sz - acc_shift)) - 1;
-		}
-
-		while (acc_sum) {
-			acc_sum = acc_sum >> 1;
-			acc_shift++;
-		}
-
-		return acc_shift > width;
+		BigUnsigned limit = BigUnsigned(1) << (width - is_signed);
+		return max_positive >= limit || (is_signed && max_negative > limit);
 	}
 
 	void merge_macc()
@@ -430,7 +427,7 @@ struct AlumaccWorker
 
 			log("  creating $macc cell for %s: %s\n", n->cell, cell);
 
-			cell->set_src_attribute(n->cell->get_src_attribute());
+			copy_specialized_attributes(cell, n->cell);
 
 			n->macc.optimize(GetSize(n->y));
 			n->macc.to_cell(cell);
@@ -566,6 +563,8 @@ struct AlumaccWorker
 			if (GetSize(n->b) == 0 && GetSize(n->c) == 0 && GetSize(n->cmp) == 0)
 			{
 				n->alu_cell = module->addPos(NEW_ID, n->a, n->y, n->is_signed);
+				if (n->cells.size() > 0)
+					copy_specialized_attributes(n->alu_cell, n->cells[0]);
 
 				message = "  creating $pos cell for ";
 				for (int i = 0; i < GetSize(n->cells); i++)
@@ -584,7 +583,7 @@ struct AlumaccWorker
 			log("%s: %s\n", message, n->alu_cell);
 
 			if (n->cells.size() > 0)
-				n->alu_cell->set_src_attribute(n->cells[0]->get_src_attribute());
+				copy_specialized_attributes(n->alu_cell, n->cells[0]);
 
 			n->alu_cell->setPort(ID::A, n->a);
 			n->alu_cell->setPort(ID::B, n->b);
@@ -611,7 +610,7 @@ struct AlumaccWorker
 				if (cmp_ne) sig.append(n->get_ne());
 
 				if (GetSize(sig) > 1)
-					sig = module->ReduceOr(NEW_ID, sig);
+					sig = module->ReduceOr(NEW_ID, sig, false, n->alu_cell->attributes.get_src());
 
 				sig.extend_u0(GetSize(cmp_y));
 				module->connect(cmp_y, sig);

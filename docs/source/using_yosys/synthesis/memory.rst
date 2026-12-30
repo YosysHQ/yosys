@@ -99,7 +99,7 @@ Supported memory patterns
 
 Note that not all supported patterns are included in this document, of
 particular note is that combinations of multiple patterns should generally work.
-For example, `wbe`_ could be used in conjunction with any of the simple dual
+For example, :ref:`wbe` could be used in conjunction with any of the simple dual
 port (SDP) models.  In general if a hardware memory definition does not support
 a given configuration, additional logic will be instantiated to guarantee
 behaviour is consistent with simulation.
@@ -194,7 +194,7 @@ Most FPGA targets support initializing all kinds of memory to user-provided
 values.  If explicit initialization is not used the initial memory value is
 undefined.  Initial data can be provided by either initial statements writing
 memory cells one by one of ``$readmemh`` or ``$readmemb`` system tasks.  For an
-example pattern, see `sr_init`_.
+example pattern, see :ref:`sr_init`.
 
 .. _wbe:
 
@@ -731,8 +731,7 @@ Verific front-end.
 Synchronous SDP with write-first behavior via blocking assignments
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-- Use `sdp_wf`_ for compatibility with Yosys
-  Verilog frontend.
+- Use :ref:`sdp_wf` for compatibility with Yosys Verilog frontend.
 
 .. code:: verilog
 
@@ -749,7 +748,7 @@ Synchronous SDP with write-first behavior via blocking assignments
 Asymmetric memories via part selection
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-- Build wide ports out of narrow ports instead (see `wide_sr`_) for
+- Build wide ports out of narrow ports instead (see :ref:`wide_sr`) for
   compatibility with Yosys Verilog frontend.
 
 .. code:: verilog

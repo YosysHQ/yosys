@@ -176,6 +176,8 @@ module \$__NX_PREADD18X18 (input [17:0] A, input [17:0] B, input [17:0] C, input
 		.B(B),
 		.C(C),
 		.CLK(CLK),
+		.CEOUT(1'b1),
+		.RSTOUT(1'b0),
 		.SIGNEDA(A_SIGNED ? 1'b1 : 1'b0),
 		.SIGNEDB(B_SIGNED ? 1'b1 : 1'b0),
 		.SIGNEDC(C_SIGNED ? 1'b1 : 1'b0),

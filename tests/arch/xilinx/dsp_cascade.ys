@@ -87,3 +87,22 @@ select -assert-none t:DSP48A1 t:BUFG t:FDRE %% t:* %D
 # Very crude method of checking that DSP48E1.PCOUT -> DSP48E1.PCIN
 #   (see above for explanation)
 select -assert-count 1 t:DSP48A1 %co:+[PCOUT] t:DSP48A1 %d %co:+[PCIN] w:* %d t:DSP48A1 %i
+
+design -reset
+read_verilog <<EOT
+module top(input clk, input signed [4:0] a, input signed [3:0] b, input signed [4:0] c, input signed [3:0] d, output reg signed [9:0] p, output reg signed [8:0] q);
+	wire signed [8:0] y = a * b;
+	reg signed [8:0] m;
+	always @(posedge clk) begin
+		m <= y;
+		q <= ~y;
+		p <= c * d + m;
+	end
+endmodule
+EOT
+proc
+equiv_opt -assert -map +/xilinx/cells_sim.v synth_xilinx -family xc6s -noiopad
+design -load postopt
+cd top
+select -assert-count 2 t:DSP48A1
+select -assert-count 1 t:DSP48A1 r:CREG=1 %i

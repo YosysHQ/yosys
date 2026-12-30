@@ -65,7 +65,7 @@ struct UniquifyPass : public Pass {
 
 			for (auto module : design->selected_modules())
 			{
-				if (!module->get_bool_attribute(ID::unique) && !module->get_bool_attribute(ID::top))
+				if (!module->attributes.get_bool(ID::unique) && !module->attributes.get_bool(ID::top))
 					continue;
 
 				for (auto cell : module->selected_cells())
@@ -81,7 +81,7 @@ struct UniquifyPass : public Pass {
 						continue;
 
 					IdString newname_ref = design->twines().add(newname);
-					if (tmod->get_bool_attribute(ID::unique) && newname_ref == tmod->name)
+					if (tmod->attributes.get_bool(ID::unique) && newname_ref == tmod->name)
 						continue;
 
 					log("Creating module %s from %s.\n", RTLIL::unescape_id(newname), tmod);
@@ -89,8 +89,8 @@ struct UniquifyPass : public Pass {
 					auto smod = tmod->clone();
 					smod->name = newname_ref;
 					cell->type = newname_ref;
-					smod->set_bool_attribute(ID::unique);
-					if (smod->attributes.count(ID::hdlname) == 0)
+					smod->attributes.set_bool(ID::unique);
+					if (!smod->attributes.has(ID::hdlname))
 						smod->attributes[ID::hdlname] = RTLIL::Const(tmod->name.unescape());
 					design->add(smod);
 

@@ -1,0 +1,82 @@
+read_verilog <<EOT
+module top(input [7:0] x, input [7:0] y, input [7:0] z, output [15:0] p);
+	wire [7:0] s = x + y;
+	assign p = s * z;
+endmodule
+EOT
+proc
+equiv_opt -assert -map +/xilinx/cells_sim.v synth_xilinx -noiopad
+design -load postopt
+cd top
+select -assert-count 1 t:DSP48E1
+select -assert-none t:DSP48E1 r:USE_DPORT=TRUE %i
+
+design -reset
+read_verilog <<EOT
+module top(input [7:0] x, input [7:0] y, input [7:0] z, output [15:0] p);
+	wire [7:0] s = x - y;
+	assign p = s * z;
+endmodule
+EOT
+proc
+equiv_opt -assert -map +/xilinx/cells_sim.v synth_xilinx -noiopad
+design -load postopt
+cd top
+select -assert-count 1 t:DSP48E1
+select -assert-none t:DSP48E1 r:USE_DPORT=TRUE %i
+
+design -reset
+read_verilog <<EOT
+module top(input [7:0] x, input [7:0] y, input [7:0] z, output [15:0] p);
+	wire [8:0] s = x - y;
+	assign p = s * z;
+endmodule
+EOT
+proc
+equiv_opt -assert -map +/xilinx/cells_sim.v synth_xilinx -noiopad
+design -load postopt
+cd top
+select -assert-count 1 t:DSP48E1
+select -assert-none t:DSP48E1 r:USE_DPORT=TRUE %i
+
+design -reset
+read_verilog <<EOT
+module top(input [7:0] x, input [7:0] y, input [7:0] z, output [15:0] p);
+	wire [8:0] s = x + y;
+	assign p = s * z;
+endmodule
+EOT
+proc
+equiv_opt -assert -map +/xilinx/cells_sim.v synth_xilinx -noiopad
+design -load postopt
+cd top
+select -assert-count 1 t:DSP48E1
+select -assert-count 1 t:DSP48E1 r:USE_DPORT=TRUE %i
+
+design -reset
+read_verilog <<EOT
+module top(input signed [24:0] x, input signed [24:0] y, input signed [3:0] z, output signed [28:0] p);
+	wire signed [24:0] s = x + y;
+	assign p = s * z;
+endmodule
+EOT
+proc
+equiv_opt -assert -map +/xilinx/cells_sim.v synth_xilinx -noiopad
+design -load postopt
+cd top
+select -assert-count 1 t:DSP48E1
+select -assert-count 1 t:DSP48E1 r:USE_DPORT=TRUE %i
+
+design -reset
+read_verilog <<EOT
+module top(input [7:0] x, input [7:0] y, input [7:0] z, output [15:0] p);
+	wire [7:0] s = x + y;
+	assign p = z * s;
+endmodule
+EOT
+proc
+equiv_opt -assert -map +/xilinx/cells_sim.v synth_xilinx -family xc6s -noiopad
+design -load postopt
+cd top
+select -assert-count 1 t:DSP48A1
+select -assert-none t:DSP48A1 %ci1:+DSP48A1[D] w:x %i

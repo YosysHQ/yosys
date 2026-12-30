@@ -105,7 +105,7 @@ static void autotest(std::ostream &f, RTLIL::Design *design, int num_iter, int s
 		std::map<std::string, int> signal_clk;
 		std::map<std::string, int> signal_out;
 
-		if (mod->get_bool_attribute(ID::gentb_skip))
+		if (mod->attributes.get_bool(ID::gentb_skip))
 			continue;
 
 		int count_ports = 0;
@@ -117,7 +117,7 @@ static void autotest(std::ostream &f, RTLIL::Design *design, int num_iter, int s
 				f << stringf("wire [%d:0] %s;\n", wire->width-1, idy("sig", mod->name.str(), wire->name.str()));
 			} else if (wire->port_input) {
 				count_ports++;
-				bool is_clksignal = wire->get_bool_attribute(ID::gentb_clock);
+				bool is_clksignal = wire->attributes.get_bool(ID::gentb_clock);
 				for (auto it3 = mod->processes.begin(); it3 != mod->processes.end(); ++it3)
 				for (auto it4 = it3->second->syncs.begin(); it4 != it3->second->syncs.end(); ++it4) {
 					if ((*it4)->type == RTLIL::ST0 || (*it4)->type == RTLIL::ST1)
@@ -127,11 +127,11 @@ static void autotest(std::ostream &f, RTLIL::Design *design, int num_iter, int s
 						if (c.wire == wire)
 							is_clksignal = true;
 				}
-				if (is_clksignal && wire->attributes.count(ID::gentb_constant) == 0) {
+				if (is_clksignal && !wire->attributes.has(ID::gentb_constant)) {
 					signal_clk[idy("sig", mod->name.str(), wire->name.str())] = wire->width;
 				} else {
 					signal_in[idy("sig", mod->name.str(), wire->name.str())] = wire->width;
-					if (wire->attributes.count(ID::gentb_constant) != 0)
+					if (wire->attributes.has(ID::gentb_constant))
 						signal_const[idy("sig", mod->name.str(), wire->name.str())] = wire->attributes[ID::gentb_constant].as_string();
 				}
 				f << stringf("reg [%d:0] %s;\n", wire->width-1, idy("sig", mod->name.str(), wire->name.str()));
@@ -316,7 +316,7 @@ static void autotest(std::ostream &f, RTLIL::Design *design, int num_iter, int s
 	f << stringf("\t\tfile = $fopen(`outfile);\n");
 	f << stringf("\tend\n");
 	for (auto module : design->modules())
-		if (!module->get_bool_attribute(ID::gentb_skip))
+		if (!module->attributes.get_bool(ID::gentb_skip))
 			f << stringf("\t%s;\n", idy(module->name.str(), "test"));
 	f << stringf("\t$fclose(file);\n");
 	f << stringf("\t$finish;\n");

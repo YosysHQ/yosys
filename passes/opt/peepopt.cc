@@ -18,24 +18,21 @@
  */
 
 #include "kernel/yosys.h"
-#include "kernel/sigtools.h"
 #include "kernel/utils.h"
+#include "passes/opt/peepopt_shiftmul_right.h"
+#include "passes/opt/peepopt_shiftmul_left.h"
+#include "passes/opt/peepopt_shiftadd.h"
+#include "passes/opt/peepopt_shiftpow2.h"
+#include "passes/opt/peepopt_muldiv.h"
+#include "passes/opt/peepopt_muldiv_c.h"
+#include "passes/opt/peepopt_bmux.h"
+#include "passes/opt/peepopt_formal_clockgateff.h"
 
 USING_YOSYS_NAMESPACE
 PRIVATE_NAMESPACE_BEGIN
 
-// Helper function, removes LSB 0s
-SigSpec remove_bottom_padding(SigSpec sig)
-{
-	int i = 0;
-	for (; i < sig.size() - 1 && sig[i] == State::S0; i++);
-	return sig.extract(i, sig.size() - i);
-}
-
-#include "passes/opt/peepopt_pm.h"
-
 struct PeepoptPass : public Pass {
-	PeepoptPass() : Pass("peepopt", "collection of peephole optimizers") { }
+	PeepoptPass() : Pass("peepopt", "collection of peephole optimizers") {}
 	void help() override
 	{
 		//   |---v---|---v---|---v---|---v---|---v---|---v---|---v---|---v---|---v---|---v---|
@@ -69,6 +66,9 @@ struct PeepoptPass : public Pass {
 		log("                Scratchpad: 'peepopt.shiftpow2.max_data_multiple' (default: 2)\n");
 		log("                limits padding for out-of-range select values.\n");
 		log("\n");
+		log("   * bmuxarith - Absorb an $add, $sub or $mul with one constant operand on a\n");
+		log("                 $bmux S port into its data.\n");
+		log("\n");
 		log("If -formalclk is specified it instead employs the following rules:\n");
 		log("\n");
 		log("   * clockgateff - Replace latch based clock gating patterns with a flip-flop\n");
@@ -83,8 +83,7 @@ struct PeepoptPass : public Pass {
 		bool formalclk = false;
 
 		size_t argidx;
-		for (argidx = 1; argidx < args.size(); argidx++)
-		{
+		for (argidx = 1; argidx < args.size(); argidx++) {
 			if (args[argidx] == "-formalclk") {
 				formalclk = true;
 				continue;
@@ -98,30 +97,37 @@ struct PeepoptPass : public Pass {
 		// 2x implies there is a constant shift larger than the input-data which should be extremely rare
 		int shiftadd_max_ratio = design->scratchpad_get_int("peepopt.shiftadd.max_data_multiple", 2);
 
-		for (auto module : design->selected_modules())
-		{
+		for (auto module : design->selected_modules()) {
 			bool did_something = true;
 
-			while (did_something)
-			{
-				peepopt_pm pm(module);
-
-				pm.setup(module->selected_cells());
-				pm.ud_shiftadd.shiftadd_max_ratio = shiftadd_max_ratio;
+			while (did_something) {
+				MatchContext ctx(module);
+				vector<Cell *> cells = module->selected_cells();
 
 				if (formalclk) {
-					pm.run_formal_clockgateff();
-					did_something = pm.ud_formal_clockgateff.did_something;
+					PeepoptFormalClockgateff formal_clockgateff(ctx, cells);
+					formal_clockgateff.run();
+					did_something = formal_clockgateff.did_something;
 				} else {
-					pm.run_shiftadd();
-					pm.run_shiftmul_right();
-					pm.run_shiftmul_left();
-					pm.run_shiftpow2();
-					pm.run_muldiv();
-					pm.run_muldiv_c();
-					did_something = pm.ud_shiftadd.did_something || pm.ud_shiftmul_right.did_something ||
-							pm.ud_shiftmul_left.did_something || pm.ud_shiftpow2.did_something || pm.ud_muldiv.did_something ||
-							pm.ud_muldiv_c.did_something;
+					PeepoptShiftadd shiftadd(ctx, cells);
+					PeepoptShiftmulRight shiftmul_right(ctx, cells);
+					PeepoptShiftmulLeft shiftmul_left(ctx, cells);
+					PeepoptShiftpow2 shiftpow2(ctx, cells);
+					PeepoptBmuxArith bmux(ctx, cells);
+					PeepoptMuldiv muldiv(ctx, cells);
+					PeepoptMuldivC muldiv_c(ctx, cells);
+					shiftadd.shiftadd_max_ratio = shiftadd_max_ratio;
+
+					shiftadd.run();
+					shiftmul_right.run();
+					shiftmul_left.run();
+					shiftpow2.run();
+					bmux.run();
+					muldiv.run();
+					muldiv_c.run();
+					did_something = shiftadd.did_something || shiftmul_right.did_something || shiftmul_left.did_something ||
+							shiftpow2.did_something || bmux.did_something || muldiv.did_something ||
+							muldiv_c.did_something;
 				}
 			}
 		}

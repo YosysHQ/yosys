@@ -23,7 +23,6 @@
 #include "kernel/yosys_common.h"
 #include "kernel/json.h"
 #include <filesystem>
-#include <string_view>
 
 YOSYS_NAMESPACE_BEGIN
 

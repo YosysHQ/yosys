@@ -4,7 +4,7 @@
 
 YOSYS_NAMESPACE_BEGIN
 
-template struct HashConsPool<TwinePool, TwineNode, IdString>;
+template struct HashConsPool<TwinePool, TwineNode, IdString, uint64_t>;
 
 std::vector<TwineNode> StaticTwines::nodes_;
 
@@ -401,6 +401,10 @@ IdString TwinePool::ref_from_token(std::string_view token) const {
 	if (ref == IdString::Null)
 		return IdString::Null;
 	return is_live(ref) ? ref : IdString::Null;
+}
+
+bool TwinePool::shares_index_space_with(const TwinePool &other) const {
+	return backing.size() == other.backing.size() && free_list == other.free_list;
 }
 
 /**

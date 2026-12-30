@@ -1,9 +1,9 @@
 #ifndef VERILOG_LOCATION_H
 #define VERILOG_LOCATION_H
 
+#include "kernel/log.h"
+
 #include <memory>
-#include <string>
-#include <stack>
 #include <string>
 #include <sstream>
 

@@ -18,9 +18,8 @@
  */
 
 #include "kernel/rtlil.h"
-#include "kernel/sigtools.h"
+#include "kernel/newcelltypes.h"
 #include "kernel/threading.h"
-#include "kernel/celltypes.h"
 #include "kernel/yosys_common.h"
 
 #ifndef OPT_CLEAN_KEEP_CACHE_H
@@ -95,7 +94,7 @@ private:
 			ScanCells scan_cells, std::vector<Module*> &worklist) const
 	{
 		MonotonicFlag keep_module;
-		if (module->get_bool_attribute(ID::keep)) {
+		if (module->attributes.get_bool(ID::keep)) {
 			if (scan_cells == MINIMUM_CELLS)
 				return true;
 			keep_module.set();
@@ -128,7 +127,7 @@ private:
 			}
 			for (int i : ctx.item_range(const_module->wires_size())) {
 				Wire *wire = const_module->wire_at(i);
-				if (wire->get_bool_attribute(ID::keep)) {
+				if (wire->attributes.get_bool(ID::keep)) {
 					keep_module.set();
 					return;
 				}

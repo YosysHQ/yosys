@@ -18,6 +18,7 @@
  */
 
 #include "kernel/yosys.h"
+#include "kernel/attributes/transfer.h"
 #include "kernel/sigtools.h"
 #include "kernel/consteval.h"
 #include "kernel/celltypes.h"
@@ -410,8 +411,7 @@ struct RecoverModuleWorker {
                 new_wire = mod->addWire(new_name.name, gold_wire->width);
                 new_wire->start_offset = gold_wire->start_offset;
                 new_wire->upto = gold_wire->upto;
-                for (const auto &attr : gold_wire->attributes)
-                    new_wire->attributes[attr.first] = attr.second;
+                copy_attributes(new_wire, gold_wire);
                 for (int i = 0; i < new_wire->width; i++)
                     unused_bits.insert(SigBit(new_wire, i));
             }
@@ -458,7 +458,7 @@ struct RecoverNamesWorker {
     void analyse_boxes()
     {
         for (auto mod : design->modules()) {
-            if (!mod->get_bool_attribute(ID::whitebox))
+            if (!mod->attributes.get_bool(ID::whitebox))
                 continue;
             bool is_comb = true;
             for (auto cell : mod->cells()) {

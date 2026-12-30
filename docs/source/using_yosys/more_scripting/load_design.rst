@@ -128,6 +128,11 @@ Other built-in ``read_*`` commands
 - :cmd:title:`read_blif`
 - :cmd:title:`read_json`
 - :cmd:title:`read_liberty`
+- :cmd:title:`read_slang`
+
+  - maintained externally as `sv-elab`_
+
+.. _sv-elab: https://github.com/povik/sv-elab
 
 .. TODO:: does `write_file` count?
 
@@ -135,22 +140,15 @@ Externally maintained plugins
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 - `GHDL plugin`_ for VHDL (check ``help ghdl``)
-- `yosys-slang plugin`_ for more comprehensive SystemVerilog support (check
-  ``help read_slang``)
 
-  + yosys-slang is implemented as a '`Frontend`_,' with all the built-in support
-    that entails
+  - included in `OSS CAD Suite`_
 
 .. _GHDL plugin: https://github.com/ghdl/ghdl-yosys-plugin
-.. _yosys-slang plugin: https://github.com/povik/yosys-slang
-
-- both plugins above are included in `OSS CAD Suite`_
-
 .. _OSS CAD Suite: https://github.com/YosysHQ/oss-cad-suite-build
 
 - `Synlig`_, which uses `Surelog`_ to provide SystemVerilog support
 
-  + also implemented as a '`Frontend`_'
+  + implemented as a '`Frontend`_,' with all the built-in support that entails
 
 .. _Synlig: https://github.com/chipsalliance/synlig
 .. _Surelog: https://github.com/chipsalliance/Surelog

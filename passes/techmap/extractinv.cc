@@ -94,10 +94,9 @@ struct ExtractinvPass : public Pass {
 				auto cell_wire = cell_module->wire(port.first);
 				if (!cell_wire)
 					continue;
-				auto it = cell_wire->attributes.find(ID::invertible_pin);
-				if (it == cell_wire->attributes.end())
+				if (!cell_wire->attributes.has(ID::invertible_pin))
 					continue;
-				IdString param_name = design->twines().find(RTLIL::escape_id(it->second.decode_string()));
+				IdString param_name = design->twines().find(RTLIL::escape_id(cell_wire->attributes.get_string(ID::invertible_pin)));
 				auto it2 = cell->parameters.find(param_name);
 				// Inversion not used -- skip.
 				if (it2 == cell->parameters.end())

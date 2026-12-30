@@ -58,7 +58,7 @@ struct OptDffWorker
 	ModWalker &get_modwalker()
 	{
 		if (!modwalker_ptr)
-			modwalker_ptr = std::make_unique<ModWalker>(module->design, module);
+			modwalker_ptr = std::make_unique<ModWalker>(module);
 		return *modwalker_ptr;
 	}
 

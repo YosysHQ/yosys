@@ -24,7 +24,6 @@
 #include <type_traits>
 
 #include "kernel/rtlil.h"
-#include "kernel/sigtools.h"
 #include "kernel/newcelltypes.h"
 
 YOSYS_NAMESPACE_BEGIN
@@ -1255,7 +1254,7 @@ public:
 private:
 	bool keep_wire(Wire *wire) {
 		// TODO configurable
-		return wire->has_attribute(ID(keep));
+		return wire->attributes.has(ID(keep));
 	}
 };
 

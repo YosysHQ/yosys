@@ -18,6 +18,7 @@
  */
 
 #include "kernel/yosys.h"
+#include "kernel/attributes/import_export.h"
 #include "kernel/log_help.h"
 
 USING_YOSYS_NAMESPACE
@@ -65,23 +66,23 @@ struct PrintAttrsPass : public Pass {
 			if (design->selected_whole_module(mod)) {
 				log("%s%s\n", get_indent_str(indent), mod);
 				indent += 2;
-				for (auto &it : mod->attributes)
-					log_const(PooledName(design, it.first), it.second, indent);
+				for (auto &[name, value] : export_attributes(mod))
+					log_const(PooledName(design, name), value, indent);
 			}
 
 			for (auto cell : mod->selected_cells()) {
 				log("%s%s\n", get_indent_str(indent), cell);
 				indent += 2;
-				for (auto &it : cell->attributes)
-					log_const(PooledName(design, it.first), it.second, indent);
+				for (auto &[name, value] : export_attributes(cell))
+					log_const(PooledName(design, name), value, indent);
 				indent -= 2;
 			}
 
 			for (auto wire : mod->selected_wires()) {
 				log("%s%s\n", get_indent_str(indent), wire);
 				indent += 2;
-				for (auto &it : wire->attributes)
-					log_const(PooledName(design, it.first), it.second, indent);
+				for (auto &[name, value] : export_attributes(wire))
+					log_const(PooledName(design, name), value, indent);
 				indent -= 2;
 			}
 

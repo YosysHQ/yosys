@@ -87,7 +87,7 @@ void SynthPropWorker::tracing(RTLIL::Module *mod, int depth, TrackingData &traci
 
 void SynthPropWorker::run()
 {
-	if (!module->get_bool_attribute(ID::top))
+	if (!module->attributes.get_bool(ID::top))
 		log_error("Module is not TOP module\n");
 
 	TrackingData tracing_data;

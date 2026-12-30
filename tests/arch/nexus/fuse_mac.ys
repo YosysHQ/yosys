@@ -18,7 +18,7 @@ check -assert
 design -load pristine
 hierarchy -top madd_pre;
 synth_nexus -family lifcl -top madd_pre
-select -assert-count 1 t:MULTPREADD18X18
+select -assert-none t:MULTPREADD18X18
 
 # 4-lane 9x9 dot product
 design -load pristine

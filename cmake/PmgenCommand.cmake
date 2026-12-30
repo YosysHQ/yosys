@@ -33,6 +33,7 @@
 # 	)
 #
 function(pmgen_command arg_NAME)
+	message(DEPRECATION "pmgen_command() is deprecated and may be removed as soon as Yosys 0.75, write pattern matchers in C++ with kernel/matcher.h instead")
 	cmake_parse_arguments(PARSE_ARGV 1 arg "DEBUG" "PREFIX" "")
 	set(arg_INPUTS ${arg_UNPARSED_ARGUMENTS})
 

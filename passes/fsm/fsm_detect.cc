@@ -143,9 +143,9 @@ struct FsmDetectWorker
 
 	void detect_fsm(RTLIL::Wire *wire, bool ignore_self_reset=false)
 	{
-		bool has_fsm_encoding_attr = wire->attributes.count(ID::fsm_encoding) > 0 && wire->attributes.at(ID::fsm_encoding).decode_string() != "none";
-		bool has_fsm_encoding_none = wire->attributes.count(ID::fsm_encoding) > 0 && wire->attributes.at(ID::fsm_encoding).decode_string() == "none";
-		bool has_init_attr = wire->attributes.count(ID::init) > 0;
+		bool has_fsm_encoding_attr = wire->attributes.has(ID::fsm_encoding) && wire->attributes.at(ID::fsm_encoding).decode_string() != "none";
+		bool has_fsm_encoding_none = wire->attributes.has(ID::fsm_encoding) && wire->attributes.at(ID::fsm_encoding).decode_string() == "none";
+		bool has_init_attr = wire->attributes.has(ID::init);
 		bool is_module_port = sig_at_port.check_any(assign_map(RTLIL::SigSpec(wire)));
 		bool looks_like_state_reg = false, looks_like_good_state_reg = false;
 		bool is_self_resetting = false;
