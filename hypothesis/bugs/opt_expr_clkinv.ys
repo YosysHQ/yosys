@@ -1,0 +1,28 @@
+read_rtlil <<EOT
+module \top
+  wire input 1 \clk
+  wire input 2 \d
+  wire \nclk
+  wire output 3 \q
+  wire output 4 \q_word
+  cell $_NOT_ \inverter
+    connect \A \clk
+    connect \Y \nclk
+  end
+  cell $_DFF_P_ \gate_level
+    connect \C \nclk
+    connect \D \d
+    connect \Q \q
+  end
+  cell $dff \word_level
+    parameter \WIDTH 1
+    parameter \CLK_POLARITY 1
+    connect \CLK \nclk
+    connect \D \d
+    connect \Q \q_word
+  end
+end
+EOT
+opt_expr
+select -assert-count 1 t:$dff r:CLK_POLARITY=0 %i
+select -assert-count 1 t:$_DFF_N_

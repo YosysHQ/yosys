@@ -6,7 +6,7 @@ Yosys bugs found while building the generator. Each script fails until its bug i
 timeout 10 yosys -s bugs/xprop_latch.ys
 ```
 
-The `.ys` scripts were last run on `9fd72f7d9`. All still fail.
+The `.ys` scripts were last run on `6f64d9533`. All still fail.
 
 ## Crashes and hangs
 
@@ -71,9 +71,46 @@ The `.ys` scripts were last run on `9fd72f7d9`. All still fail.
 - **Cause:** `passes/opt/opt_expr.cc:528` only keeps evaluable cells, so the tristate block at line 1192 never runs
 - **Found by:** coverage. The block was never reached
 
+### [wreduce_hdlname.ys](wreduce_hdlname.ys)
+
+- **Bug:** `wreduce` doesn't narrow wires that have `hdlname` or `scopename`
+- **Trigger:** `flatten` before `wreduce`, because it adds `hdlname`. The same wire shrinks without the attribute
+- **Cause:** `count_nontrivial_wire_attrs` at `passes/opt/wreduce.cc:456` counts them. The copy in `passes/opt/clean/wires.cc` skips both
+- **Found by:** running random passes with and without `src` and `hdlname`, and comparing the results
+
+## Attributes
+
+### [opt_keep.ys](opt_keep.ys)
+
+- **Bug, or maybe intended:** `opt_expr`, `opt_muxtree`, `opt_reduce`, `wreduce` and `share` remove cells that have `keep`
+- **Trigger:** any cell they can simplify away
+- **Cause:** they check `keep` on wires at most, except for one inverter case in `opt_expr`. `opt_clean`, `opt_merge` and `opt_dff` check cells too
+- **Found by:** random designs with random passes, checking that kept cells survive
+- **To decide:** `docs/source/using_yosys/verilog.rst` says kept objects should never be removed. [#4272](https://github.com/YosysHQ/yosys/issues/4272) says preserving exact structure goes beyond `keep`
+
+### [opt_src_loss.ys](opt_src_loss.ys)
+
+- **Bug:** `opt_expr`, `opt_reduce` and `opt_balance_tree` create objects without `src`
+- **Trigger:** `opt_expr -fine` splitting a cell into groups of bits, `$pmux` inputs with the same data, or any rebalanced tree
+- **Cause:** `src` isn't copied at `opt_expr.cc:232`, `opt_expr.cc:303`, `opt_reduce.cc:138`, `opt_balance_tree.cc:109` and `opt_balance_tree.cc:144`
+- **Found by:** random designs where every object has a `src`, checking that new ones get one
+- **Also:** `clk2fflogic`, `async2sync`, `aigmap`, `bufnorm`, `techmap` and others do this more often. `YOSYS_DEBUG_SRC_LOSS` reports it
+
 ## pyosys
 
 Last run on a build from Dec 14, not on `9fd72f7d9`. Run these with `python` and pyosys on `PYTHONPATH`.
 
 - [pyosys_cells.py](pyosys_cells.py): `module.cells()` and `module.wires()` raise `TypeError`, because `ObjRange` isn't bound. `selected_cells()` works
 - [pyosys_case_actions.py](pyosys_case_actions.py): changes to `process.root_case.actions` are lost, because the getter returns a copy. This blocks generating processes
+
+## Hypothesis
+
+Last run on 6.170.14 and 6.179.0, the latest release. Run it with `python`, it takes about 40 s.
+
+### [hypothesis_dead_steps.py](hypothesis_dead_steps.py)
+
+- **Bug:** shrinking a state machine stops early, and keeps steps that don't matter
+- **Trigger:** steps that draw different amounts of data. 15 of 40 runs end with more than the one item needed
+- **Cause:** simplifying a step can lose the failure, and then the machine runs on past the allowed length. `try_trivial_spans` in `internal/conjecture/shrinker.py` gives up on that overrun, and skips the retry that would remove the step
+- **Fix:** rerun without the length limit, as `try_shrinking_nodes` in the same file already does. With that, 0 of 40 runs get stuck
+- **Found by:** designs that shrank to a few dead cells

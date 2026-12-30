@@ -1,0 +1,29 @@
+# Each module is named after the pass that removes its kept cell
+read_verilog -icells <<EOT
+module opt_expr(input a, output y);
+    assign y = a & 1'b0;
+endmodule
+module opt_muxtree(input a, b, c, s, output y);
+    assign y = s ? (s ? a : b) : c;
+endmodule
+module opt_reduce(input a, s, output y);
+    \$bmux #(.WIDTH(1), .S_WIDTH(1)) mux(.A({a, a}), .S(s), .Y(y));
+endmodule
+module wreduce(input a);
+    wire unused = ~a;
+endmodule
+module share(input [7:0] a, b, c, d, input s, output [7:0] y);
+    assign y = s ? a * b : c * d;
+endmodule
+EOT
+setattr -set keep 1 t:*
+opt_expr opt_expr
+select -assert-count 1 opt_expr/t:$and
+opt_muxtree opt_muxtree
+select -assert-count 2 opt_muxtree/t:$mux
+opt_reduce opt_reduce
+select -assert-count 1 opt_reduce/t:$bmux
+wreduce wreduce
+select -assert-count 1 wreduce/t:$not
+share share
+select -assert-count 2 share/t:$mul

@@ -1,0 +1,15 @@
+# flatten adds hdlname to u.sum. Only its low 6 bits are used
+read_verilog <<EOT
+module sub(input [7:0] a, b, output [5:0] y);
+    wire [15:0] sum = a + b;
+    assign y = ~sum[5:0];
+endmodule
+module top(input [7:0] a, b, output [5:0] y);
+    sub u(.a(a), .b(b), .y(y));
+endmodule
+EOT
+hierarchy -top top
+flatten
+opt_clean
+wreduce
+select -assert-count 1 w:u.sum s:6 %i

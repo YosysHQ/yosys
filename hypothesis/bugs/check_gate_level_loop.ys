@@ -1,0 +1,36 @@
+# Same loop twice, q -> inverter -> D -> q while the latch is open
+read_rtlil <<EOT
+module \word_level
+  wire input 1 \e
+  wire \d
+  wire output 2 \q
+  cell $dlatch \latch
+    parameter \WIDTH 1
+    parameter \EN_POLARITY 1
+    connect \D \d
+    connect \EN \e
+    connect \Q \q
+  end
+  cell $_NOT_ \inverter
+    connect \A \q
+    connect \Y \d
+  end
+end
+module \gate_level
+  wire input 1 \e
+  wire \d
+  wire output 2 \q
+  cell $_DLATCH_P_ \latch
+    connect \D \d
+    connect \E \e
+    connect \Q \q
+  end
+  cell $_NOT_ \inverter
+    connect \A \q
+    connect \Y \d
+  end
+end
+EOT
+logger -expect warning "found logic loop in module word_level" 1
+logger -expect warning "found logic loop in module gate_level" 1
+check

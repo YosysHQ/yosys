@@ -1,0 +1,13 @@
+read_rtlil <<EOT
+module \top
+  wire input 1 \a
+  wire output 2 \y
+  cell $_TBUF_ \buffer
+    connect \A \a
+    connect \E 1'1
+    connect \Y \y
+  end
+end
+EOT
+opt_expr
+select -assert-none t:$_TBUF_

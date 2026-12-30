@@ -1,0 +1,44 @@
+# SET[i] and CLR[i] only affect Q[i]
+read_rtlil <<EOT
+module \loop_on_bit_1
+  wire width 2 \n
+  wire width 2 output 1 \q
+  cell $sr \latch
+    parameter \WIDTH 2
+    parameter \SET_POLARITY 1
+    parameter \CLR_POLARITY 1
+    connect \SET { \n [1] 1'0 }
+    connect \CLR 2'00
+    connect \Q \q
+  end
+  cell $not \inverter
+    parameter \A_SIGNED 0
+    parameter \A_WIDTH 2
+    parameter \Y_WIDTH 2
+    connect \A \q
+    connect \Y \n
+  end
+end
+module \no_loop
+  wire width 2 \n
+  wire width 2 output 1 \q
+  cell $sr \latch
+    parameter \WIDTH 2
+    parameter \SET_POLARITY 1
+    parameter \CLR_POLARITY 1
+    connect \SET { 1'0 \n [1] }
+    connect \CLR 2'00
+    connect \Q \q
+  end
+  cell $not \inverter
+    parameter \A_SIGNED 0
+    parameter \A_WIDTH 2
+    parameter \Y_WIDTH 2
+    connect \A \q
+    connect \Y \n
+  end
+end
+EOT
+check -assert no_loop
+logger -expect warning "found logic loop in module loop_on_bit_1" 1
+check loop_on_bit_1

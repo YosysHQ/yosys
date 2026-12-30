@@ -1,0 +1,26 @@
+# Every object has a src to start with. Each module is named after a pass that adds one without
+read_verilog <<EOT
+module opt_expr(input [1:0] a, b, output [3:0] y);
+    assign y = {a, 2'b10} ^ {b, 2'b01};
+endmodule
+module opt_reduce(input [2:0] s, input a, b, output reg y);
+    always @*
+        case (s)
+            3'd1, 3'd2: y = a;
+            3'd3: y = b;
+            3'd4: y = a;
+            default: y = 0;
+        endcase
+endmodule
+module opt_balance_tree(input [3:0] a, b, c, d, output [3:0] y);
+    assign y = a ^ b ^ c ^ d;
+endmodule
+EOT
+proc
+setattr -set src "top.v:1.1-1.9" */w:* */t:*
+opt_expr -fine opt_expr
+select -assert-none opt_expr/w:* opt_expr/t:* %u opt_expr/a:src %d
+opt_reduce opt_reduce
+select -assert-none opt_reduce/w:* opt_reduce/t:* %u opt_reduce/a:src %d
+opt_balance_tree -logic opt_balance_tree
+select -assert-none opt_balance_tree/w:* opt_balance_tree/t:* %u opt_balance_tree/a:src %d

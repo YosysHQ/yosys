@@ -1,0 +1,22 @@
+read_rtlil <<EOT
+module \top
+  wire input 1 \b
+  wire width 2 \ones
+  wire output 2 \y
+  cell $not \constant
+    parameter \A_SIGNED 0
+    parameter \A_WIDTH 2
+    parameter \Y_WIDTH 2
+    connect \A 2'00
+    connect \Y \ones
+  end
+  cell $_MUX_ \mux
+    connect \A \ones [0]
+    connect \B \b
+    connect \S \ones [1]
+    connect \Y \y
+  end
+end
+EOT
+check -assert
+extract_fa -ha

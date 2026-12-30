@@ -1,0 +1,14 @@
+read_rtlil <<EOT
+module \top
+  wire input 1 \d
+  wire input 2 \e
+  wire output 3 \q
+  cell $_DLATCH_P_ \latch
+    connect \D \d
+    connect \E \e
+    connect \Q \q
+  end
+end
+EOT
+check -assert
+xprop

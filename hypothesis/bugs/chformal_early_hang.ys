@@ -1,0 +1,28 @@
+read_rtlil <<EOT
+module \top
+  wire input 1 \clk
+  wire \q
+  attribute \init 1'0
+  wire \en
+  cell $dff \value
+    parameter \WIDTH 1
+    parameter \CLK_POLARITY 1
+    connect \CLK \clk
+    connect \D \q
+    connect \Q \q
+  end
+  cell $dff \enable
+    parameter \WIDTH 1
+    parameter \CLK_POLARITY 1
+    connect \CLK \clk
+    connect \D \en
+    connect \Q \en
+  end
+  cell $assert \check
+    connect \A \q
+    connect \EN \en
+  end
+end
+EOT
+check -assert
+chformal -early
