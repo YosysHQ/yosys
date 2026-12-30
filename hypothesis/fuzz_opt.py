@@ -1,4 +1,4 @@
-# Fuzz OptMachine with Atheris (libFuzzer) instead of pytest. See README.md.
+# Fuzz OptBalanceMachine with Atheris (libFuzzer) instead of pytest. See README.md.
 
 import os
 import sys
@@ -13,7 +13,7 @@ reexec_with_libfuzzer_preloaded()  # so libyosys's coverage reaches the fuzzer, 
 os.environ["YOSYS_ABORT_ON_LOG_ERROR"] = "1"
 
 import yst
-from test_opt import OptMachine
+from test_opt import OptBalanceMachine
 
 
 def make_missing_corpus_dirs(libfuzzer_args: list[str]) -> None:
@@ -24,5 +24,5 @@ def make_missing_corpus_dirs(libfuzzer_args: list[str]) -> None:
 
 if __name__ == "__main__":
     make_missing_corpus_dirs(sys.argv[1:])
-    atheris.Setup(sys.argv, yst.fuzz_target(OptMachine))
+    atheris.Setup(sys.argv, yst.fuzz_target(OptBalanceMachine))
     atheris.Fuzz()

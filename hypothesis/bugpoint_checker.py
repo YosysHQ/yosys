@@ -28,6 +28,8 @@ def main(machine_name: str, rtlil: str) -> int:
     design.run_pass("setundef -undriven -expose")
     if "x" not in machine.config.const_states:
         design.run_pass("setundef -zero")
+    # bugpoint also adds ports with private names, which passes like equiv_make ignore
+    design.run_pass("rename -enumerate")
 
     cells = sum(module.cells_size() for module in design.selected_modules())
     show_status(f" reducing: {cells} cells, {count_try()} tries")

@@ -25,6 +25,9 @@ def pick_operand(
     builder: ModuleBuilder, slot: OperandSlot, already_picked: Collection[Operand]
 ) -> SearchStrategy[Operand]:
     readable = [wire for wire in builder.wires if wire.width >= slot.width and wire not in slot.blocked]
+    whole_wires = [Slice(wire, 0, slot.width) for wire in readable if wire.width == slot.width]
+    if whole_wires and builder.settings.prefer_whole_wires:
+        return st.sampled_from(whole_wires)
     choices: list[SearchStrategy[Operand]] = [builder.config.consts(slot.width)]
     if builder.can_add_undriven(already_picked):
         choices.append(st.just(NewWire(slot.width)))

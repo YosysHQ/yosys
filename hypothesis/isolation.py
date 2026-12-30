@@ -59,7 +59,8 @@ def isolated_failure(test: Callable[[], None], timeout_seconds: int = TIMEOUT_SE
             report = pipe.read()
         _, status = os.waitpid(pid, 0)
         log.seek(0)
-        error = "".join(deque((line for line in log if line.startswith("ERROR")), maxlen=1))
+        # Not always at the start of a line, because Yosys buffers its log but not its errors
+        error = "".join(deque(re.findall(r"ERROR: .*", log.read()), maxlen=1))
         log.seek(0)
         log_tail = deque(log, maxlen=LOG_TAIL_LINES)
 
