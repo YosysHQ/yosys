@@ -336,6 +336,7 @@ struct SynthXilinxPass : public ScriptPass
 
 	void script() override
 	{
+		ExperimentalIgnoreGuard optbarriers_ignore("optbarriers");
 		std::string lut_size_s = std::to_string(lut_size);
 		if (help_mode)
 			lut_size_s = "[46]";
@@ -356,6 +357,10 @@ struct SynthXilinxPass : public ScriptPass
 				run("check");
 				run("flatten", "(with '-flatten')");
 			}
+			run("setattr -set ASYNC_REG \"TRUE\" "
+				"a:ASYNC_REG=1 a:ASYNC_REG=[Tt][Rr][Uu][Ee] "
+				"a:async_reg=1 a:async_reg=[Tt][Rr][Uu][Ee] %u %u %u "
+				"%ci*:+[Q] c:* %i");
 			if (active_design)
 				active_design->scratchpad_unset("tribuf.added_something");
 			run("tribuf -logic");
@@ -368,6 +373,7 @@ struct SynthXilinxPass : public ScriptPass
 			run("opt -nodffe -nosdff");
 			run("fsm");
 			run("opt");
+			run("optbarriers -noconns a:ASYNC_REG=TRUE c:* %i %co1:+[Q] w:* %i");
 			if (help_mode)
 				run("wreduce [-keepdc]", "(option for '-widemux')");
 			else
@@ -673,6 +679,7 @@ struct SynthXilinxPass : public ScriptPass
 			//   has performed any necessary retiming
 			if (!nosrl || help_mode)
 				run("xilinx_srl -fixed -minlen 3", "(skip if '-nosrl')");
+			run("optbarriers -remove a:ASYNC_REG=TRUE c:* %i %co1:+[Q] %co1:+$barrier[A] t:$barrier %i");
 			std::string techmap_args = "-map +/xilinx/lut_map.v -map +/xilinx/cells_map.v";
 			techmap_args += " -D LUT_WIDTH=" + lut_size_s;
 			run("techmap " + techmap_args);

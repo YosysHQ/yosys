@@ -422,6 +422,19 @@ void LogManager::add_experimental(const std::string &str)
 	}
 }
 
+ExperimentalIgnoreGuard::ExperimentalIgnoreGuard(std::string name) : name(std::move(name))
+{
+	log_assert(!Multithreading::active());
+	added = logger().add_experimental_ignore(this->name);
+}
+
+ExperimentalIgnoreGuard::~ExperimentalIgnoreGuard()
+{
+	log_assert(!Multithreading::active());
+	if (added)
+		logger().remove_experimental_ignore(name);
+}
+
 void LogManager::add_deprecated(const std::string &feature, const std::string &earliest_removal)
 {
 	std::lock_guard<std::recursive_mutex> lock(mutex);
