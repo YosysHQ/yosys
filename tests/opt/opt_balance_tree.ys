@@ -1337,3 +1337,24 @@ select i:v %co4 o:x %i -assert-count 1
 
 design -reset
 log -pop
+
+
+# Test 35
+log -header "Operand shared by unsigned adder chain and signed adder"
+log -push
+design -reset
+read_verilog <<EOF
+module top(input [1:0] a, b, c, d, output [5:0] y);
+  wire [4:0] u = a + b + c + d;
+  assign y = $signed(u) + $signed(d);
+endmodule
+EOF
+wreduce
+equiv_opt -assert opt_balance_tree
+design -load postopt
+
+# Unsigned chain was balanced to depth 2
+select i:a %co6 o:y %i -assert-count 1
+
+design -reset
+log -pop
