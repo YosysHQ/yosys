@@ -17,6 +17,7 @@ class DesignSettings:
     unread_as_outputs: bool
     concats_as_wires: bool
     prefer_whole_wires: bool
+    select_part: bool
 
 
 def design_settings(config: DesignConfig) -> SearchStrategy[DesignSettings]:
@@ -29,4 +30,5 @@ def design_settings(config: DesignConfig) -> SearchStrategy[DesignSettings]:
         unread_as_outputs=config.unread_as_outputs,
         concats_as_wires=config.concats_as_wires,
         prefer_whole_wires=config.prefer_whole_wires,
+        select_part=config.select_part,
     )

@@ -1,9 +1,15 @@
-from hypothesis import settings
 from hypothesis import strategies as st
 from pyosys import libyosys as ys
 
 from config import DesignConfig, IntRange
 from design.machine import DesignMachine
+from design.pass_machine import (
+    PassMachine,
+    ignores_unselected_cells,
+    is_equivalent,
+    leaves_valid_design,
+    second_run_adds_no_cells,
+)
 
 BALANCED_CELLS = frozenset({"$and", "$or", "$xor", "$add", "$mul"})
 
@@ -19,31 +25,39 @@ class OptMachine(DesignMachine):
         ys.run_pass("check -assert", design)
 
 
-class OptBalanceMachine(DesignMachine):
+class OptBalanceMachine(PassMachine):
+    command = "opt_balance_tree"
+    properties = (
+        leaves_valid_design,
+        is_equivalent,
+        # second_run_adds_no_cells,
+        # keeps_kept_cells,
+        ignores_unselected_cells,
+    )
     config = DesignConfig(
         width_range=IntRange(1, 6),
         concat_part_range=IntRange(1, 1),
         cells=lambda spec: spec.type in BALANCED_CELLS,
     )
 
-    def check(self, design: ys.Design) -> None:
-        ys.run_pass("equiv_opt -assert opt_balance_tree", design)
 
-
-class ArithTreeMachine(DesignMachine):
+class ArithTreeMachine(PassMachine):
+    command = "arith_tree"
+    properties = (
+        leaves_valid_design,
+        is_equivalent,
+        second_run_adds_no_cells,
+        # keeps_kept_cells,
+        # ignores_unselected_cells,
+    )
     config = DesignConfig(
         width_range=IntRange(1, 6),
         concat_part_range=IntRange(1, 1),
         cells=lambda spec: spec.type in {"$add", "$sub", "$alu"},
     )
 
-    def check(self, design: ys.Design) -> None:
-        ys.run_pass("equiv_opt -assert arith_tree", design)
-
 
 # TestOpt = OptMachine.TestCase
-# TestOptBalance = OptBalanceMachine.TestCase
-# TestOptBalance.settings = settings(TestOptBalance.settings, max_examples=500)
 
+TestOptBalance = OptBalanceMachine.TestCase
 TestArithTree = ArithTreeMachine.TestCase
-TestArithTree.settings = settings(TestArithTree.settings, max_examples=500)

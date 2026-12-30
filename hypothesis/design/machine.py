@@ -60,7 +60,8 @@ class DesignMachine(RuleBasedStateMachine):
         return foldable_cells(self.builder.settings.cells, accumulator.width, self.config.width_range)
 
     def annotate_new_objects(self, data) -> None:
-        each = attributes(self.builder.settings.attributes)
+        settings = self.builder.settings
+        each = attributes(settings.attributes, select_part=settings.select_part)
         self.builder.annotate(data.draw(st.tuples(*(each for _ in self.builder.unannotated))))
 
     # Use only design, not self.builder. bugpoint calls this in a new process

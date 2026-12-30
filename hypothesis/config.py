@@ -51,6 +51,7 @@ class DesignConfig:
     unread_as_outputs: SearchStrategy[bool] = st.booleans()
     concats_as_wires: SearchStrategy[bool] = st.booleans()
     prefer_whole_wires: SearchStrategy[bool] = st.booleans()
+    select_part: SearchStrategy[bool] = st.booleans()
 
     def __post_init__(self) -> None:
         assert self.width_range.min >= 1, "wires need at least 1 bit"

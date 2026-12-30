@@ -24,6 +24,10 @@ When a test fails, [design/reduce.py](design/reduce.py) runs `bugpoint` on the d
 - Define the machine at the top level of a module
 - Use only the `design` that `check` gets, not `self.builder`
 
+### Testing a pass
+
+`PassMachine` in [design/pass_machine.py](design/pass_machine.py) checks what any optimization pass should do, such as keeping the design equivalent and leaving unselected cells alone. Half of the designs run the pass on a random selection instead of everything. Set `command` to the pass. Every property is checked by default, set `properties` to check only some.
+
 ### Fuzzing
 
 From `hypothesis`:
