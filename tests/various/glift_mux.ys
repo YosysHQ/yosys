@@ -1,0 +1,19 @@
+read_verilog <<EOT
+module top(input s, a, b, output y);
+  assign y = s ? b : a;
+endmodule
+EOT
+proc
+techmap
+opt_clean
+glift -create-precise-model -keep-outputs top
+
+logger -expect log "Eval result: \\y_t = 1'1\." 2
+eval -set s 0 -set a 0 -set b 0 -set s_t 0 -set a_t 1 -set b_t 0 -show y_t top
+eval -set s 1 -set a 0 -set b 0 -set s_t 0 -set a_t 0 -set b_t 1 -show y_t top
+logger -check-expected
+
+logger -expect log "Eval result: \\y_t = 1'0\." 2
+eval -set s 1 -set a 0 -set b 0 -set s_t 0 -set a_t 1 -set b_t 0 -show y_t top
+eval -set s 0 -set a 0 -set b 0 -set s_t 0 -set a_t 0 -set b_t 1 -show y_t top
+logger -check-expected
