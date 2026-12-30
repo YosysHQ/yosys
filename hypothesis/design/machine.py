@@ -4,13 +4,14 @@ from functools import partial
 from hypothesis import Phase, Verbosity, settings
 from hypothesis import strategies as st
 from hypothesis.control import current_build_context
-from hypothesis.stateful import RuleBasedStateMachine, initialize, rule
+from hypothesis.stateful import RuleBasedStateMachine, initialize, precondition, rule
 from pyosys import libyosys as ys
 
+from cells.draw import foldable_cells
 from config import DEFAULT_CONFIG, DesignConfig
 from design.attributes import attributes
 from design.builder import TOP, ModuleBuilder
-from design.draw import cell_item
+from design.draw import cell_item, fold_step
 from design.reduce import reduce
 from design.settings import design_settings
 from isolation import isolated_failure, run_isolated
@@ -41,6 +42,16 @@ class DesignMachine(RuleBasedStateMachine):
     def add_cell(self, data):
         self.builder.add_cell(data.draw(cell_item(self.builder)))
         self.annotate_new_objects(data)
+
+    @precondition(lambda self: bool(foldable_cells(self.builder.settings.cells)))
+    @rule(data=st.data())
+    def add_fold(self, data):
+        spec = data.draw(st.sampled_from(foldable_cells(self.builder.settings.cells)))
+        accumulator = data.draw(st.sampled_from(self.builder.wires))
+        for _ in range(data.draw(self.config.fold_length_range.values())):
+            outputs = self.builder.add_cell(data.draw(fold_step(self.builder, spec, accumulator)))
+            self.annotate_new_objects(data)
+            accumulator = outputs["Y"]
 
     def annotate_new_objects(self, data) -> None:
         each = attributes(self.builder.settings.attributes)

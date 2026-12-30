@@ -35,6 +35,7 @@ class DesignConfig:
     input_range: IntRange = IntRange(0, 3)
     output_range: IntRange = IntRange(1, 3)
     concat_part_range: IntRange = IntRange(1, 3)  # every cell input is a concat
+    fold_length_range: IntRange = IntRange(2, 5)
     max_undriven_wires: int = 4
     max_items: int = 30
     const_states: frozenset[State] = frozenset({"0", "1"})  # constant operands only, cell params stay 0/1

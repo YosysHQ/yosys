@@ -3,6 +3,7 @@ from itertools import product
 
 from pyosys import libyosys as ys
 
+from cells.specs import PortName
 from config import DesignConfig
 from design.attributes import Attributes
 from design.comb_graph import CombGraph
@@ -47,7 +48,7 @@ class ModuleBuilder:
     def reachable_from(self, sinks: Iterable[Sink]) -> set[ys.Wire]:
         return self.graph.reachable_from(sink for sink in sinks if not isinstance(sink, NewWire))
 
-    def add_cell(self, item: CellItem) -> None:
+    def add_cell(self, item: CellItem) -> dict[PortName, ys.Wire]:
         sinks = {port: self.claim_sink(sink) for port, sink in item.outputs.items()}
         inputs = {port: self.resolve_concat(concat) for port, concat in item.inputs.items()}
 
@@ -64,6 +65,7 @@ class ModuleBuilder:
 
         for port, sink in product(item.cell.comb_input_ports(), sinks.values()):
             self.add_comb_reads(inputs[port], sink)
+        return sinks
 
     def annotate(self, attributes: Sequence[Attributes]) -> None:
         for thing, values in zip(self.unannotated, attributes, strict=True):

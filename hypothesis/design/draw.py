@@ -5,8 +5,8 @@ from hypothesis import strategies as st
 from hypothesis.strategies import SearchStrategy
 from pyosys import libyosys as ys
 
-from cells.draw import cells
-from cells.specs import PortName
+from cells.draw import cell_instance, cells
+from cells.specs import CellSpec, PortName
 from config import IntRange
 from design.builder import ModuleBuilder
 from design.items import CellItem, Concat, NewWire, Operand, OperandSlot, Sink, Slice
@@ -68,3 +68,12 @@ def cell_item(draw, builder: ModuleBuilder) -> CellItem:
         slot = OperandSlot(width, blocked=reached if port in comb_ports else frozenset())
         inputs[port] = draw(pick_concat(builder, slot, already_picked=[*chain(*inputs.values())]))
     return CellItem(cell, inputs, outputs)
+
+
+@st.composite
+def fold_step(draw, builder: ModuleBuilder, spec: CellSpec, accumulator: ys.Wire) -> CellItem:
+    cell = draw(cell_instance(spec, builder.config, fixed={"A_WIDTH": accumulator.width}))
+    whole_accumulator: Concat = [Slice(accumulator, 0, accumulator.width)]
+    slot = OperandSlot(cell.port_widths("input")["B"], blocked=frozenset())
+    operand = draw(pick_concat(builder, slot, already_picked=[]))
+    return CellItem(cell, {"A": whole_accumulator, "B": operand}, {"Y": NewWire(cell.port_widths("output")["Y"])})

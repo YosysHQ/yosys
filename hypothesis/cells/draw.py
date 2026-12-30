@@ -1,3 +1,4 @@
+from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import cache
 from itertools import groupby
@@ -21,6 +22,7 @@ from config import DesignConfig, IntRange
 
 type EnabledCells = dict[CellGroup, tuple[CellType, ...]]
 
+NOTHING_FIXED: Mapping[ParamName, int] = {}
 REGISTERED_PORTS = frozenset({"D", "CLK", "C"})
 
 
@@ -101,15 +103,22 @@ def swarm_enabled_cells(draw, config: DesignConfig) -> EnabledCells:
 
 
 @st.composite
-def cell_instance(draw, spec: CellSpec, config: DesignConfig) -> CellInstance:
+def cell_instance(
+    draw, spec: CellSpec, config: DesignConfig, fixed: Mapping[ParamName, int] = NOTHING_FIXED
+) -> CellInstance:
     constraints = constraints_for(spec)
     ints: dict[ParamName, int] = {}
     for name, constraint in constraints.ints.items():
-        ints[name] = draw(constraint.values(ints, config.width_range))
+        ints[name] = fixed[name] if name in fixed else draw(constraint.values(ints, config.width_range))
     assert fits_width_range(spec, ints, config.width_range), f"{spec.type}: bounds too loose for {ints}"
 
     bits = {name: draw(constraint.values(ints)) for name, constraint in constraints.bits.items()}
     return CellInstance(spec, ints, bits)
+
+
+def foldable_cells(enabled: EnabledCells) -> list[CellSpec]:
+    specs = (load_cell_specs()[cell_type] for cell_types in enabled.values() for cell_type in cell_types)
+    return [spec for spec in specs if spec.is_foldable]
 
 
 # Group first, then type, so the many gate-level types don't dominate
