@@ -36,8 +36,6 @@ class CellInstance:
     def port_widths(self, direction: PortDirection) -> dict[PortName, int]:
         return self.spec.port_widths(self.int_params, direction)
 
-    # Matches kernel/celledges.cc, which check -assert uses: flip-flops register D and their clock, but async reset,
-    # set and load reach Q, and latches pass D through
     def comb_input_ports(self) -> set[PortName]:
         inputs = set(self.port_widths("input"))
         return inputs - REGISTERED_PORTS if self.spec.is_flip_flop else inputs
@@ -80,10 +78,21 @@ def drawable_cells(widths: IntRange) -> EnabledCells:
     }
 
 
+def allowed_cells(config: DesignConfig) -> EnabledCells:
+    specs = load_cell_specs()
+    by_group = {
+        group: tuple(cell_type for cell_type in cell_types if config.cells(specs[cell_type]))
+        for group, cell_types in drawable_cells(config.width_range).items()
+    }
+    allowed = {group: cell_types for group, cell_types in by_group.items() if cell_types}
+    assert allowed, "DesignConfig.cells allows no cell that fits width_range"
+    return allowed
+
+
 # Swarm testing: each test case enables a subset of groups, and a subset of types within each
 @st.composite
 def swarm_enabled_cells(draw, config: DesignConfig) -> EnabledCells:
-    drawable = drawable_cells(config.width_range)
+    drawable = allowed_cells(config)
     groups = draw(st.lists(st.sampled_from(tuple(drawable)), min_size=1, unique=True))
     return {
         group: tuple(sorted(draw(st.lists(st.sampled_from(drawable[group]), min_size=1, unique=True))))

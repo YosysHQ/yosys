@@ -50,7 +50,7 @@ def pick_operands(draw, builder: ModuleBuilder, slots: Iterable[OperandSlot]) ->
 # Sinks first, so the inputs can avoid every wire the sinks reach
 @st.composite
 def cell_item(draw, builder: ModuleBuilder) -> CellItem:
-    cell = draw(cells(builder.cells, builder.config))
+    cell = draw(cells(builder.settings.cells, builder.config))
     outputs: dict[PortName, Sink] = {}
     for port, width in cell.port_widths("output").items():
         outputs[port] = draw(pick_sink(builder, width, taken=outputs.values()))

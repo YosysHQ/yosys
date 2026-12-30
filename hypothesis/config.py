@@ -1,9 +1,12 @@
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal
 
 from hypothesis import strategies as st
 from hypothesis.strategies import SearchStrategy
 from pyosys import libyosys as ys
+
+from cells.specs import CellSpec
 
 type State = Literal["0", "1", "x", "z"]
 
@@ -20,6 +23,11 @@ class IntRange:
         return st.integers(self.min, self.max)
 
 
+def any_cell(spec: CellSpec) -> bool:
+    return True
+
+
+# What a test allows. DesignSettings holds what one design drew from it.
 @dataclass(frozen=True)
 class DesignConfig:
     width_range: IntRange = IntRange(1, 32)  # wires, cell ports and wide cell params such as LUT
@@ -29,7 +37,12 @@ class DesignConfig:
     max_undriven_wires: int = 4
     max_items: int = 30
     const_states: frozenset[State] = frozenset({"0", "1"})  # constant operands only, cell params stay 0/1
-    undriven_state: State = "0"
+
+    cells: Callable[[CellSpec], bool] = any_cell
+
+    undriven_state: SearchStrategy[State] = st.just("0")
+    undriven_as_inputs: SearchStrategy[bool] = st.booleans()
+    unread_as_outputs: SearchStrategy[bool] = st.booleans()
 
     def __post_init__(self) -> None:
         assert self.width_range.min >= 1, "wires need at least 1 bit"

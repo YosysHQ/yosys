@@ -2,10 +2,10 @@ from collections.abc import Collection, Iterable, Sequence
 
 from pyosys import libyosys as ys
 
-from cells.draw import EnabledCells
 from config import DesignConfig
 from design.comb_graph import CombGraph
 from design.items import CellItem, Concat, NewWire, Operand, Sink, Slice
+from design.settings import DesignSettings
 
 TOP = "top"
 
@@ -13,15 +13,20 @@ TOP = "top"
 # Items are drawn in full before they are added, so a draw that Hypothesis cuts short never leaves half a cell behind
 class ModuleBuilder:
     def __init__(
-        self, config: DesignConfig, cells: EnabledCells, input_widths: Sequence[int], output_widths: Sequence[int]
+        self,
+        config: DesignConfig,
+        settings: DesignSettings,
+        input_widths: Sequence[int],
+        output_widths: Sequence[int],
     ) -> None:
         self.config = config
-        self.cells = cells
+        self.settings = settings
         self.design = ys.Design()
         self.module = self.design.addModule(f"\\{TOP}")
         self.graph = CombGraph()
         self.wires: list[ys.Wire] = []
         self.awaiting_driver: list[ys.Wire] = []
+        self.read: set[ys.Wire] = set()
 
         for width in input_widths:
             self.new_wire(width).port_input = True
@@ -67,11 +72,23 @@ class ModuleBuilder:
 
     def finish(self) -> ys.Design:
         for wire in self.awaiting_driver:
-            tie_off = ys.Const.from_string(self.config.undriven_state * wire.width)
-            self.module.connect(ys.SigSpec(wire), ys.SigSpec(tie_off))
+            self.close_undriven(wire)
         self.awaiting_driver.clear()
+        if self.settings.unread_as_outputs:
+            for wire in self.unread_wires():
+                wire.port_output = True
         self.module.fixup_ports()
         return self.design
+
+    def close_undriven(self, wire: ys.Wire) -> None:
+        if self.settings.undriven_as_inputs and not wire.port_output:
+            wire.port_input = True
+            return
+        tie_off = ys.Const.from_string(self.settings.undriven_state * wire.width)
+        self.module.connect(ys.SigSpec(wire), ys.SigSpec(tie_off))
+
+    def unread_wires(self) -> list[ys.Wire]:
+        return [wire for wire in self.wires if wire not in self.read and not wire.port_input]
 
     def new_wire(self, width: int) -> ys.Wire:
         wire = self.module.addWire(f"\\w{len(self.wires)}", width)
@@ -90,7 +107,10 @@ class ModuleBuilder:
         return sink
 
     def resolve_operand(self, operand: Operand) -> ys.Const | ys.Wire:
-        return self.new_undriven_wire(operand.width) if isinstance(operand, NewWire) else operand
+        resolved = self.new_undriven_wire(operand.width) if isinstance(operand, NewWire) else operand
+        if isinstance(resolved, ys.Wire):
+            self.read.add(resolved)
+        return resolved
 
     def add_comb_reads(self, operands: Iterable[ys.Const | ys.Wire], sink: ys.Wire) -> None:
         for operand in operands:

@@ -5,10 +5,10 @@ from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, initialize, rule
 from pyosys import libyosys as ys
 
-from cells.draw import swarm_enabled_cells
 from config import DEFAULT_CONFIG, DesignConfig
 from design.builder import TOP, ModuleBuilder
 from design.draw import cell_item, concat_item, slice_item
+from design.settings import design_settings
 from isolation import run_isolated
 
 
@@ -24,8 +24,7 @@ class DesignMachine(RuleBasedStateMachine):
     def setup(self, data):
         inputs = data.draw(self.config.input_widths())
         outputs = data.draw(self.config.output_widths())
-        enabled = data.draw(swarm_enabled_cells(self.config))
-        self.builder = ModuleBuilder(self.config, enabled, inputs, outputs)
+        self.builder = ModuleBuilder(self.config, data.draw(design_settings(self.config)), inputs, outputs)
 
     @rule(data=st.data())
     def add_cell(self, data):

@@ -23,6 +23,9 @@ line-length = 120
 [tool.ruff.lint]
 extend-select = ["I"]
 
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["hypothesis.strategies.booleans", "hypothesis.strategies.just"]
+
 [tool.pyrefly]
 python-interpreter-path = "../.venv/bin/python"
 search-path = [".", "../build-hypothesis/python"]
