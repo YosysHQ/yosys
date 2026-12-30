@@ -5,7 +5,7 @@ from hypothesis import strategies as st
 from hypothesis.strategies import SearchStrategy
 from pyosys import libyosys as ys
 
-from cells.draw import cell_instance, cells
+from cells.draw import CellInstance, cell_instance, cells, params_to_read
 from cells.specs import CellSpec, PortName
 from config import IntRange
 from design.builder import ModuleBuilder
@@ -64,10 +64,23 @@ def cell_item(draw, builder: ModuleBuilder) -> CellItem:
     for port, width in cell.port_widths("output").items():
         outputs[port] = draw(pick_sink(builder, width, taken=outputs.values()))
 
+    return draw(connect_inputs(builder, cell, outputs, given={}))
+
+
+@st.composite
+def connect_inputs(
+    draw,
+    builder: ModuleBuilder,
+    cell: CellInstance,
+    outputs: dict[PortName, Sink],
+    given: dict[PortName, Concat],
+) -> CellItem:
     reached = builder.reachable_from(outputs.values())
     comb_ports = cell.comb_input_ports()
-    inputs: dict[PortName, Concat] = {}
+    inputs = dict(given)
     for port, width in cell.port_widths("input").items():
+        if port in given:
+            continue
         slot = OperandSlot(width, blocked=reached if port in comb_ports else frozenset())
         inputs[port] = draw(pick_concat(builder, slot, already_picked=[*chain(*inputs.values())]))
     return CellItem(cell, inputs, outputs)
@@ -75,8 +88,6 @@ def cell_item(draw, builder: ModuleBuilder) -> CellItem:
 
 @st.composite
 def fold_step(draw, builder: ModuleBuilder, spec: CellSpec, accumulator: ys.Wire) -> CellItem:
-    cell = draw(cell_instance(spec, builder.config, fixed={"A_WIDTH": accumulator.width}))
-    whole_accumulator: Concat = [Slice(accumulator, 0, accumulator.width)]
-    slot = OperandSlot(cell.port_widths("input")["B"], blocked=frozenset())
-    operand = draw(pick_concat(builder, slot, already_picked=[]))
-    return CellItem(cell, {"A": whole_accumulator, "B": operand}, {"Y": NewWire(cell.port_widths("output")["Y"])})
+    cell = draw(cell_instance(spec, builder.config, fixed=params_to_read(spec, accumulator.width)))
+    outputs: dict[PortName, Sink] = {port: NewWire(width) for port, width in cell.port_widths("output").items()}
+    return draw(connect_inputs(builder, cell, outputs, given={"A": [Slice(accumulator, 0, accumulator.width)]}))

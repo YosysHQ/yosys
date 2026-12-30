@@ -111,15 +111,15 @@ class CellConstraints:
 
 def pmux_widths() -> dict[ParamName, IntConstraint]:
     return {
-        "S_WIDTH": UpTo(lambda params, widths: widths.max // widths.min),
-        "WIDTH": UpTo(lambda params, widths: widths.max // params["S_WIDTH"]),
+        "WIDTH": UpTo(lambda params, widths: widths.max // widths.min),
+        "S_WIDTH": UpTo(lambda params, widths: widths.max // params["WIDTH"]),
     }
 
 
 def bmux_widths() -> dict[ParamName, IntConstraint]:
     return {
-        "S_WIDTH": UpTo(lambda params, widths: floor_log2(widths.max // widths.min)),
-        "WIDTH": UpTo(lambda params, widths: widths.max >> params["S_WIDTH"]),
+        "WIDTH": UpTo(lambda params, widths: widths.max >> widths.min),
+        "S_WIDTH": UpTo(lambda params, widths: floor_log2(widths.max // params["WIDTH"])),
     }
 
 

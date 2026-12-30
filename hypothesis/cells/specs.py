@@ -49,10 +49,6 @@ class CellSpec:
         is_register = self.group in ("reg", "reg_ff") or self.type == "$anyinit"
         return is_register and "latch" not in self.type.lower()
 
-    @property
-    def is_foldable(self) -> bool:
-        return self.group == "binary" and "A_WIDTH" in self.params
-
     def port_widths(self, int_params: IntParams, direction: PortDirection) -> dict[PortName, int]:
         module = self.with_params(int_params)
         ports = [module.wire(port) for port in module.ports]

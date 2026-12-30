@@ -20,6 +20,9 @@ class IntRange:
     def __post_init__(self) -> None:
         assert 0 <= self.min <= self.max, f"range {self.min}..{self.max} is empty or negative"
 
+    def __contains__(self, value: int) -> bool:
+        return self.min <= value <= self.max
+
     def values(self) -> SearchStrategy[int]:
         return st.integers(self.min, self.max)
 

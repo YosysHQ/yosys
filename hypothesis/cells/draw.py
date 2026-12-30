@@ -1,4 +1,3 @@
-from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import cache
 from itertools import groupby
@@ -22,7 +21,7 @@ from config import DesignConfig, IntRange
 
 type EnabledCells = dict[CellGroup, tuple[CellType, ...]]
 
-NOTHING_FIXED: Mapping[ParamName, int] = {}
+NOTHING_FIXED: IntParams = {}
 REGISTERED_PORTS = frozenset({"D", "CLK", "C"})
 
 
@@ -53,19 +52,19 @@ def fits_width_range(spec: CellSpec, int_params: IntParams, widths: IntRange) ->
 
 
 # Narrow width ranges, e.g. 1..1, leave some cells like $concat with no valid params at all
-def smallest_form_fits(spec: CellSpec, widths: IntRange) -> bool:
+def smallest_form(spec: CellSpec, widths: IntRange, fixed: IntParams = NOTHING_FIXED) -> IntParams | None:
     smallest: dict[ParamName, int] = {}
     for name, constraint in constraints_for(spec).ints.items():
         value_range = constraint.value_range(smallest, widths)
-        if value_range is None:
-            return False
-        smallest[name] = value_range.min
-    return fits_width_range(spec, smallest, widths)
+        if value_range is None or fixed.get(name, value_range.min) not in value_range:
+            return None
+        smallest[name] = fixed.get(name, value_range.min)
+    return smallest if fits_width_range(spec, smallest, widths) else None
 
 
 def is_drawable(spec: CellSpec, widths: IntRange) -> bool:
     supported = spec.group not in UNSUPPORTED_GROUPS and spec.type not in UNSUPPORTED_TYPES
-    return supported and smallest_form_fits(spec, widths)
+    return supported and smallest_form(spec, widths) is not None
 
 
 # Sorted so draws replay the same way across processes
@@ -103,9 +102,7 @@ def swarm_enabled_cells(draw, config: DesignConfig) -> EnabledCells:
 
 
 @st.composite
-def cell_instance(
-    draw, spec: CellSpec, config: DesignConfig, fixed: Mapping[ParamName, int] = NOTHING_FIXED
-) -> CellInstance:
+def cell_instance(draw, spec: CellSpec, config: DesignConfig, fixed: IntParams = NOTHING_FIXED) -> CellInstance:
     constraints = constraints_for(spec)
     ints: dict[ParamName, int] = {}
     for name, constraint in constraints.ints.items():
@@ -116,9 +113,21 @@ def cell_instance(
     return CellInstance(spec, ints, bits)
 
 
-def foldable_cells(enabled: EnabledCells) -> list[CellSpec]:
+def params_to_read(spec: CellSpec, width: int) -> IntParams:
+    return {name: width for name in ("A_WIDTH", "WIDTH") if name in spec.params}
+
+
+@cache
+def can_fold(spec: CellSpec, width: int, widths: IntRange) -> bool:
+    smallest = smallest_form(spec, widths, fixed=params_to_read(spec, width))
+    if smallest is None:
+        return False
+    return spec.port_widths(smallest, "input").get("A") == width and "Y" in spec.port_widths(smallest, "output")
+
+
+def foldable_cells(enabled: EnabledCells, width: int, widths: IntRange) -> list[CellSpec]:
     specs = (load_cell_specs()[cell_type] for cell_types in enabled.values() for cell_type in cell_types)
-    return [spec for spec in specs if spec.is_foldable]
+    return [spec for spec in specs if can_fold(spec, width, widths)]
 
 
 # Group first, then type, so the many gate-level types don't dominate

@@ -7,7 +7,8 @@ from hypothesis.control import current_build_context
 from hypothesis.stateful import RuleBasedStateMachine, initialize, precondition, rule
 from pyosys import libyosys as ys
 
-from cells.draw import foldable_cells
+from cells.draw import can_fold, foldable_cells
+from cells.specs import CellSpec
 from config import DEFAULT_CONFIG, DesignConfig
 from design.attributes import attributes
 from design.builder import TOP, ModuleBuilder
@@ -43,15 +44,20 @@ class DesignMachine(RuleBasedStateMachine):
         self.builder.add_cell(data.draw(cell_item(self.builder)))
         self.annotate_new_objects(data)
 
-    @precondition(lambda self: bool(foldable_cells(self.builder.settings.cells)))
+    @precondition(lambda self: any(map(self.foldable_cells, self.builder.wires)))
     @rule(data=st.data())
     def add_fold(self, data):
-        spec = data.draw(st.sampled_from(foldable_cells(self.builder.settings.cells)))
-        accumulator = data.draw(st.sampled_from(self.builder.wires))
+        accumulator = data.draw(st.sampled_from([*filter(self.foldable_cells, self.builder.wires)]))
+        spec = data.draw(st.sampled_from(self.foldable_cells(accumulator)))
         for _ in range(data.draw(self.config.fold_length_range.values())):
+            if not can_fold(spec, accumulator.width, self.config.width_range):
+                break
             outputs = self.builder.add_cell(data.draw(fold_step(self.builder, spec, accumulator)))
             self.annotate_new_objects(data)
             accumulator = outputs["Y"]
+
+    def foldable_cells(self, accumulator: ys.Wire) -> list[CellSpec]:
+        return foldable_cells(self.builder.settings.cells, accumulator.width, self.config.width_range)
 
     def annotate_new_objects(self, data) -> None:
         each = attributes(self.builder.settings.attributes)
