@@ -1,13 +1,19 @@
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Iterable, Sequence
+from itertools import product
 
 from pyosys import libyosys as ys
 
 from config import DesignConfig
+from design.attributes import Attributes
 from design.comb_graph import CombGraph
 from design.items import CellItem, Concat, NewWire, Operand, Sink, Slice
 from design.settings import DesignSettings
 
 TOP = "top"
+
+
+def wires_in(signal: ys.SigSpec) -> set[ys.Wire]:
+    return {bit.wire for bit in signal.bits() if bit.is_wire()}
 
 
 # Items are drawn in full before they are added, so a draw that Hypothesis cuts short never leaves half a cell behind
@@ -27,13 +33,14 @@ class ModuleBuilder:
         self.wires: list[ys.Wire] = []
         self.awaiting_driver: list[ys.Wire] = []
         self.read: set[ys.Wire] = set()
+        self.unannotated: list[ys.Wire | ys.Cell] = []
 
         for width in input_widths:
             self.new_wire(width).port_input = True
         for width in output_widths:
             self.new_undriven_wire(width).port_output = True
 
-    def can_add_undriven(self, drawn: Collection[Operand] = ()) -> bool:
+    def can_add_undriven(self, drawn: Iterable[Operand]) -> bool:
         drawn_new = sum(isinstance(operand, NewWire) for operand in drawn)
         return len(self.awaiting_driver) + drawn_new < self.config.max_undriven_wires
 
@@ -42,33 +49,26 @@ class ModuleBuilder:
 
     def add_cell(self, item: CellItem) -> None:
         sinks = {port: self.claim_sink(sink) for port, sink in item.outputs.items()}
-        operands = {port: self.resolve_operand(operand) for port, operand in item.inputs.items()}
+        inputs = {port: self.resolve_concat(concat) for port, concat in item.inputs.items()}
 
         cell_type = item.cell.spec.type
         cell = self.module.addCell(f"\\{cell_type.removeprefix('$')}_{self.module.cells_size()}", cell_type)
+        self.unannotated.append(cell)
         for param, value in item.cell.param_consts().items():
             cell.setParam(f"\\{param}", value)
-        for port, signal in (operands | sinks).items():
-            cell.setPort(f"\\{port}", ys.SigSpec(signal))
+        for port, sink in sinks.items():
+            cell.setPort(f"\\{port}", ys.SigSpec(sink))
+        for port, signal in inputs.items():
+            cell.setPort(f"\\{port}", signal)
+            self.read |= wires_in(signal)
 
-        comb_operands = [operands[port] for port in item.cell.comb_input_ports()]
-        for sink in sinks.values():
-            self.add_comb_reads(comb_operands, sink)
+        for port, sink in product(item.cell.comb_input_ports(), sinks.values()):
+            self.add_comb_reads(inputs[port], sink)
 
-    def add_slice(self, item: Slice) -> None:
-        sink = self.claim_sink(item.target)
-        source = self.resolve_operand(item.source)
-        self.module.connect(ys.SigSpec(sink), ys.SigSpec(source).extract(item.offset, sink.width))
-        self.add_comb_reads([source], sink)
-
-    def add_concat(self, item: Concat) -> None:
-        sink = self.claim_sink(item.target)
-        parts = [self.resolve_operand(part) for part in item.parts_lsb_first]
-        value = ys.SigSpec()
-        for part in parts:
-            value.append(ys.SigSpec(part))
-        self.module.connect(ys.SigSpec(sink), value)
-        self.add_comb_reads(parts, sink)
+    def annotate(self, attributes: Sequence[Attributes]) -> None:
+        for thing, values in zip(self.unannotated, attributes, strict=True):
+            thing.attributes = values
+        self.unannotated.clear()
 
     def finish(self) -> ys.Design:
         for wire in self.awaiting_driver:
@@ -85,7 +85,7 @@ class ModuleBuilder:
             wire.port_input = True
             return
         tie_off = ys.Const.from_string(self.settings.undriven_state * wire.width)
-        self.module.connect(ys.SigSpec(wire), ys.SigSpec(tie_off))
+        self.connect(wire, ys.SigSpec(tie_off))
 
     def unread_wires(self) -> list[ys.Wire]:
         return [wire for wire in self.wires if wire not in self.read and not wire.port_input]
@@ -93,6 +93,7 @@ class ModuleBuilder:
     def new_wire(self, width: int) -> ys.Wire:
         wire = self.module.addWire(f"\\w{len(self.wires)}", width)
         self.wires.append(wire)
+        self.unannotated.append(wire)
         return wire
 
     def new_undriven_wire(self, width: int) -> ys.Wire:
@@ -106,13 +107,30 @@ class ModuleBuilder:
         self.awaiting_driver.remove(sink)
         return sink
 
-    def resolve_operand(self, operand: Operand) -> ys.Const | ys.Wire:
-        resolved = self.new_undriven_wire(operand.width) if isinstance(operand, NewWire) else operand
-        if isinstance(resolved, ys.Wire):
-            self.read.add(resolved)
-        return resolved
+    def resolve_concat(self, concat: Concat) -> ys.SigSpec:
+        signal = ys.SigSpec()
+        for operand in concat:
+            signal.append(self.resolve_operand(operand))
+        if not self.settings.concats_as_wires:
+            return signal
+        wire = self.new_wire(signal.size())
+        self.connect(wire, signal)
+        return ys.SigSpec(wire)
 
-    def add_comb_reads(self, operands: Iterable[ys.Const | ys.Wire], sink: ys.Wire) -> None:
-        for operand in operands:
-            if isinstance(operand, ys.Wire):
-                self.graph.add_edge(operand, sink)
+    def resolve_operand(self, operand: Operand) -> ys.SigSpec:
+        match operand:
+            case NewWire(width):
+                return ys.SigSpec(self.new_undriven_wire(width))
+            case Slice(wire, offset, width):
+                return ys.SigSpec(wire, offset, width)
+            case ys.Const():
+                return ys.SigSpec(operand)
+
+    def connect(self, sink: ys.Wire, signal: ys.SigSpec) -> None:
+        self.module.connect(ys.SigSpec(sink), signal)
+        self.read |= wires_in(signal)
+        self.add_comb_reads(signal, sink)
+
+    def add_comb_reads(self, signal: ys.SigSpec, sink: ys.Wire) -> None:
+        for wire in wires_in(signal):
+            self.graph.add_edge(wire, sink)

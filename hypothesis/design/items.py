@@ -12,7 +12,15 @@ class NewWire:
     width: int
 
 
-type Operand = ys.Const | ys.Wire | NewWire
+@dataclass(frozen=True)
+class Slice:
+    wire: ys.Wire
+    offset: int
+    width: int
+
+
+type Operand = ys.Const | NewWire | Slice
+type Concat = list[Operand]  # lsb first
 type Sink = ys.Wire | NewWire
 
 
@@ -22,25 +30,8 @@ class OperandSlot:
     blocked: AbstractSet[ys.Wire]
 
 
-def operand_width(operand: Operand) -> int:
-    return operand.size() if isinstance(operand, ys.Const) else operand.width
-
-
 @dataclass(frozen=True)
 class CellItem:
     cell: CellInstance
-    inputs: dict[PortName, Operand]
+    inputs: dict[PortName, Concat]
     outputs: dict[PortName, Sink]
-
-
-@dataclass(frozen=True)
-class Slice:
-    target: Sink
-    source: Operand
-    offset: int
-
-
-@dataclass(frozen=True)
-class Concat:
-    target: Sink
-    parts_lsb_first: tuple[Operand, ...]

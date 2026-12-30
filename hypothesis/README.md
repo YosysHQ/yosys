@@ -19,6 +19,11 @@ See [test_opt.py](test_opt.py) for how to write a test to run via pytest, and [f
 
 In a test `DesignMachine` runs `hierarchy` and `check`, then calls your `check` method.
 
+When a test fails, [design/reduce.py](design/reduce.py) runs `bugpoint` on the design, and the report ends with the result as RTLIL. `bugpoint` calls your `check` in a new process, so:
+
+- Define the machine at the top level of a module
+- Use only the `design` that `check` gets, not `self.builder`
+
 ### Fuzzing
 
 From `hypothesis`:
