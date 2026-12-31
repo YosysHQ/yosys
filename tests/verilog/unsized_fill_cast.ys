@@ -1,0 +1,25 @@
+design -reset
+read_verilog -formal -sv <<EOT
+module top(input logic [4:0] a, input logic [7:0] b, input logic signed [7:0] sa);
+	// IEEE 1800-2017 5.7.1 and 11.6: the argument of a sign cast is
+	// self-determined, so '1 is 1'b1 there and extends like a sized constant
+	wire [7:0] w1 = a + $unsigned('1);
+	wire [7:0] w2 = b + unsigned'('1);
+	wire [7:0] w3 = b + $signed('1);
+	wire signed [7:0] w4 = sa + $signed('1);
+	// outside a cast '1 fills the context
+	wire [7:0] w5 = b + '1;
+
+	// reference values from icarus verilog
+	always @* begin
+		assert(w1 == {3'b0, a} + 8'd1);
+		assert(w2 == b + 8'd1);
+		assert(w3 == b + 8'd1);
+		assert(w4 == sa - 8'sd1);
+		assert(w5 == b - 8'd1);
+	end
+endmodule
+EOT
+prep -top top
+chformal -lower
+sat -verify -enable_undef -set-def-inputs -prove-asserts -show-all

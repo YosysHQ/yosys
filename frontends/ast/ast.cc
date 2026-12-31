@@ -1008,14 +1008,6 @@ bool AstNode::bits_only_01() const
 	return true;
 }
 
-RTLIL::Const AstNode::bitsAsUnsizedConst(int width)
-{
-	RTLIL::State extbit = bits.back();
-	while (width > GetSize(bits))
-		bits.push_back(extbit);
-	return RTLIL::Const(bits);
-}
-
 RTLIL::Const AstNode::bitsAsConst(int width, bool is_signed)
 {
 	std::vector<RTLIL::State> bits = this->bits;
