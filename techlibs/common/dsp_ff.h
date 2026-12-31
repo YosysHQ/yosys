@@ -81,6 +81,14 @@ inline bool dsp_ff_reads_elsewhere(const MatchPatternBase &pm, Cell *ff, int off
 	return !other.extract(sig).empty();
 }
 
+inline bool dsp_on_other_port(const MatchPatternBase &pm, Cell *cell, const SigSpec &sig, IdString portname)
+{
+	for (auto &conn : cell->connections())
+		if (conn.first != portname && !pm.port(cell, conn.first).extract(sig).empty())
+			return true;
+	return false;
+}
+
 struct DspFf
 {
 	Cell *cell = nullptr;

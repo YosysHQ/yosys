@@ -1,0 +1,20 @@
+read_verilog <<EOT
+module top(input [5:0] a, b, output [11:0] y);
+	wire [11:0] p = a * b;
+	assign y = p + {p[5:0], p[11:6]};
+endmodule
+EOT
+synth_microchip -top top -family polarfire -noiopad -run :map_memory
+check -assert
+select -assert-count 1 t:MACC_PA
+
+design -reset
+read_verilog <<EOT
+module top(input [5:0] a, b, output [13:0] y);
+	wire [6:0] s = a + b;
+	assign y = s * s;
+endmodule
+EOT
+synth_microchip -top top -family polarfire -noiopad -run :map_memory
+check -assert
+select -assert-count 1 t:MACC_PA

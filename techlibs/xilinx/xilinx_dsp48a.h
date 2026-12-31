@@ -93,7 +93,7 @@ struct XilinxDsp48aPack : MatchPattern<XilinxDsp48aPack, XilinxDsp48aPackMatch>
 				preAdd_index.add(port(cell, ID::Y), cell);
 			if (cell->type.in(ID($add)) && GetSize(port(cell, ID::Y)) <= 48)
 				for (IdString AB : {ID::A, ID::B})
-					if (nusers(port(cell, AB)) == 2)
+					if (nusers(port(cell, AB)) == 2 && !dsp_on_other_port(*this, cell, port(cell, AB), AB))
 						postAdd_index.add(port(cell, AB)[0], {cell, AB});
 			if (cell->type.in(ID($mux)) && nusers(port(cell, ID::Y)) == 2)
 				for (IdString AB : {ID::A, ID::B})

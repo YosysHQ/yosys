@@ -64,11 +64,11 @@ struct Ice40Dsp : MatchPattern<Ice40Dsp, Ice40DspMatch>
 				mul_cells.push_back(cell);
 			if (cell->type.in(ID($add)))
 				for (IdString AB : {ID::A, ID::B})
-					if (nusers(port(cell, AB)) == 2)
+					if (nusers(port(cell, AB)) == 2 && !dsp_on_other_port(*this, cell, port(cell, AB), AB))
 						add_index.add(port(cell, AB)[0], {cell, AB});
 			if (cell->type == ID($mux))
 				for (IdString AB : {ID::A, ID::B})
-					if (nusers(port(cell, AB)) == 2)
+					if (nusers(port(cell, AB)) == 2 && !dsp_on_other_port(*this, cell, port(cell, AB), AB))
 						mux_index.add(port(cell, AB), {cell, AB});
 			// DSP48E1 does not support clock inversion
 			if (cell->type.in(ID($dff), ID($dffe)) && param(cell, ID::CLK_POLARITY).as_bool())

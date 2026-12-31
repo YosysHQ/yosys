@@ -90,7 +90,7 @@ struct MicrochipDspPack : MatchPattern<MicrochipDspPack, MicrochipDspPackMatch>
 			if (cell->type.in(ID($add), ID($sub)) && GetSize(port(cell, ID::Y)) <= 48) {
 				// AB is the port that connects MUL to ADD
 				for (IdString AB : {ID::A, ID::B})
-					if (nusers(port(cell, AB)) == 2)
+					if (nusers(port(cell, AB)) == 2 && !dsp_on_other_port(*this, cell, port(cell, AB), AB))
 						postAdd_index.add(port(cell, AB)[0], {cell, AB});
 			}
 			// can handle add or sub
@@ -335,7 +335,9 @@ struct MicrochipDspPack : MatchPattern<MicrochipDspPack, MicrochipDspPackMatch>
 	bool preadd_feeds_mul(const Match &m, Cell *preAdd) const
 	{
 		// Output feeds into one of multiplier input
-		return port(preAdd, ID::Y) == m.sigB || port(preAdd, ID::Y) == m.sigA;
+		SigSpec Y = port(preAdd, ID::Y);
+		return (Y == m.sigB && !dsp_on_other_port(*this, m.dsp, Y, ID::B)) ||
+				(Y == m.sigA && !dsp_on_other_port(*this, m.dsp, Y, ID::A));
 	}
 
 	void preAddMatching_match_preAdd(const Match &m)
