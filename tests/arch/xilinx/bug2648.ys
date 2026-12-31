@@ -1,0 +1,22 @@
+# truncated product into a wider $add
+read_verilog <<EOT
+module top(input [5:0] a, b, input [8:0] c, output [10:0] o);
+wire [8:0] p = a * b;
+assign o = p + c;
+endmodule
+EOT
+equiv_opt -assert -map +/xilinx/cells_sim.v synth_xilinx -noiopad
+design -load postopt
+select -assert-count 1 t:DSP48E1
+
+# signed product into an unsigned $add
+design -reset
+read_verilog <<EOT
+module top(input signed [4:0] a, input signed [3:0] b, input [3:0] c, output [10:0] o);
+wire signed [8:0] p = a * b;
+assign o = p + c;
+endmodule
+EOT
+equiv_opt -assert -map +/xilinx/cells_sim.v synth_xilinx -noiopad
+design -load postopt
+select -assert-count 1 t:DSP48E1

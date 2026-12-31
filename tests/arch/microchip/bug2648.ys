@@ -1,0 +1,10 @@
+# truncated product into a wider $add, MACC_PA has no sim model
+read_verilog <<EOT
+module top(input [7:0] a, b, input [11:0] c, output [13:0] o);
+wire [11:0] p = a * b;
+assign o = p + c;
+endmodule
+EOT
+synth_microchip -noiopad
+select -assert-count 1 t:MACC_PA
+select -assert-none t:MACC_PA %ci1:+MACC_PA[C] w:c %i

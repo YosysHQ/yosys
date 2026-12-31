@@ -84,8 +84,7 @@ void xilinx_dsp_match_postAdd(Pattern &pm, const typename Pattern::Match &m, boo
 				continue;
 			if (pm.port(postAdd, AB).extract(0, GetSize(m.sigP)) != m.sigP)
 				continue;
-			// Check that remainder of AB is a sign- or zero-extension
-			if (!dsp_is_extension_of(pm.port(postAdd, AB), m.sigP))
+			if (!dsp_postadd_has_product(pm, m.dsp, postAdd, AB, m.sigP))
 				continue;
 			Match n = m;
 			n.postAdd = postAdd;
