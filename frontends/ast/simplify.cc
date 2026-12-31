@@ -2248,7 +2248,9 @@ bool AstNode::simplify(bool const_fold, int stage, int width_hint, bool sign_hin
 			// resolved.
 			while (template_node->is_custom_type && template_node->simplify(const_fold, stage, width_hint, sign_hint)) {};
 
-			if (!str.empty() && str[0] == '\\' && (template_node->type == AST_STRUCT || template_node->type == AST_UNION)) {
+			bool add_packed_dimensions = (type == AST_WIRE && GetSize(children) > 1) || (type == AST_MEMORY && GetSize(children) > 2);
+			const bool packed_struct = template_node->type == AST_STRUCT || template_node->type == AST_UNION;
+			if (!add_packed_dimensions && !str.empty() && str[0] == '\\' && packed_struct) {
 				// replace instance with wire representing the packed structure
 				newNode = make_packed_struct(template_node.get(), str, attributes);
 				newNode->set_attribute(ID::wiretype, mkconst_str(newNode->location, resolved_type_node->str));
@@ -2260,7 +2262,13 @@ bool AstNode::simplify(bool const_fold, int stage, int width_hint, bool sign_hin
 			}
 
 			// Prepare replacement node.
-			newNode = template_node->clone();
+			if (packed_struct && add_packed_dimensions) {
+				newNode = std::make_unique<AstNode>(location, AST_WIRE, make_range(location, template_node->range_left, 0));
+				newNode->is_logic = true;
+				newNode->is_signed = template_node->is_signed;
+			} else {
+				newNode = template_node->clone();
+			}
 			newNode->str = str;
 			newNode->set_attribute(ID::wiretype, mkconst_str(newNode->location, resolved_type_node->str));
 			newNode->is_input = is_input;
@@ -2272,8 +2280,6 @@ bool AstNode::simplify(bool const_fold, int stage, int width_hint, bool sign_hin
 
 			// if an enum then add attributes to support simulator tracing
 			newNode->annotateTypedEnums(template_node.get());
-
-			bool add_packed_dimensions = (type == AST_WIRE && GetSize(children) > 1) || (type == AST_MEMORY && GetSize(children) > 2);
 
 			// Cannot add packed dimensions if unpacked dimensions are already specified.
 			if (add_packed_dimensions && newNode->type == AST_MEMORY)
