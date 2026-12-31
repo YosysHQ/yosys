@@ -34,8 +34,8 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Sanitize",
         "SANITIZE": "address,undefined",
-        "CMAKE_C_FLAGS_DEBUG": "-O1 -fno-omit-frame-pointer -fno-optimize-sibling-calls",
-        "CMAKE_CXX_FLAGS_DEBUG": "-O1 -fno-omit-frame-pointer -fno-optimize-sibling-calls"
+        "CMAKE_C_FLAGS_SANITIZE": "-O1 -fno-omit-frame-pointer -fno-optimize-sibling-calls",
+        "CMAKE_CXX_FLAGS_SANITIZE": "-O1 -fno-omit-frame-pointer -fno-optimize-sibling-calls"
 
       }
     },

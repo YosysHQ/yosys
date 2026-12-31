@@ -393,6 +393,11 @@ target_include_directories(yosys_common INTERFACE
 	${YOSYS_CMAKE_SOURCE_DIR}
 	${YOSYS_CMAKE_BINARY_DIR}
 )
+if (YOSYS_ENABLE_ZLIB)
+	target_link_libraries(yosys_common INTERFACE
+		$<COMPILE_ONLY:PkgConfig::zlib>
+	)
+endif()
 if (SANITIZE)
 	target_compile_options(yosys_common INTERFACE
 		${sanitize_options}
