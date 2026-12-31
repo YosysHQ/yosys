@@ -55,6 +55,23 @@ equiv_make gold gate equiv
 equiv_induct equiv
 equiv_status -assert
 
+design -reset
+read_verilog <<EOT
+module test_case(input clk, input d, input set_mask, output reg [1:0] q);
+	reg mask = 1'b1;
+	initial q = 2'b00;
+	always @(posedge clk) begin
+		mask <= mask | set_mask;
+		q <= {d, d & mask};
+	end
+endmodule
+EOT
+proc
+simplemap
+equiv_opt -assert opt_dff -sat -nodffe
+design -load postopt
+select -assert-count 1 t:$_DFF_P_
+
 # verify keepdc exclusivity
 design -reset
 read_verilog -sv <<EOT

@@ -26,19 +26,17 @@ PRIVATE_NAMESPACE_BEGIN
 
 // Bit-parallel random simulation used as a cheap pre-filter for equivalence
 struct BitSim {
-	Module *module;
-	SigMap &sigmap;
-	ModWalker &modwalker;
+	const ModWalker &modwalker;
 	dict<SigBit, uint64_t> sim_vals;
 	uint64_t rng_state;
 	int max_depth;
 	int evals_left;
 
-	BitSim(Module *m, SigMap &sm, ModWalker &mw)
-		: module(m), sigmap(sm), modwalker(mw), rng_state(1337)
+	explicit BitSim(const ModWalker &mw)
+		: modwalker(mw), rng_state(1337)
 	{
-		max_depth = module->design->scratchpad_get_int("opt_dff.sim_depth", 10000);
-		evals_left = module->design->scratchpad_get_int("opt_dff.sim_evals", 1000000);
+		max_depth = mw.design->scratchpad_get_int("opt_dff.sim_depth", 10000);
+		evals_left = mw.design->scratchpad_get_int("opt_dff.sim_evals", 1000000);
 	}
 
 	uint64_t next_rand() {
@@ -49,7 +47,7 @@ struct BitSim {
 	}
 
 	uint64_t eval_bit(SigBit b, int depth = 0) {
-		SigBit mapped = sigmap(b);
+		SigBit mapped = modwalker.sigmap(b);
 		if (mapped == State::S0) return 0ULL;
 		if (mapped == State::S1) return ~0ULL;
 		if (mapped == State::Sx || mapped == State::Sz) return 0ULL;
@@ -250,13 +248,14 @@ struct EqBitsContext
 
 	void filter_classes_sim(EqCandidates &cand)
 	{
-		BitSim sim(worker.module, worker.sigmap, worker.get_modwalker());
+		const auto &modwalker = worker.get_modwalker();
+		BitSim sim(modwalker);
 
 		// Assume same class
 		for (auto &cls : cand.classes) {
 			uint64_t class_q_val = sim.next_rand();
 			for (int idx : cls) {
-				sim.sim_vals[worker.sigmap(cand.bits[idx].q)] = class_q_val;
+				sim.sim_vals[modwalker.sigmap(cand.bits[idx].q)] = class_q_val;
 			}
 		}
 
