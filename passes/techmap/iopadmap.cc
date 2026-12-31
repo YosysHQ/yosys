@@ -244,21 +244,11 @@ struct IopadmapPass : public Pass {
 
 			if (!toutpad_celltype.empty() || !tinoutpad_celltype.empty())
 			{
+				SigMap sigmap;
+				dict<SigBit, int> driver_counts;
 				dict<SigBit, Cell *> tbuf_bits;
 				pool<SigBit> driven_bits;
 				dict<SigBit, std::pair<SigSig, int>> z_conns;
-
-				// Gather tristate buffers and always-on drivers.
-				for (auto cell : module->cells())
-					if (cell->type == ID($_TBUF_)) {
-						SigBit bit = cell->getPort(ID::Y).as_bit();
-						tbuf_bits[bit] = cell;
-					} else {
-						for (auto port : cell->connections())
-							if (!cell->known() || cell->output(port.first))
-								for (auto bit : port.second)
-									driven_bits.insert(bit);
-					}
 
 				// If a wire is a target of an assignment, it is driven, unless the source is 'z.
 				for (auto &conn : module->connections())
@@ -270,6 +260,36 @@ struct IopadmapPass : public Pass {
 							continue;
 						}
 						driven_bits.insert(dstbit);
+						if (srcbit.is_wire())
+							sigmap.add(dstbit, srcbit);
+					}
+
+				for (bool is_input : {true, false})
+					for (auto wire : module->wires())
+						if (wire->port_id && wire->port_input == is_input)
+							for (auto bit : SigSpec(wire))
+								if (!sigmap(bit).wire->port_id)
+									sigmap.add(bit);
+
+				// Gather cell drivers
+				for (auto cell : module->cells())
+					for (auto port : cell->connections())
+						if (!cell->known() || cell->output(port.first))
+							for (auto bit : port.second) {
+								SigBit net = sigmap(bit);
+								if (net.wire && net.wire->port_id) {
+									driven_bits.insert(bit);
+									driver_counts[net]++;
+								}
+							}
+
+				// Gather tristate buffers
+				for (auto cell : module->cells())
+					if (cell->type == ID($_TBUF_)) {
+						SigBit bit = cell->getPort(ID::Y).as_bit();
+						if (driver_counts[sigmap(bit)] == 1)
+							bit = sigmap(bit);
+						tbuf_bits[bit] = cell;
 					}
 
 				for (auto wire : module->selected_wires())
@@ -298,12 +318,14 @@ struct IopadmapPass : public Pass {
 
 						SigBit en_sig;
 						SigBit data_sig;
+						SigBit tbuf_output;
 						bool is_driven = driven_bits.count(wire_bit);
 
 						if (tbuf_cell != nullptr) {
 							// Found a tristate buffer — use it.
 							en_sig = tbuf_cell->getPort(ID::E).as_bit();
 							data_sig = tbuf_cell->getPort(ID::A).as_bit();
+							tbuf_output = tbuf_cell->getPort(ID::Y).as_bit();
 						} else if (is_driven) {
 							// No tristate buffer, but an always-on driver is present.
 							// If this is an inout port, we're creating a tinoutpad
@@ -337,7 +359,7 @@ struct IopadmapPass : public Pass {
 
 							if (tbuf_cell) {
 								module->remove(tbuf_cell);
-								cell->setPort(RTLIL::escape_id(tinoutpad_portname_o), wire_bit);
+								cell->setPort(RTLIL::escape_id(tinoutpad_portname_o), tbuf_output);
 								cell->setPort(RTLIL::escape_id(tinoutpad_portname_i), data_sig);
 							} else if (is_driven) {
 								cell->setPort(RTLIL::escape_id(tinoutpad_portname_i), wire_bit);
@@ -362,7 +384,7 @@ struct IopadmapPass : public Pass {
 
 							if (tbuf_cell) {
 								module->remove(tbuf_cell);
-								module->connect(wire_bit, data_sig);
+								module->connect(tbuf_output, data_sig);
 							}
 							if (!toutpad_portname_pad.empty())
 								rewrite_bits[wire][i] = make_pair(cell, module->twines().add(RTLIL::escape_id(toutpad_portname_pad)));

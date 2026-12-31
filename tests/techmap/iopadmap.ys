@@ -184,3 +184,49 @@ select -assert-count 1 b/c:s* %co %a b/a:init=2'b1x %i
 select -assert-count 1 b/a:init
 select -assert-count 1 c/t:iobuf %co c/a:init=1'b0 %i
 select -assert-count 1 c/a:init
+
+# Check that a $_TBUF_ is found when the port is only connected to its output
+design -reset
+read_verilog << EOT
+module obuf (input i, (* iopad_external_pin *) output o); endmodule
+module obuft (input i, input oe, (* iopad_external_pin *) output o); endmodule
+module iobuf (input i, input oe, output o, (* iopad_external_pin *) inout io); endmodule
+
+module a(input i, oe, output o, o2);
+wire w = oe ? i : 1'bz;
+assign o = w;
+assign o2 = ~w;
+endmodule
+
+module b(input i, oe, inout io, output o);
+wire w = oe ? i : 1'bz;
+assign o = w;
+assign io = w;
+endmodule
+
+module c(input [1:0] i, oe, output o);
+assign o = oe[0] ? i[0] : 1'bz;
+assign o = oe[1] ? i[1] : 1'bz;
+endmodule
+EOT
+tribuf
+simplemap
+iopadmap -bits -outpad obuf i:o -toutpad obuft oe:i:o -tinoutpad iobuf oe:o:i:io
+opt_clean
+check -assert a b
+
+select -assert-none a/t:$_TBUF_
+select -assert-count 1 a/w:o %ci a/t:obuft %i
+select -assert-count 1 a/w:oe %co a/t:obuft %i
+select -assert-count 1 a/w:i %co a/t:obuft %i
+select -assert-count 1 a/w:i %co a/t:$_NOT_ %i
+
+# The inout port gets the $_TBUF_, the output port reads the pad
+select -assert-none b/t:$_TBUF_
+select -assert-count 1 b/w:oe %co b/t:iobuf %i
+select -assert-count 1 b/w:i %co b/t:iobuf %i
+select -assert-count 1 b/t:iobuf %co %co b/t:obuf %i
+
+# Two drivers on one net cannot be merged into one pad
+select -assert-count 2 c/t:$_TBUF_
+select -assert-count 1 c/t:obuf
