@@ -118,12 +118,12 @@ private:
 	}
 
 	void add_precise_GLIFT_mux(const RTLIL::Cell *cell, RTLIL::SigSpec &port_a, RTLIL::SigSpec &port_a_taint, RTLIL::SigSpec &port_b, RTLIL::SigSpec &port_b_taint, RTLIL::SigSpec &port_s, RTLIL::SigSpec &port_s_taint, RTLIL::SigSpec &port_y_taint) {
-		//S&At | ~S&Bt | ~A&B&St | A&~B&St | At&St | Bt&St
+		//~S&At | S&Bt | ~A&B&St | A&~B&St | At&St | Bt&St
 		RTLIL::SigSpec n_port_a = module->LogicNot(cell->name.str() + "_t_4_1", port_a, false, cell->attributes.get_src());
 		RTLIL::SigSpec n_port_b = module->LogicNot(cell->name.str() + "_t_4_2", port_b, false, cell->attributes.get_src());
 		RTLIL::SigSpec n_port_s = module->LogicNot(cell->name.str() + "_t_4_3", port_s, false, cell->attributes.get_src());
-		auto subexpr1 = module->And(cell->name.str() + "_t_4_4", port_s, port_a_taint, false, cell->attributes.get_src());
-		auto subexpr2 = module->And(cell->name.str() + "_t_4_5", n_port_s, port_b_taint, false, cell->attributes.get_src());
+		auto subexpr1 = module->And(cell->name.str() + "_t_4_4", n_port_s, port_a_taint, false, cell->attributes.get_src());
+		auto subexpr2 = module->And(cell->name.str() + "_t_4_5", port_s, port_b_taint, false, cell->attributes.get_src());
 		auto subexpr3 = module->And(cell->name.str() + "_t_4_6", n_port_a, port_b, false, cell->attributes.get_src());
 		auto subexpr4 = module->And(cell->name.str() + "_t_4_7", subexpr3, port_s_taint, false, cell->attributes.get_src());
 		auto subexpr5 = module->And(cell->name.str() + "_t_4_8", port_a, n_port_b, false, cell->attributes.get_src());
