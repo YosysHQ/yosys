@@ -1,0 +1,12 @@
+read_verilog <<EOT
+module top(input [3:0] x, output [3:0] lhs, rhs);
+    localparam [3:0] K = 4'd5;
+    assign lhs = {K < x, K <= x, K > x, K >= x};
+    assign rhs = {x < K, x <= K, x > K, x >= K};
+endmodule
+EOT
+
+select -assert-count 8 t:$lt t:$le t:$gt t:$ge
+equiv_opt -assert techmap -map +/cmp2softlogic.v
+design -load postopt
+select -assert-none t:$lt t:$le t:$gt t:$ge
