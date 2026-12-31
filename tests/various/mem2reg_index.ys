@@ -1,0 +1,27 @@
+read_verilog -mem2reg <<EOT
+module top(input [2:0] a, input signed [1:0] s, input b, output [15:0] y, z, w);
+	reg [3:0] r [0:3], t [0:3], u [0:3];
+	integer i;
+	always @* begin
+		for (i = 0; i < 4; i = i + 1) begin
+			r[i] = i + 1;
+			t[i] = i + 1;
+			u[i] = i + 1;
+		end
+		r[a] = 7;
+		t[s] = 7;
+		u[b + 1'b1] = 7;
+	end
+	assign y = {r[3], r[2], r[1], r[0]};
+	assign z = {t[3], t[2], t[1], t[0]};
+	assign w = {u[3], u[2], u[1], u[0]};
+endmodule
+EOT
+proc
+opt
+check -assert
+sat -verify -set a 0 -prove y 16'h4327
+sat -verify -set a 3 -prove y 16'h7321
+sat -verify -set a[2] 1 -prove y 16'h4321
+sat -verify -set s[1] 1 -prove z 16'h4321
+sat -verify -set b 1 -prove w 16'h4327
