@@ -95,7 +95,13 @@ struct OptCleanPass : public Pass {
 			clean_ctx.stats.log();
 
 			design->optimize();
-			design->check();
+			if (design->selection().selects_all()) {
+				design->check();
+			} else {
+				for (auto *module : selected_modules) {
+					module->check();
+				}
+			}
 		}
 
 		log_pop();
@@ -154,7 +160,13 @@ struct CleanPass : public Pass {
 			clean_ctx.stats.log();
 
 			design->optimize();
-			design->check();
+			if (design->selection().selects_all()) {
+				design->check();
+			} else {
+				for (auto *module : selected_modules) {
+					module->check();
+				}
+			}
 		}
 
 		request_garbage_collection();
