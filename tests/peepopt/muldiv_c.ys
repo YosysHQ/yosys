@@ -341,3 +341,41 @@ design -load postopt
 select -assert-count 1 t:$mul
 select -assert-count 0 t:$div
 design -reset
+
+log -pop
+log -header "Transform when shifted b exceeds 32 bits"
+log -push
+read_verilog <<EOT
+module top(
+	input [3:0] a,
+	output [37:0] y,
+);
+	wire [36:0] mul;
+	assign mul = a * 32'h80000003;
+	assign y = {mul, 1'b0} / 2'd2;
+endmodule
+EOT
+equiv_opt -assert peepopt
+design -load postopt
+select -assert-count 1 t:$mul
+select -assert-count 0 t:$div
+design -reset
+
+log -pop
+log -header "Transform min / -1"
+log -push
+read_verilog <<EOT
+module top(
+	input signed [3:0] a,
+	output signed [35:0] y,
+);
+	wire signed [35:0] mul;
+	assign mul = a * 32'sh80000000;
+	assign y = mul / -32'sd1;
+endmodule
+EOT
+equiv_opt -assert peepopt
+design -load postopt
+select -assert-count 1 t:$mul
+select -assert-count 0 t:$div
+design -reset

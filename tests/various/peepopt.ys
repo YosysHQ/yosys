@@ -368,6 +368,22 @@ equiv_opt -assert peepopt
 
 ####################
 
+# shiftadd offset overflow (#6747)
+design -reset
+read_verilog <<EOT
+module peepopt_shiftadd_padding (input signed s, input d, output y);
+	wire signed [24:0] t = s + 24'sh800000;
+	wire signed [31:0] i = {t, 7'b0};
+	assign y = d[i +: 1];
+endmodule
+EOT
+
+opt_expr
+opt_clean
+equiv_opt -assert peepopt
+
+####################
+
 #6255
 design -reset
 read_verilog <<EOT
