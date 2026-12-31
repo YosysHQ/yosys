@@ -424,22 +424,25 @@ def wit2yw(input, mapfile, output):
                 path = btor_sig["path"]
                 width = btor_sig["width"]
                 size = btor_sig["size"]
+                start_offset = btor_sig.get("start_offset", 0)
                 if addr == '[*]':
+                    addrs = range(start_offset, start_offset + size)
                     btor_sigs = [
                         [{
                             "path": (*path, f"\\[{addr}]"),
                             "width": width,
                             "offset": 0,
                         }]
-                        for addr in range(size)
+                        for addr in addrs
                         if (path, addr) not in array_inits
                     ]
-                    array_inits.update((path, addr) for addr in range(size))
+                    array_inits.update((path, addr) for addr in addrs)
                 else:
-                    addr = int(addr[1:-1], 2)
-
-                    if addr < 0 or addr >= size:
-                        raise click.ClickException(f"{input_name}: out of bounds address in BTOR witness file")
+                    abits = max(1, (size - 1).bit_length())
+                    word = (int(addr[1:-1], 2) - start_offset) % (1 << abits)
+                    if word >= size:
+                        continue
+                    addr = start_offset + word
 
                     array_inits.add((path, addr))
                     btor_sig = [{

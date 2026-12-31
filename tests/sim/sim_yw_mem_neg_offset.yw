@@ -1,0 +1,11 @@
+{
+  "format": "Yosys Witness Trace",
+  "clocks": [],
+  "signals": [
+    {"path": ["\\mem", "\\[-1]"], "width": 8, "offset": 0, "init_only": true},
+    {"path": ["\\mem", "\\[-3]"], "width": 8, "offset": 0, "init_only": true}
+  ],
+  "steps": [
+    {"bits": "0000000001011010"}
+  ]
+}

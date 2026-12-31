@@ -770,23 +770,26 @@ def ywfile_signal(sig, step, mask=None):
         if sig.memory_path in smt_mems:
             for mem in smt_mems[sig.memory_path]:
                 width, size, bv = mem["width"], mem["size"], mem["statebv"]
+                start_offset = mem.get("start_offset", 0)
+                word = sig.memory_addr - start_offset
 
-                if sig.memory_addr is not None and sig.memory_addr >= size:
+                if word < 0 or word >= size:
                     ywfile_signal_error(
                         "memory address out of bounds",
-                        f"address={sig.memory_addr} size={size}",
+                        f"address={sig.memory_addr} start_offset={start_offset} size={size}",
                     )
 
                 smt_expr = smt.net_expr(topmod, f"s{step}", mem["smtpath"])
 
                 if bv:
-                    word_low = sig.memory_addr * width
+                    word_low = word * width
                     word_high = word_low + width - 1
                     smt_expr = "((_ extract %d %d) %s)" % (word_high, word_low, smt_expr)
                 else:
-                    addr_width = (size - 1).bit_length()
-                    addr_bits = f"{sig.memory_addr:0{addr_width}b}"
-                    smt_expr = "(select %s #b%s )" % (smt_expr, addr_bits)
+                    # the array index is the address cut to abits
+                    abits = max(1, (size - 1).bit_length())
+                    index = sig.memory_addr % (1 << abits)
+                    smt_expr = "(select %s #b%s )" % (smt_expr, f"{index:0{abits}b}")
 
                 if sig.width < width:
                     slice_high = sig.offset + sig.width - 1
@@ -1416,7 +1419,10 @@ def write_yw_trace(steps, index, allregs=False, filename=None):
             if not json_mem:
                 continue
 
-            bit_addr = addr * json_mem["width"]
+            start_offset = json_mem.get("start_offset", 0)
+            abits = max(1, (json_mem["size"] - 1).bit_length())
+            word = (addr - start_offset) % (1 << abits)
+            bit_addr = word * json_mem["width"]
             uninit_chunks = [(chunk["width"] + chunk["offset"], chunk["offset"]) for chunk in json_mem["uninitialized"]]
             first_chunk_nr = bisect.bisect_left(uninit_chunks, (bit_addr + 1,))
 
@@ -1425,7 +1431,7 @@ def write_yw_trace(steps, index, allregs=False, filename=None):
                 if uninit_offset > bit_addr + json_mem["width"]:
                     break
 
-                word_path = (*json_mem["path"], f"\\[{addr}]")
+                word_path = (*json_mem["path"], f"\\[{start_offset + word}]")
 
                 overlap_start = max(uninit_offset - bit_addr, 0)
                 overlap_end = min(uninit_end - bit_addr, json_mem["width"])

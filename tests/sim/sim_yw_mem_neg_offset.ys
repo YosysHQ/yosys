@@ -1,0 +1,12 @@
+# a yw word address below 0 names a word of a memory with a negative start_offset
+read_verilog -formal <<EOT
+module top;
+	(* nomem2reg *) reg [7:0] mem [-2:1];
+	always @* assert (mem[-1] == 8'h5a);
+endmodule
+EOT
+prep -top top
+async2sync
+# mem[-3] is below the first word
+logger -expect warning "path `mem\[-3\]` was not found" 1
+sim -r sim_yw_mem_neg_offset.yw -assert

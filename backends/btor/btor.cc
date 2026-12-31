@@ -194,6 +194,7 @@ struct BtorWorker
 			Mem *mem = mem_cells[btor_sig.cell];
 			ywmap_json.entry("width", mem->width);
 			ywmap_json.entry("size", mem->size);
+			ywmap_json.entry("start_offset", mem->start_offset);
 			ywmap_json.end_object();
 		}
 	}
@@ -868,7 +869,7 @@ struct BtorWorker
 						Const thisword = initdata.extract(i*mem->width, mem->width);
 						if (thisword.is_fully_undef())
 							continue;
-						Const thisaddr(i, abits);
+						Const thisaddr(i + mem->start_offset, abits);
 						int nid_thisword = get_sig_nid(thisword, -1, false, true);
 						int nid_thisaddr = get_sig_nid(thisaddr, -1, false, true);
 						int last_nid_init_val = nid_init_val;
