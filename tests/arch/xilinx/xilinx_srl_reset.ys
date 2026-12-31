@@ -1,0 +1,63 @@
+# https://github.com/YosysHQ/yosys/issues/6619
+read_verilog <<EOT
+module xilinx_srl_reset_test(input clk, rst, rst2, ce, input [2:0] d, input e, output [2:0] q, output p, o, l);
+reg [2:0] r0 = 0, r1 = 0, r2 = 0, r3 = 0, r4 = 0, r5 = 0, r6 = 0;
+reg p0 = 0, p1 = 0, p2 = 0, p3 = 0, p4 = 0;
+// INIT 1 chain stays FDRE
+reg o0 = 1, o1 = 0, o2 = 0, o3 = 0, o4 = 0;
+// lone chain does not pay for a valid chain
+reg [5:0] lone = 0;
+always @(posedge clk) begin
+    if (rst)
+        {r0, r1, r2, r3, r4, r5, r6, p0, p1, p2, p3, p4, o0, o1, o2, o3, o4} <= 0;
+    else if (ce) begin
+        {r0, r1, r2, r3, r4, r5, r6} <= {d, r0, r1, r2, r3, r4, r5};
+        {p0, p1, p2, p3, p4} <= {e, p0, p1, p2, p3};
+        {o0, o1, o2, o3, o4} <= {e, o0, o1, o2, o3};
+    end
+    if (rst2) lone <= 0;
+    else lone <= {lone[4:0], e};
+end
+assign q = r6;
+assign p = p4;
+assign o = o4;
+assign l = lone[5];
+endmodule
+
+module $__XILINX_SHREG_(input C, D, E, input [31:0] L, output Q);
+parameter CLKPOL = 1;
+parameter ENPOL = 1;
+parameter DEPTH = 2;
+parameter [DEPTH-1:0] INIT = {DEPTH{1'b0}};
+reg [DEPTH-1:0] r = INIT;
+wire ce = (ENPOL == 2) ? 1'b1 : (ENPOL == 1) ? E : ~E;
+always @(posedge C)
+    if (ce)
+        r <= { r[DEPTH-2:0], D };
+assign Q = r[L];
+endmodule
+
+module FDRE(input C, CE, D, R, output reg Q);
+parameter INIT = 0;
+initial Q = INIT;
+always @(posedge C) if (R) Q <= 0; else if (CE) Q <= D;
+endmodule
+EOT
+proc
+design -copy-to model $__XILINX_SHREG_ FDRE
+hierarchy -top xilinx_srl_reset_test
+prep
+design -save gold
+
+synth_xilinx -noiopad -noclkbuf -run :map_luts
+xilinx_srl -fixed
+select -assert-count 4 t:$__XILINX_SHREG_
+select -assert-count 21 t:FDRE
+select -assert-count 2 t:$lut
+techmap -autoproc -map %model
+design -stash gate
+
+design -import gold -as gold
+design -import gate -as gate
+miter -equiv -flatten -make_assert gold gate miter
+sat -verify -prove-asserts -seq 20 miter
