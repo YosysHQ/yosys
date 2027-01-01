@@ -23,6 +23,9 @@
 #include "kernel/yosys_common.h"
 #include "kernel/yosys.h"
 
+#include <mutex>
+#include <thread>
+
 YOSYS_NAMESPACE_BEGIN
 
 // Track whether garbage collection is enabled. Garbage collection must be disabled
@@ -175,6 +178,25 @@ struct Backend : Pass
 	static void backend_call(RTLIL::Design *design, std::ostream *f, std::string filename, std::string command);
 	static void backend_call(RTLIL::Design *design, std::ostream *f, std::string filename, std::vector<std::string> args);
 };
+
+class PassCallStack {
+public:
+
+	auto begin() { return stack().crbegin(); }
+	auto end() { return stack().crend(); }
+private:
+	friend struct Pass;
+
+	Pass *top();
+	void push(Pass *pass);
+	void pop();
+	std::vector<Pass*>& stack();
+
+	std::mutex mutex;
+	std::map<std::thread::id, std::vector<Pass*>> thread_stack;
+};
+
+extern std::shared_ptr<PassCallStack> yosys_pass_call_stack;
 
 // implemented in passes/cmds/select.cc
 extern void handle_extra_select_args(Pass *pass, const std::vector<std::string> &args, size_t argidx, size_t args_size, RTLIL::Design *design);
