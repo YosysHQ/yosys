@@ -18,7 +18,7 @@ YOSYS_NAMESPACE_BEGIN
 #ifdef YOSYS_ENABLE_ZLIB
 
 gzip_ostream::obuf::obuf() {
-    setp(buffer, buffer + buffer_size - 1);
+    setp(buffer, buffer + buffer_size);
 }
 
 bool gzip_ostream::obuf::open(const std::string &filename) {
@@ -26,9 +26,23 @@ bool gzip_ostream::obuf::open(const std::string &filename) {
     return gzf != nullptr;
 }
 
+gzip_ostream::obuf::int_type gzip_ostream::obuf::overflow(int_type c) {
+    if (sync() != 0)
+        return traits_type::eof();
+
+    if (!traits_type::eq_int_type(c, traits_type::eof())) {
+        *pptr() = traits_type::to_char_type(c);
+        pbump(1);
+    }
+
+    return traits_type::not_eof(c);
+}
+
 int gzip_ostream::obuf::sync() {
     int num = pptr() - pbase();
     if (num > 0) {
+        if (!gzf)
+            return -1;
         if (Zlib::gzwrite(gzf, reinterpret_cast<const void*>(pbase()), num) != num) {
             return -1;
         }
