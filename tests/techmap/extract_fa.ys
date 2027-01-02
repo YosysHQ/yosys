@@ -35,3 +35,34 @@ extract_fa -d 4
 
 design -load input
 extract_fa -b 5
+
+design -reset
+read_verilog <<EOF
+module shared_inverter(input a, input b, output y);
+  wire [1:0] n;
+  assign n = ~{b, a};
+  assign y = n[0] ? n[1] : (a & b);
+endmodule
+EOF
+proc
+simplemap t:$mux t:$and
+equiv_opt -assert extract_fa -fa
+
+design -reset
+read_verilog <<EOF
+module mux_adder(input a, input b, input c, output sum, output carry);
+  wire p;
+  assign p = a ^ b;
+  assign sum = p ? ~c : c;
+  assign carry = p ? c : a;
+endmodule
+EOF
+proc
+opt_expr
+simplemap
+design -save mux_adder
+equiv_opt -assert extract_fa -fa
+
+design -load mux_adder
+extract_fa -fa
+select -assert-count 1 t:$fa
