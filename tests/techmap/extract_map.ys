@@ -1,0 +1,68 @@
+read_verilog <<EOF
+module drv_wrap(input in, output out);
+  (* net_class = "fast" *) wire n;
+  assign n = in;
+  (* zone = "left" *) pad_driver #(.DRIVE(8)) u (.i(n), .o(out));
+endmodule
+EOF
+design -stash needle
+
+read_verilog <<EOF
+(* blackbox *) module pad_driver #(parameter DRIVE = 4) (input i, output o); endmodule
+module chip(input core, output pad);
+  (* net_class = "fast" *) wire routed;
+  assign routed = core;
+  (* zone = "left" *) pad_driver #(.DRIVE(8)) pad_u (.i(routed), .o(pad));
+endmodule
+EOF
+design -stash same
+
+read_verilog <<EOF
+(* blackbox *) module pad_driver #(parameter DRIVE = 4) (input i, output o); endmodule
+module chip(input core, output pad);
+  (* net_class = "fast" *) wire routed;
+  assign routed = core;
+  (* zone = "left" *) pad_driver #(.DRIVE(12)) pad_u (.i(routed), .o(pad));
+endmodule
+EOF
+design -stash other_param
+
+read_verilog <<EOF
+(* blackbox *) module pad_driver #(parameter DRIVE = 4) (input i, output o); endmodule
+module chip(input core, output pad);
+  (* net_class = "slow" *) wire routed;
+  assign routed = core;
+  (* zone = "right" *) pad_driver #(.DRIVE(8)) pad_u (.i(routed), .o(pad));
+endmodule
+EOF
+design -stash other_attrs
+
+design -load same
+extract -map %needle
+select -assert-count 1 t:drv_wrap
+select -assert-none t:pad_driver
+
+design -load other_param
+extract -map %needle
+select -assert-none t:drv_wrap
+select -assert-count 1 t:pad_driver
+
+design -load other_param
+extract -map %needle -ignore_param pad_driver DRIVE
+select -assert-count 1 t:drv_wrap
+
+design -load other_attrs
+extract -map %needle -cell_attr zone
+select -assert-none t:drv_wrap
+
+design -load same
+extract -map %needle -cell_attr zone
+select -assert-count 1 t:drv_wrap
+
+design -load other_attrs
+extract -map %needle -wire_attr net_class
+select -assert-none t:drv_wrap
+
+design -load same
+extract -map %needle -wire_attr net_class
+select -assert-count 1 t:drv_wrap

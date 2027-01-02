@@ -34,18 +34,28 @@ class SubCircuitSolver : public SubCircuit::Solver
 {
 public:
 	bool ignore_parameters;
-	std::set<std::pair<RTLIL::IdString, RTLIL::IdString>> ignored_parameters;
-	std::set<RTLIL::IdString> cell_attr, wire_attr;
+	std::set<std::pair<std::string, std::string>> ignored_parameters;
+	std::set<std::string> cell_attr, wire_attr;
 
 	SubCircuitSolver() : ignore_parameters(false)
 	{
 	}
 
-	bool compareAttributes(const std::set<RTLIL::IdString> &attr, const RTLIL::detail::ModuleChild *needle, const RTLIL::detail::ModuleChild *haystack)
+	static std::optional<RTLIL::Const> attributeByName(const RTLIL::detail::ModuleChild *object, const std::string &name)
+	{
+		if (!object)
+			return std::nullopt;
+		RTLIL::IdString id = object->module->twines().find(name);
+		if (id == RTLIL::IdString::Null)
+			return std::nullopt;
+		return export_attribute(object, id);
+	}
+
+	bool compareAttributes(const std::set<std::string> &attr, const RTLIL::detail::ModuleChild *needle, const RTLIL::detail::ModuleChild *haystack)
 	{
 		for (auto &it : attr) {
-			std::optional<RTLIL::Const> needle_value = needle ? export_attribute(needle, it) : std::nullopt;
-			std::optional<RTLIL::Const> haystack_value = haystack ? export_attribute(haystack, it) : std::nullopt;
+			std::optional<RTLIL::Const> needle_value = attributeByName(needle, it);
+			std::optional<RTLIL::Const> haystack_value = attributeByName(haystack, it);
 			if (needle_value != haystack_value)
 				return false;
 		}
@@ -106,15 +116,19 @@ public:
 		}
 
 		if (!ignore_parameters) {
-			std::map<RTLIL::IdString, RTLIL::Const> needle_param, haystack_param;
+			std::map<std::string, RTLIL::Const> needle_param, haystack_param;
 			std::string needle_type = needleCell->type.str();
 			std::string haystack_type = haystackCell->type.str();
-			for (auto &it : needleCell->parameters)
-				if (!ignored_parameters.count(std::pair<RTLIL::IdString, RTLIL::IdString>(needleCell->type, it.first)))
-					needle_param[it.first] = unified_param(needle_type, it.first, it.second);
-			for (auto &it : haystackCell->parameters)
-				if (!ignored_parameters.count(std::pair<RTLIL::IdString, RTLIL::IdString>(haystackCell->type, it.first)))
-					haystack_param[it.first] = unified_param(haystack_type, it.first, it.second);
+			for (auto &it : needleCell->parameters) {
+				std::string name = needleCell->twines().str(it.first);
+				if (!ignored_parameters.count({needle_type, name}))
+					needle_param[name] = unified_param(needle_type, it.first, it.second);
+			}
+			for (auto &it : haystackCell->parameters) {
+				std::string name = haystackCell->twines().str(it.first);
+				if (!ignored_parameters.count({haystack_type, name}))
+					haystack_param[name] = unified_param(haystack_type, it.first, it.second);
+			}
 			if (needle_param != haystack_param)
 				return false;
 		}
@@ -545,11 +559,11 @@ struct ExtractPass : public Pass {
 				continue;
 			}
 			if (args[argidx] == "-cell_attr" && argidx+1 < args.size()) {
-				solver.cell_attr.insert(design->twines().add(RTLIL::escape_id(args[++argidx])));
+				solver.cell_attr.insert(RTLIL::escape_id(args[++argidx]));
 				continue;
 			}
 			if (args[argidx] == "-wire_attr" && argidx+1 < args.size()) {
-				solver.wire_attr.insert(design->twines().add(RTLIL::escape_id(args[++argidx])));
+				solver.wire_attr.insert(RTLIL::escape_id(args[++argidx]));
 				continue;
 			}
 			if (args[argidx] == "-ignore_parameters") {
@@ -557,7 +571,7 @@ struct ExtractPass : public Pass {
 				continue;
 			}
 			if (args[argidx] == "-ignore_param" && argidx+2 < args.size()) {
-				solver.ignored_parameters.insert(std::pair<IdString, IdString>(design->twines().add(RTLIL::escape_id(args[argidx+1])), design->twines().add(RTLIL::escape_id(args[argidx+2]))));
+				solver.ignored_parameters.insert({RTLIL::escape_id(args[argidx+1]), RTLIL::escape_id(args[argidx+2])});
 				argidx += 2;
 				continue;
 			}
@@ -729,13 +743,14 @@ struct ExtractPass : public Pass {
 
 				for (auto cell : cells) {
 					RTLIL::Cell *newCell = newMod->addCell(map->twines().copy_from(design->twines(), cell->name), cell->type.str());
-					newCell->parameters = cell->parameters;
+					for (auto &param : cell->parameters)
+						newCell->parameters[map->twines().copy_from(design->twines(), param.first)] = param.second;
 					for (auto &conn : cell->connections()) {
 						std::vector<SigChunk> chunks = sigmap(conn.second);
 						for (auto &chunk : chunks)
 							if (chunk.wire != nullptr)
 								chunk.wire = newMod->wire(map->twines().find_from(design->twines(), chunk.wire->name));
-						newCell->setPort(conn.first, chunks);
+						newCell->setPort(map->twines().copy_from(design->twines(), conn.first), chunks);
 					}
 				}
 			}

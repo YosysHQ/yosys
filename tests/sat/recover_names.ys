@@ -1,0 +1,20 @@
+read_verilog <<EOF
+module glue(input a, b, c, d, e, output y, z);
+  wire gated;
+  assign gated = (a ^ b) & c;
+  assign y = gated ^ d;
+  assign z = gated & e;
+endmodule
+EOF
+simplemap
+opt_clean
+design -save gold
+
+recover_names abc -g AND,XOR
+select -assert-count 1 w:gated %ci1 c:* %i
+design -stash gate
+
+design -copy-from gold -as gold glue
+design -copy-from gate -as gate glue
+miter -equiv -make_assert -flatten gold gate miter
+sat -verify -prove-asserts -show-all miter
