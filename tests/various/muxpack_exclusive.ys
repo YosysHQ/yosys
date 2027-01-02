@@ -1,0 +1,76 @@
+read_verilog <<EOT
+module later_overlap(input [2:0] op, input [3:0] a, b, c, d, e, f, output [3:0] q);
+  wire [3:0] t0 = |{op == 3, op == 6} ? b : a;
+  wire [3:0] t1 = op == 5 ? c : t0;
+  wire [3:0] t2 = op == 0 ? d : t1;
+  wire [3:0] t3 = |{op == 1, op == 3} ? e : t2;
+  assign q = op == 7 ? f : t3;
+endmodule
+EOT
+proc
+opt_clean
+copy later_overlap gold
+muxpack later_overlap
+select -assert-count 0 later_overlap/t:$mux
+select -assert-count 2 later_overlap/t:$pmux
+select -assert-count 1 later_overlap/t:$pmux r:S_WIDTH=3 %i
+select -assert-count 1 later_overlap/t:$pmux r:S_WIDTH=2 %i
+techmap later_overlap/t:$pmux
+miter -equiv -flatten -make_assert gold later_overlap miter
+sat -verify -prove-asserts -show-public miter
+
+design -reset
+read_verilog <<EOT
+module through_b(input [2:0] op, input [3:0] a, b, c, d, output [3:0] q);
+  wire [3:0] t0 = op == 6 ? b : a;
+  wire [3:0] t1 = op == 3 ? c : t0;
+  assign q = op == 5 ? t1 : d;
+endmodule
+EOT
+proc
+opt_clean
+copy through_b gold
+muxpack through_b
+select -assert-count 1 through_b/t:$mux
+select -assert-count 1 through_b/t:$pmux
+techmap through_b/t:$pmux
+miter -equiv -flatten -make_assert gold through_b miter
+sat -verify -prove-asserts -show-public miter
+
+design -reset
+read_verilog <<EOT
+module b_user(input [2:0] op, input en, input [3:0] a, b, c, d, output [3:0] q, r);
+  wire [3:0] t0 = op == 6 ? b : a;
+  assign q = op == 3 ? c : t0;
+  assign r = en ? t0 : d;
+endmodule
+EOT
+proc
+opt_clean
+copy b_user gold
+muxpack b_user
+techmap b_user/t:$pmux
+miter -equiv -flatten -make_assert gold b_user miter
+sat -verify -prove-asserts -show-public miter
+
+design -reset
+read_verilog <<EOT
+module pmux_b_user(input [2:0] op, input [1:0] m, input [3:0] a, b, c, d, e, output [3:0] q, output reg [3:0] r);
+  wire [3:0] t0 = op == 6 ? b : a;
+  assign q = op == 3 ? c : t0;
+  always @*
+    case (m)
+      1: r = t0;
+      2: r = d;
+      default: r = e;
+    endcase
+endmodule
+EOT
+proc
+opt_clean
+select -assert-count 1 pmux_b_user/t:$pmux
+copy pmux_b_user gold
+muxpack pmux_b_user
+techmap pmux_b_user/t:$pmux
+miter -equiv -flatten -make_assert gold pmux_b_user miter
+sat -verify -prove-asserts -show-public miter
