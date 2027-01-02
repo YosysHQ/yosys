@@ -98,24 +98,31 @@ struct ExclusiveDatabase
 		}
 	}
 
-	bool query(const SigSpec &sig) const
+	struct SelectSet
 	{
 		SigSpec nonconst_sig;
 		pool<Const> const_values;
+		bool exclusive = true;
+	};
+
+	bool add(SelectSet &set, const SigSpec &sig) const
+	{
+		if (!set.exclusive)
+			return false;
 
 		for (auto bit : sig) {
 			auto it = sig_cmp_prev.find(bit);
 			if (it == sig_cmp_prev.end())
-				return false;
+				return set.exclusive = false;
 
-			if (nonconst_sig.empty())
-				nonconst_sig = it->second.first;
-			else if (nonconst_sig != it->second.first)
-				return false;
+			if (set.nonconst_sig.empty())
+				set.nonconst_sig = it->second.first;
+			else if (set.nonconst_sig != it->second.first)
+				return set.exclusive = false;
 
-			for (auto value : it->second.second)
-				if (!const_values.insert(value).second)
-					return false;
+			for (auto &value : it->second.second)
+				if (!set.const_values.insert(value).second)
+					return set.exclusive = false;
 		}
 
 		return true;
@@ -136,7 +143,7 @@ struct MuxpackWorker
 	dict<SigSpec, Cell*> sig_chain_prev;
 	pool<SigBit> sigbit_with_non_chain_users;
 	pool<Cell*> chain_start_cells;
-	pool<Cell*> candidate_cells;
+	std::vector<Cell*> mux_cells;
 
 	ExclusiveDatabase excl_db;
 
@@ -150,34 +157,18 @@ struct MuxpackWorker
 			}
 		}
 
-		std::vector<Cell*> mux_cells;
 		for (auto cell : module->cells())
 		{
 			if (cell->type.in(ID($mux), ID($pmux)) && !cell->attributes.get_bool(ID::keep))
 			{
 				SigSpec a_sig = sigmap(cell->getPort(ID::A));
-				SigSpec b_sig;
-				if (cell->type == ID($mux))
-					b_sig = sigmap(cell->getPort(ID::B));
 				SigSpec y_sig = sigmap(cell->getPort(ID::Y));
 
 				if (sig_chain_next.count(a_sig))
 					for (auto a_bit : a_sig)
 						sigbit_with_non_chain_users.insert(a_bit);
-				else {
+				else
 					sig_chain_next[a_sig] = cell;
-					candidate_cells.insert(cell);
-				}
-
-				if (!b_sig.empty()) {
-					if (sig_chain_next.count(b_sig))
-						for (auto b_bit : b_sig)
-							sigbit_with_non_chain_users.insert(b_bit);
-					else {
-						sig_chain_next[b_sig] = cell;
-						candidate_cells.insert(cell);
-					}
-				}
 
 				sig_chain_prev[y_sig] = cell;
 				mux_cells.push_back(cell);
@@ -196,21 +187,13 @@ struct MuxpackWorker
 		for (auto cell : mux_cells)
 		{
 			SigSpec a_sig = sigmap(cell->getPort(ID::A));
-			SigSpec b_sig;
-			if (cell->type == ID($mux))
-				b_sig = sigmap(cell->getPort(ID::B));
-			SigSpec s_sig = sigmap(cell->getPort(ID::S));
 
-			bool a_is_chain_link = sig_chain_prev.count(a_sig);
-			bool b_is_chain_link = !b_sig.empty() && sig_chain_prev.count(b_sig);
-
-			if (!a_is_chain_link)
+			if (!sig_chain_prev.count(a_sig))
 				for (auto bit : a_sig)
 					sigbit_with_non_chain_users.insert(bit);
-			if (!b_is_chain_link)
-				for (auto bit : b_sig)
-					sigbit_with_non_chain_users.insert(bit);
-			for (auto bit : s_sig)
+			for (auto bit : sigmap(cell->getPort(ID::B)))
+				sigbit_with_non_chain_users.insert(bit);
+			for (auto bit : sigmap(cell->getPort(ID::S)))
 				sigbit_with_non_chain_users.insert(bit);
 		}
 	}
@@ -218,62 +201,51 @@ struct MuxpackWorker
 	bool is_start_cell(Cell* cell)
 	{
 		SigSpec a_sig = sigmap(cell->getPort(ID::A));
-		if (cell->type == ID($mux)) {
-			SigSpec b_sig = sigmap(cell->getPort(ID::B));
-			if (sig_chain_prev.count(a_sig) + sig_chain_prev.count(b_sig) != 1)
-				return true;
 
-			if (!sig_chain_prev.count(a_sig))
-				a_sig = b_sig;
-		}
-		else if (cell->type == ID($pmux)) {
-			if (!sig_chain_prev.count(a_sig))
-				return true;
-		}
-		else log_abort();
+		if (!sig_chain_prev.count(a_sig))
+			return true;
 
 		for (auto bit : a_sig)
 			if (sigbit_with_non_chain_users.count(bit))
 				return true;
 
-		{
-			Cell *prev_cell = sig_chain_prev.at(a_sig);
-			log_assert(prev_cell);
-			SigSpec s_sig = sigmap(cell->getPort(ID::S));
-			s_sig.append(sigmap(prev_cell->getPort(ID::S)));
-			if (!excl_db.query(s_sig))
-				return true;
-		}
 		return false;
 	}
 
 	void find_chain_start_cells()
 	{
-		for (auto cell : candidate_cells)
+		for (auto cell : mux_cells)
 			if (is_start_cell(cell))
 				chain_start_cells.insert(cell);
 	}
 
-	vector<Cell*> create_chain(Cell *start_cell)
+	vector<vector<Cell*>> create_chains(Cell *start_cell)
 	{
-		vector<Cell*> chain;
+		vector<vector<Cell*>> chains;
+		ExclusiveDatabase::SelectSet selects;
 
 		Cell *c = start_cell;
 		while (true)
 		{
-			chain.push_back(c);
+			SigSpec s_sig = sigmap(c->getPort(ID::S));
 
-			SigSpec y_sig = sigmap(c->getPort(ID::Y));
+			if (chains.empty() || !excl_db.add(selects, s_sig)) {
+				chains.emplace_back();
+				selects = ExclusiveDatabase::SelectSet();
+				excl_db.add(selects, s_sig);
+			}
+			chains.back().push_back(c);
 
-			if (sig_chain_next.count(y_sig) == 0)
+			auto next = sig_chain_next.find(sigmap(c->getPort(ID::Y)));
+			if (next == sig_chain_next.end())
 				break;
 
-			c = sig_chain_next.at(y_sig);
+			c = next->second;
 			if (chain_start_cells.count(c) != 0)
 				break;
 		}
 
-		return chain;
+		return chains;
 	}
 
 	void process_chain(vector<Cell*> &chain)
@@ -299,14 +271,9 @@ struct MuxpackWorker
 		for (int i = 1; i < cases; i++) {
 			Cell* prev_cell = chain[i-1];
 			Cell* cursor_cell = chain[i];
-			if (sigmap(prev_cell->getPort(ID::Y)) == sigmap(cursor_cell->getPort(ID::A))) {
-				b_sig.append(cursor_cell->getPort(ID::B));
-				s_sig.append(cursor_cell->getPort(ID::S));
-			} else {
-				log_assert(cursor_cell->type == ID($mux));
-				b_sig.append(cursor_cell->getPort(ID::A));
-				s_sig.append(module->LogicNot(NEW_ID, cursor_cell->getPort(ID::S)));
-			}
+			log_assert(sigmap(prev_cell->getPort(ID::Y)) == sigmap(cursor_cell->getPort(ID::A)));
+			b_sig.append(cursor_cell->getPort(ID::B));
+			s_sig.append(cursor_cell->getPort(ID::S));
 			remove_cells.insert(cursor_cell);
 		}
 
@@ -325,7 +292,7 @@ struct MuxpackWorker
 		sig_chain_next.clear();
 		sig_chain_prev.clear();
 		chain_start_cells.clear();
-		candidate_cells.clear();
+		mux_cells.clear();
 	}
 
 	MuxpackWorker(Module *module) :
@@ -335,8 +302,8 @@ struct MuxpackWorker
 		find_chain_start_cells();
 
 		for (auto c : chain_start_cells) {
-			vector<Cell*> chain = create_chain(c);
-			process_chain(chain);
+			for (auto &chain : create_chains(c))
+				process_chain(chain);
 		}
 
 		cleanup();
