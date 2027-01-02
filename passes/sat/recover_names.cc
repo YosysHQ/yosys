@@ -377,11 +377,13 @@ struct RecoverModuleWorker {
         for (auto pair : gate2gold) {
             SigBit gate_bit = flat2orig.at(pair.first);
             Wire *gold_wire = gold->wire(pair.second.bit.name);
-            rename_map[gate_bit] = std::make_pair(pair.second, gold_wire);
+            InvBit new_name = pair.second;
+            new_name.bit.name = design->twines().copy_from(gold->design->twines(), pair.second.bit.name);
+            rename_map[gate_bit] = std::make_pair(new_name, gold_wire);
             if (root2buffered.count(gate_bit)) {
                 int buf_idx = 0;
                 for (auto buf_bit : root2buffered.at(gate_bit)) {
-                    std::string buf_name_str = stringf("%s_buf_%d", design->twines().str(pair.second.bit.name), ++buf_idx);
+                    std::string buf_name_str = stringf("%s_buf_%d", design->twines().str(new_name.bit.name), ++buf_idx);
                     if (buf_name_str[0] == '\\')
                         buf_name_str[0] = '$';
                     rename_map[buf_bit] = std::make_pair(
@@ -565,7 +567,7 @@ struct RecoverNamesWorker {
 
     void analyse_mod(Module *gate_mod)
     {
-        Module *gold_mod = gold_design.module(gate_mod->name);
+        Module *gold_mod = gold_design.module(gold_design.twines().find_from(design->twines(), gate_mod->name));
         if (!gold_mod)
             return;
 
@@ -579,8 +581,9 @@ struct RecoverNamesWorker {
         dict<IdBit, IdBit> gold_anchors, gate_anchors;
 
         for (auto gold_bit : gold_worker.bit2driver) {
-            if (gate_worker.bit2primary.count(gold_bit.first)) {
-                IdBit gate_bit = gate_worker.bit2primary.at(gold_bit.first);
+            IdBit same_name_bit(design->twines().find_from(gold_design.twines(), gold_bit.first.name), gold_bit.first.bit);
+            if (gate_worker.bit2primary.count(same_name_bit)) {
+                IdBit gate_bit = gate_worker.bit2primary.at(same_name_bit);
                 if (!gate_worker.bit2driver.count(gate_bit))
                     continue;
                 gold_anchors[gold_bit.first] = gate_bit;
@@ -642,7 +645,7 @@ struct RecoverNamesWorker {
                 for (auto gate_bit : gate_bits) {
                     if (solved_gate.count(gate_bit.bit))
                         continue;
-                    log_debug("   attempting to prove %s[%d] == %s%s[%d]\n", PooledName(design, gold_bit.name).unescape(), gold_bit.bit,
+                    log_debug("   attempting to prove %s[%d] == %s%s[%d]\n", PooledName(&gold_design, gold_bit.name).unescape(), gold_bit.bit,
                         gate_bit.inverted ? "" : "!", PooledName(design, gate_bit.bit.name).unescape(), gate_bit.bit.bit);
                     if (!prove_equiv(gold_worker, gate_worker, gold_anchors, gate_anchors, gold_bit, gate_bit.bit, gate_bit.inverted))
                         continue;
@@ -669,7 +672,7 @@ struct RecoverNamesWorker {
     {
         // Make a backup copy of the pre-mapping design for later
         for (auto mod : design->modules())
-            gold_design.add(mod->clone());
+            mod->clone(&gold_design);
 
         run_pass(command, design);
 
